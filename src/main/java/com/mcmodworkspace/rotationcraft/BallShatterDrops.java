@@ -128,6 +128,20 @@ public final class BallShatterDrops {
                     && source == ModItems.COBBLESTONE_BALL.get()) {
                 item = ModItems.RUBBLE.get();
             }
+
+            // ===== 木球特例：掉落统一成橡木木板（作者 2026-12-07）=====
+            //
+            // 木球配方用的是标签 #minecraft:planks（任意木板 5 块），
+            // 而不放回抽取会从那堆候选里随机挑一种 —— 于是同一颗木球碎了，
+            // 这回掉橡木、下回掉云杉，看着像是「抽奖」。
+            //
+            // 作者要求统一成橡木木板：只要来源是木球，**不管是哪种木板都换掉**
+            // （所以这里不像圆石那条要先判 item 类型）。
+            //
+            // 三条路径同样自动覆盖：普通木球、组合球抽中木球部件、木流星锤。
+            if (source == ModItems.WOODEN_BALL.get()) {
+                item = net.minecraft.world.item.Items.OAK_PLANKS;
+            }
             ItemStack stack = new ItemStack(item);
             if (spawner != null) {
                 spawner.spawnAtLocation(level, stack, 0.1F);
