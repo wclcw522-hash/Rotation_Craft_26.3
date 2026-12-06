@@ -16,6 +16,7 @@ import com.mcmodworkspace.rotationcraft.ModComponents;
 import mezz.jei.api.registration.ISubtypeRegistration;
 import com.mcmodworkspace.rotationcraft.ModTags;
 import com.mcmodworkspace.rotationcraft.FlailRecipe;
+import com.mcmodworkspace.rotationcraft.FlailItem;
 import com.mcmodworkspace.rotationcraft.ModItems;
 import com.mcmodworkspace.rotationcraft.RotationCraft;
 import java.util.Collections;
@@ -390,17 +391,88 @@ public class RotationCraftJeiPlugin implements IModPlugin {
             public int getHeight(RecipeHolder<FlailRecipe> holder) {
                 return 2;
             }
+
+            /**
+             * 把流星锤配方画到 JEI 的 2×2 网格上。
+             *
+             * <p>⚠️ <b>这个方法必须覆写</b>（作者 2026-12-07 实机修的 P1）。
+             * {@code ICraftingCategoryExtension.setRecipe} 的默认实现会去调
+             * {@code holder.value().display().getFirst()}，而 {@code FlailRecipe}
+             * 继承的是 {@code CustomRecipe}、没有自己的 {@code display()}（返回空列表）——
+             * 于是 JEI 抛 {@code NoSuchElementException} 并把整条流星锤配方丢掉。</p>
+             *
+             * <p>这里不依赖 {@code display()}，直接用本扩展自己的
+             * {@link #getIngredients} 与 {@link #flailResultDisplay()} 画。</p>
+             */
+            @Override
+            public void setRecipe(RecipeHolder<FlailRecipe> holder, IRecipeLayoutBuilder builder,
+                                  ICraftingGridHelper gridHelper, IFocusGroup focuses) {
+                gridHelper.createAndSetIngredientsFromDisplays(
+                        builder, getIngredients(holder), 2, 2);
+                gridHelper.createAndSetOutputs(builder, flailResultDisplay());
+            }
         };
     }
-    /** 「任意球」的材料位展示 —— 取标签里第一个球做代表（JEI 只画一个示意） */
-    private static SlotDisplay anyBallDisplay() {
+    /**
+     * <b>能变成流星锤的所有球</b>，顺序固定（{@code BuiltInRegistries.ITEM} 的注册顺序）。
+     *
+     * <p>⚠️ {@link #anyBallDisplay()} 与 {@link #flailResultDisplay()} <b>必须用同一份列表、同一顺序</b>，
+     * 否则 JEI 轮替「材料 → 产物」的时候会对不上（显示木球却给出铁球流星锤）。
+     * 所以两个方法都调它，不要各写一套遍历。</p>
+     */
+    private static List<ItemStack> flailBallProbes() {
+        List<ItemStack> out = new ArrayList<>();
         for (net.minecraft.world.item.Item item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
             ItemStack probe = new ItemStack(item);
-            if (!probe.isEmpty() && probe.is(ModTags.Items.BALLS)) {
-                return new SlotDisplay.ItemStackSlotDisplay(net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(probe));
+            if (!probe.isEmpty() && FlailItem.canBecomeFlail(probe)) {
+                out.add(probe);
             }
         }
-        return SlotDisplay.Empty.INSTANCE;
+        return out;
+    }
+
+    /**
+     * <b>「任意球」的材料位展示</b>。
+     *
+     * <p>写成 {@link SlotDisplay.Composite}：JEI 会把里面每一条都当成「这一格可以是它」，
+     * 轮替展示 —— 比原来只取第一个球做代表更完整，也让下面的产物位能一一对应。</p>
+     */
+    private static SlotDisplay anyBallDisplay() {
+        List<SlotDisplay> each = new ArrayList<>();
+        for (ItemStack probe : flailBallProbes()) {
+            each.add(new SlotDisplay.ItemStackSlotDisplay(
+                    net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(probe)));
+        }
+        if (each.isEmpty()) {
+            return SlotDisplay.Empty.INSTANCE;   // 一个球都没有（理论上不可能）→ 不画材料
+        }
+        return new SlotDisplay.Composite(each);
+    }
+
+    /**
+     * <b>流星锤产物位展示</b> —— 与 {@link #anyBallDisplay()} 严格一一对应。
+     *
+     * <p>每个球都用 {@code FlailItem.of(probe)} 造出「内嵌该球」的流星锤；
+     * 万一某个球造不出来（{@code of} 返回空），退回铁球流星锤兜底，
+     * 保证 Composite 的元素个数与材料位完全一致。</p>
+     */
+    private static SlotDisplay flailResultDisplay() {
+        List<SlotDisplay> each = new ArrayList<>();
+        for (ItemStack probe : flailBallProbes()) {
+            ItemStack flail = FlailItem.of(probe);
+            if (flail.isEmpty()) {
+                // 兜底：铁球流星锤（一定有）
+                flail = FlailItem.of(new ItemStack(ModItems.IRON_BALL.get()));
+            }
+            if (!flail.isEmpty()) {
+                each.add(new SlotDisplay.ItemStackSlotDisplay(
+                        net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(flail)));
+            }
+        }
+        if (each.isEmpty()) {
+            return SlotDisplay.Empty.INSTANCE;
+        }
+        return new SlotDisplay.Composite(each);
     }
 
     /** 「一根线」的材料位展示 */

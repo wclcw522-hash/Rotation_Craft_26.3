@@ -10,5 +10,5 @@
 中间的开发版不在这里堆积：每一版的完整快照都在备份目录里（备份内含 dist 全部内容），
 要对某一版做 A/B 时从对应备份里取。
 
-本目录的 jar 适配：Minecraft 26.3 / NeoForge 26.3.0.51-beta / Java 25。
+本目录的 jar 适配：Minecraft 26.3 / NeoForge 26.3.0.119+ / Java 25。
 发布时间线见 CHANGELOG.md；带 tag / Release 的版本见 GitHub。

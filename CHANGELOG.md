@@ -5,6 +5,101 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.5 —— 圆石球掉碎石 × 修 JEI 流星锤崩溃 × 清 CHANGELOG 控制字符（2026-12-07）
+
+### 一、圆石球破碎掉落改为碎石（作者新增需求）
+
+`BallShatterDrops` 统一按工作台配方反查原料，圆石球的配方原料就是圆石 ——
+于是碎了掉圆石，等于「一颗球换一块圆石」还能无限循环；而碎石 `rotation_craft:rubble`
+本来没有任何来源（连带「有点石粒」成就与「雪球？」配方都拿不到料）。
+
+改法：只在 `roll(...)` 抽取原料之后加一条替换 ——
+
+```java
+if (item == Items.COBBLESTONE && source == ModItems.COBBLESTONE_BALL.get()) {
+    item = ModItems.RUBBLE.get();
+}
+```
+
+**配方不动**（仍是 4 圆石 → 8 圆石球），**概率不动**（仍 2 件 30% / 1 件 20% / 不掉 50%）。
+
+三条路径自动覆盖：普通圆石球、组合球抽中圆石球部件、圆石流星锤 ——
+它们最终都走 `roll(...)`，且 `source` 都是 `COBBLESTONE_BALL`。
+
+### 二、【P1】修 JEI 里 `rotation_craft:flail` 抛 NoSuchElementException
+
+实机日志：
+
+```
+Found a broken recipe ... Recipe Id: rotation_craft:flail ...
+java.util.NoSuchElementException at List.getFirst / ICraftingCategoryExtension.setRecipe:63
+```
+
+**根因**：`ICraftingCategoryExtension.setRecipe` 的默认实现会调
+`holder.value().display().getFirst()`，而 `FlailRecipe` 继承 `CustomRecipe`、
+**没有自己覆写 `display()`**（默认返回空列表）—— 于是 `getFirst()` 直接抛异常，
+JEI 把整条流星锤配方当坏配方丢掉。
+
+同文件的 `comboExtension` 覆写了 `setRecipe` 所以没事，`flailExtension` 没覆写，
+这就是差异所在。
+
+**改法**：
+
+1. `flailExtension()` 补上 `setRecipe(...)` 覆写，不再依赖 `display()`：
+   ```java
+   gridHelper.createAndSetIngredientsFromDisplays(builder, getIngredients(holder), 2, 2);
+   gridHelper.createAndSetOutputs(builder, flailResultDisplay());
+   ```
+2. 新增 `flailBallProbes()` —— 遍历 `BuiltInRegistries.ITEM`，收集所有
+   `FlailItem.canBecomeFlail(probe)` 为真的球，**顺序固定**。
+3. `anyBallDisplay()` 与新增的 `flailResultDisplay()` 都调 `flailBallProbes()`，
+   写成 `SlotDisplay.Composite`：
+   - 材料位：每个球一个 `ItemStackTemplate`
+   - 产物位：每个球对应的 `FlailItem.of(probe)`，造不出来就退铁球流星锤兜底
+
+**两个 Composite 必须用同一份列表、同一顺序** —— 否则 JEI 轮替「材料 → 产物」时
+会对不上（显示木球却给出铁球流星锤）。所以两个方法都调 `flailBallProbes()`，不各写一套遍历。
+
+### 三、【P2】清掉 CHANGELOG 里的 42 个 ASCII 控制字符
+
+**这是我自己上一轮造的 bug。** 当时用 PowerShell 的**双引号** here-string 拼 CHANGELOG 内容，
+而双引号 here-string 里反引号是转义符：
+
+| 写进去的 | 被转成 | 后果 |
+|---|---|---|
+| `` `f `` | `0x0C` 换页 | `fufu.json` → `ufu.json`、`final` → `inal` |
+| `` `a `` | `0x07` 响铃 | `assets` → `ssets`、`addCodes` → `ddCodes` |
+| `` `b `` | `0x08` 退格 | `ball.grow` → `all.grow`、`break` → `reak` |
+| `` `t `` | `0x09` 制表 | `this` → `his`、`takeOne` → `akeOne` |
+| `` `v `` | `0x0B` 垂直制表 | `visible` → `isible` |
+| `` `0 `` | `0x00` NUL | `0.20` → `.20` |
+
+共 **42 个控制字符 + 17 处 TAB 断字**，整个文件因此被当成二进制文件。
+
+已全部按上下文还原（控制字符 → 对应字母），并给任务点名的 5 行补回反引号包裹：
+`fufu.json`、`flail_craft.json`、`flail_key`、`flail_bare`、
+`assets/rotation_craft/items/flail.json`。
+
+**逐字节校验：`[\x00-\x08\x0B\x0C\x0E-\x1F]` 命中 0，TAB 命中 0，归档版与 GitHub 版 MD5 一致。**
+
+> **教训**：以后写含反引号的文本一律用**单引号** here-string（`@'...'@`，反引号在里面是字面量），
+> 或者干脆用 `[System.IO.File]::WriteAllText` 直接落盘。
+
+### 四、文档旧版本号残留
+
+- `README.md`：`目前模组支持版本为26.2，NeoForge 26.2.0.88及以上。`
+  → `26.3，NeoForge 26.3.0.119及以上。`
+- `dist/说明.txt`：`NeoForge 26.3.0.51-beta` → `NeoForge 26.3.0.119+`
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- CHANGELOG 控制字符 0、TAB 0，两份 MD5 一致；
+- jar 部署后 MD5 校验一致，旧 1.2.3.4 已清。
+
+**未实机核验**：圆石球碎裂是否真掉碎石、JEI 里流星锤配方能否正常打开并轮替各种球、
+「有点石粒」成就与「雪球？」配方是否恢复 —— 这几项只能进游戏看。
+**JEI 那条是这次的重点**，请先确认点开流星锤配方不再报 `NoSuchElementException`。
 ## 1.2.3.4 —— 修复创建世界卡住（成就数据包）×慢速回归提前超时（2026-12-07）
 
 ### 一、【P0】修 4 个成就 JSON —— 创建世界卡在准备界面
@@ -20,21 +115,21 @@ RecipeCraftedTrigger 的 CODEC 里，条件字段由 "recipe_id" 改成 **"recip
 | 文件 | 改动 |
 |---|---|
 | combo_ball.json | 两处 "recipe_id" → "recipes" |
-| ufu.json | "recipe_id": "rotation_craft:diamond_ball" → "recipes": ... |
+| `fufu.json` | "recipe_id": "rotation_craft:diamond_ball" → "recipes": ... |
 | iron_ball_from_blocks.json | "recipe_id": "rotation_craft:iron_ball" → "recipes": ... |
-| lail_craft.json | "recipe_id": "rotation_craft:flail" → "recipes": ... |
+| `flail_craft.json` | "recipe_id": "rotation_craft:flail" → "recipes": ... |
 
 已全局扫过 src/main/resources/data/，**"recipe_id" 残留 0 处**。
 
 **② 成就图标不能用走 ItemStack.CODEC 的组件**
 
 MC 26.3 在**加载成就注册表时，物品的默认组件还没绑定**。
-lail_craft.json 的图标里塞了
+`flail_craft.json` 的图标里塞了
 "rotation_craft:flail_ball": { "id": "rotation_craft:iron_ball", "count": 1 } ——
 这个组件走 ItemStack.CODEC，那一刻解不出来，于是又一条解析失败。
 
-删掉这一行，只保留 lail_key 与 lail_bare。
-流星锤的物品模型 ssets/rotation_craft/items/flail.json 本来就只依赖这两个键，
+删掉这一行，只保留 `flail_key` 与 `flail_bare`。
+流星锤的物品模型 `assets/rotation_craft/items/flail.json` 本来就只依赖这两个键，
 所以成就树里照样显示**铁球流星锤**，观感不变。
 
 > 这条同时说明一件事：**其他写在 display.icon.components 里的组件也要小心** ——
@@ -66,7 +161,7 @@ protected int returnGiveUpLimit() {
 `
 
 BallPhysicsCore.homingToOwner0() 与 BallProjectile.tickHomingReturn() 都改成
-	his.returnGiveUpLimit()。
+this.returnGiveUpLimit()。
 
 ### 三、CHANGELOG 抬头修正
 
@@ -287,7 +382,7 @@ keyCode = keyEvent.key()、scanCode = keyEvent.keycode()。
 （1.2.3.0 迁移时只能删掉那句，于是客户端看不到减速）。
 
 26.3 的替代是 Entity.needsSync（public boolean needsSync，已 javap 核实存在），
-现在补回 	his.needsSync = true;。
+现在补回 this.needsSync = true;。
 
 ### 四、加固 BallShatterDrops
 
@@ -356,7 +451,7 @@ ew Matrix4f().rotation(quat)。
    —— 改从 getKeyEvent() 拿 KeyEvent，用 keycode() / key()。
 8. **InterpolationHandler 从类变成接口** —— FlailHeadEntity
    —— 改用 SteppedInterpolationHandler.create(this)；setInterpolationLength 已移除；
-   父类的 getInterpolation() 变成 inal，覆写删掉。
+   父类的 getInterpolation() 变成 final，覆写删掉。
 9. **ModConfig.Type.COMMON 被移除**（RotationCraft）
    —— 26.3 只剩 LOCAL / CLIENT / SYNCED / STARTUP，原 COMMON 对应 **SYNCED**。
 
@@ -427,7 +522,7 @@ ecipe.placementInfo().ingredients() 拿（26.2 的 PlacementInfo）；
 - 结果按产物 Item 缓存，BallPhysicsCore.clearRuntimeCaches() 里一并清（数据包重载后配方可能全变）。
 
 **概率（作者确认的 100% 方案）**：抽 2 件 30% / 抽 1 件 20% / 不掉 50%。
-两段式实现：先掷 0.30 决定 2 件；没中再掷  .20 / 0.70 = 0.2857 决定 1 件，
+两段式实现：先掷 0.30 决定 2 件；没中再掷 0.20 / 0.70 = 0.2857 决定 1 件，
 于是绝对概率正好是 30% / 20% / 50%。
 
 **无放回（关键）**：从展开后的槽位列表里抽 min(k, slots.size()) 个**不同**槽位，
@@ -458,7 +553,7 @@ sourceFor 之所以是 public —— comboSourceFor 在 BallPhysicsCore 里是 p
   **原因**：测试端 options.txt 里残留着旧版 key_key.rotation_craft.tidy:key.mouse.middle，
   它会覆盖代码默认值 —— 换键名后老端无需手删配置即立刻默认 R，中键也不再误触发整理。
 - IpnSortProvider 加键码范围防护：新增 isValidKeyboardCode(code) =
-  code > 0 && code <= GLFW_KEY_LAST，在 ddCodes（读 IPN 键码时过滤）与
+  code > 0 && code <= GLFW_KEY_LAST，在 addCodes（读 IPN 键码时过滤）与
   handlesContainerKeyPress 开头各过一道 ——
   防止 libIPN 的 getKeyCodes() 里混进的**鼠标键码（负数）**被当成键盘键误匹配。
 - 临时目录 E:\ds用\_shots\tidy_v2_check\ 已删除。
@@ -478,10 +573,10 @@ sourceFor 之所以是 public —— comboSourceFor 在 BallPhysicsCore 里是 p
    
 ecipeAccess()，返回的 RecipeAccess 拿不到配方列表），要
    level.getServer().getRecipeManager()；Recipe 也没有 getIngredients()
-   与 getResultItem，得走 placementInfo().ingredients() + ssemble(...)。
+   与 getResultItem，得走 placementInfo().ingredients() + assemble(...)。
 2. **PowerShell 多行单引号字符串在含 <b> 处解析崩了** —— 一整个补丁脚本在解析阶段就失败、
    一行都没执行。改成逐条 ReadAllText + 单行 Replace + 行号插入才做完。
-3. **删除边界又算错一次**：urst() 里替换掉落段时把 roadcastEntityEvent / discard /
+3. **删除边界又算错一次**：burst() 里替换掉落段时把 broadcastEntityEvent / discard /
    comboSourceFor 一起删掉了，留下两个多余 }。回读现场后精确补回。
 
 **验证**：BUILD SUCCESSFUL；启动无崩溃、无类加载/Mixin/贴图报错
@@ -501,8 +596,8 @@ drops 保留 / 钻石球保留 / multishotSide / 流星锤接入 / 保留线 / �
 
 ### 一、按钮贴图、渲染、位置、白名单
 
-- 搬入猫猫画的 **12×12** 两张图（	idy_button.png / 	idy_button_hovered.png）到
-  ssets/rotation_craft/textures/gui/，暂存目录与预览图已删。
+- 搬入猫猫画的 **12×12** 两张图（tidy_button.png / tidy_button_hovered.png）到
+  assets/rotation_craft/textures/gui/，暂存目录与预览图已删。
 - **自绘图标**：Button 子类覆写 26.2 的 extractContents(GuiGraphicsExtractor, int, int, float)，
   按 isHoveredOrFocused() 选常态/高亮那张，
   graphics.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 0, 0, 12, 12, 12, 12) 1:1 渲染，
@@ -516,17 +611,17 @@ drops 保留 / 钻石球保留 / multishotSide / 流星锤接入 / 保留线 / �
   slot.container instanceof Inventory && slot.getContainerSlot() == Inventory.SLOT_OFFHAND 动态查找。
 - **每帧刷新**（ScreenEvent.Render.Pre）：实时跟随 guiLeft/guiTop，
   开关原版配方书导致面板平移时不会飘；创造物品栏在非 isInventoryOpen() 页签时
-  isible = active = false。
+  visible = active = false。
 
 ### 二、整理球堆的守恒修复（四处吞球/刷球）
 
 1. **BallClusterTidy 收集散球时拆多数量** —— count > 1 的受损球拆成独立单颗再进 loose，
    避免后面 withAdded / shrink 在多数量栈的边界上算错。
 2. **putIntoSomeShell 建壳失败兜底** —— inventory.add(shell) 失败时，
-   壳里已装的 created.size() 颗球 **all.grow(returned) 退回**，并打 warn，
+   壳里已装的 created.size() 颗球 **ball.grow(returned) 退回**，并打 warn，
    由外层「放空位 / 掉脚下」的既有兜底接住。原来直接 
 eturn false，那些球静默蒸发。
-3. **收纳袋转运段**：改用 cappedSegment 截断到 	ier.transitSlots()（不碰越界幽灵格），
+3. **收纳袋转运段**：改用 cappedSegment 截断到 tier.transitSlots()（不碰越界幽灵格），
    并对每个 ItemStack 做 copy() 深拷贝（防止与 BallPouchMenu 的容器缓存互相踩踏）。
    cappedSegment 由 private 放开为 public。
 4. **clusterizeSegment 升级**：新增「第 0 趟」——把段内**已有球堆摊开**、受损散球也摊开
@@ -541,9 +636,9 @@ inventoryMenu.broadcastChanges() + （若当前容器不是背包）containerMen
 创造模式旧缓存覆写 这三种情况都会漏。
 
 **AbstractContainerMenuMixin 双击整理两处吞球**：
-- 	akeOne(shell) 取出后若 fter == cur（装不进），原来直接 reak ——
+- takeOne(shell) 取出后若 after == cur（装不进），原来直接 break ——
   那颗球已从壳里扣掉，静默蒸发。现在**先放回 shell 再 break**；
-- 散球并入时按 fter.size() - cur.size() 的**实际吸收数**扣减，
+- 散球并入时按 after.size() - cur.size() 的**实际吸收数**扣减，
   只在 slot.getCount() <= added 时才设 EMPTY，否则 shrink(added)。
   原来无条件清空整格，多数量散球只被吸收一部分时会吞掉剩下的。
 
@@ -598,7 +693,7 @@ libIPN-neoforge-26.2-6.9.0.jar
    但最终直接用 TIDY_KEY.getKey().getValue() 比键码，不依赖那两个记录类。
 2. **BallPouchTier.of(ItemStack) 不存在** —— 实际是 BallPouchItem.tier(ItemStack)。
 3. **两次「删除边界算错」**：putIntoSomeShell 的兜底插入多留了一个 }；
-   	akeOne 那段把 setContents / ny / changed 三行覆盖掉了（编译过但逻辑缺了）。
+   takeOne 那段把 setContents / any / changed 三行覆盖掉了（编译过但逻辑缺了）。
    都是回读现场后补回的 —— **行号插入必须回读整段，不能只看自己的日志**。
 
 **验证**：BUILD SUCCESSFUL；启动无崩溃、无类加载/Mixin/贴图报错；
@@ -606,7 +701,7 @@ IPN 兼容日志按预期输出；[旋转工艺] Rotation_Craft 1.2.2.42 正常�
 jar 内 1147 条目，两张按钮贴图与四个新类全部入包；
 静态自审 15 项全过（静默开关归零 / 默认 R / KEYSYM / 双界面白名单 /
 extractContents / 副手槽 / 每帧刷新 / Screen 事件 / EditBox / sendAllDataToRemote /
-拆多数量 / 壳满兜底 / cappedSegment / 	akeOne 放回 / 精确 shrink）；
+拆多数量 / 壳满兜底 / cappedSegment / takeOne 放回 / 精确 shrink）；
 三处 jar 已替换；验证后已关闭 MC 与 cmd。
 
 **未实机核验**：按钮在生存/创造背包里的实际位置与悬停效果、切页签是否真的消失、
@@ -629,9 +724,9 @@ lang/zh_cn.json 的 7 个物品名去掉「魔丸」：黑曜石 / 铁质 / 金�
 于是：
 
 - **创造模式**：Player.getProjectile() 找不到合法弹药时会兜底返回默认箭（非空）→
-  允许进入蓄力 → 下一 tick orrowFromPouch 能接管，所以看起来正常；
+  允许进入蓄力 → 下一 tick borrowFromPouch 能接管，所以看起来正常；
 - **生存模式**：返回 EMPTY → use() 直接 FAIL，**根本进不去蓄力状态**，
-  orrowFromPouch 永远触发不了。诸葛连弩连发判空撞同一个问题。
+  borrowFromPouch 永远触发不了。诸葛连弩连发判空撞同一个问题。
 
 **两处改动**：
 
@@ -643,7 +738,7 @@ lang/zh_cn.json 的 7 个物品名去掉「魔丸」：黑曜石 / 铁质 / 金�
    没选弹药 / 袋里没货 → 完全不介入。
 
 2. 新增 BallAmmoAutoLoader.ensureBorrowedFromOffhandPouch(Player)（仅服务端），
-   在 CrossbowItemMixin.rotationcraft（	ryLoadProjectiles HEAD）
+   在 CrossbowItemMixin.rotationcraft（tryLoadProjectiles HEAD）
    里先调一次。**防的就是瞬发 / 极高快速装填**：那种情况在 PlayerTickEvent.Post
    之前就装填完了，副手还是袋子本身，原版 draw() 会消耗占位副本 ——
    不兜底就是「袋子没扣、球却装进去了」的白嫖。
@@ -660,7 +755,7 @@ lang/zh_cn.json 的 7 个物品名去掉「魔丸」：黑曜石 / 铁质 / 金�
   **无词条数量上限**。pityLimit(chance) = max(1, round(1/p × 1.5))；
   
 oll(owner, random, traitKey, chance) —— chance<=0 直接 false 不碰计数、
-  >=1 必中并清零、 <x<1 走保底或随机；命中清零、未中 +1、全归零移除 UUID。
+  >=1 必中并清零、0<x<1 走保底或随机；命中清零、未中 +1、全归零移除 UUID。
 - BallChanceTrait：声明式注册表。每条概率词条一行，两种标准模式：
   FRACTION_BY_PART（份数均分，21 条既有词条）与
   PROFILE_CHANCE（直接读 BallProfile 概率字段，【粘附】【滋养】）。
@@ -669,7 +764,7 @@ oll(owner, random, traitKey, chance) —— chance<=0 直接 false 不碰计数�
 
 - 
 ollTraitsOnce() 改成遍历 BallChanceTrait.PER_THROW，全部经 BallTraitPity.roll。
-  FRACTION_BY_PART 的结果仍写回 FIRED_TRAITS 位掩码（	raitFired(int) 语义不变）；
+  FRACTION_BY_PART 的结果仍写回 FIRED_TRAITS 位掩码（traitFired(int) 语义不变）；
   新增 profileChanceOf(trait) 处理 PROFILE_CHANCE 那类。
 - **【粘附】正式纳入**：BallChanceTrait.STICK（PROFILE_CHANCE + comboOnly + PER_THROW），
   删掉原来手写的裸随机段 —— 现在它和所有词条共享同一套伪随机保底。
@@ -698,7 +793,7 @@ mergedProfile 短路判断）。最终内容与预期一致，编译通过。
 
 另外这轮还犯了两次「删除边界算错」：删 pityLimit 时把 javadoc 劈成两半、
 替换 
-urture 时把 if 的闭合 } 和 ddEffect 一起吞了。都是回读现场后精确修回的。
+urture 时把 if 的闭合 } 和 addEffect 一起吞了。都是回读现场后精确修回的。
 
 **验证**：BUILD SUCCESSFUL；启动无崩溃、无新架构相关报错
 （NoSuchMethod/NoSuchField/Mixin/BallTraitPity/GetProjectile 全无）；
@@ -715,7 +810,7 @@ mergedProfile 补漏 / onGetProjectile / ensureBorrowed / Mixin 兜底）；
 ### 四、收纳袋全套 7 张新贴图（追加）
 
 猫猫重绘的 16×16 新图从 E:\ds用\_shots\for_ds_pouch_textures\ **移动覆盖**到
-ssets/rotation_craft/textures/item/：
+assets/rotation_craft/textures/item/：
 
 | 文件 | 旧 | 新 |
 |---|---|---|
@@ -728,7 +823,7 @@ mergedProfile 补漏 / onGetProjectile / ensureBorrowed / Mixin 兜底）；
 | netherite_ball_pouch.png | 206 B | 398 B |
 
 全部先校验尺寸为 **16×16**（读 PNG 的 IHDR 宽高）再落盘。
-暂存目录与预览图 ll_pouches_preview.png 已删除，不留占位。
+暂存目录与预览图 all_pouches_preview.png 已删除，不留占位。
 
 **验证**：重建后逐一确认 jar 里这 7 个条目的字节数是新图（≥380 B，旧图 206~208 B）；
 启动无崩溃、无 Missing texture 报错；[旋转工艺] Rotation_Craft 1.2.2.41 正常加载。
@@ -774,11 +869,11 @@ ModItems.ECHO_BALL 加 .withPenetration(999)。注意它和原有的
   等价于取 max，不用把 profile() 开成 public）；
 - 每段在 cursor → end 的 AABB 内扫实体（排除 owner / 死亡 / 不可选中 / 球自己），
   用 getBoundingBox().inflate(0.3D).clip(...) 求交点，按离 cursor 的距离排序；
-- 有额度就 pierceBudget-- 穿过去；没额度就截断在该实体处，记 lockedEntity。
+- 有额度就 pierceBudget-- 穿过去；没额度就截断在该实体处，记 blockedEntity。
 
 **与【粘附】协同**：本趟粘附已掷中（新增 isStickReadyForAttach()）且这一段被挡住 →
 shriekSegment 照常结算该段（shriekSegment 本身对落点不施击飞）→
-新增 	ryStickAt(level, hitPos, blockedEntity) 进吸附 → **
+新增 tryStickAt(level, hitPos, blockedEntity) 进吸附 → **
 eturn，不调 shriekLand**
 （那会把球挪到落点，一挪就脱离吸附）。
 
@@ -786,7 +881,7 @@ eturn，不调 shriekLand**
 
 新增 BallExtraTraits.shriekImpactOnly(ball, level, center, armorPiercing, pinnedEntityId)：
 - 只放落点音爆 WARDEN_SONIC_BOOM + shriekBurst 球形粒子；
-- 半径 Config.shriekImpactRadius() + bodyPad 内的存活生物结算落点伤害 + pplyShriekEffects；
+- 半径 Config.shriekImpactRadius() + bodyPad 内的存活生物结算落点伤害 + applyShriekEffects；
 - **不发射直线音波、不调 shriekLand 改球位置、不施加任何击飞**。
 
 stickStrike 的【尖啸】分支改调它，并把 stickTargetEntityId 传进去。
@@ -801,7 +896,7 @@ stickStrike 的【尖啸】分支改调它，并把 stickTargetEntityId 传进�
    变成调两次 hurtServer、且 invulnerableTime = 0 丢了。整段重写才修好。
    **教训：行号插入必须先确认要删的那几行索引，插完立刻回读整段。**
 3. **lambda 捕获不到循环变量** —— cursor 在循环里被重新赋值，不是 effectively final，
-   排序 lambda 编不过。加 inal Vec3 segStart = cursor; 副本解决。
+   排序 lambda 编不过。加 final Vec3 segStart = cursor; 副本解决。
 4. **profile() 是 private** —— BallExtraTraits 调不到，改用 getPierceLevel()。
 
 **验证**：BUILD SUCCESSFUL；启动无崩溃、无类型/同步相关报错
@@ -825,7 +920,7 @@ pierceBudget / 实体阻挡 / 粘附协同 / shriekImpactOnly / stickStrike 接�
 BallBehavior:1255 还写着 
 eturn hasFlag(FLAG_STICK); —— 而 1.2.2.37 已经把
 【粘附】改成 double stickChance、并明确标注 FLAG_STICK 废弃。
-于是 hasStick() 永远 alse，连带 Tooltip、BallTraitConflicts 的互斥表、
+于是 hasStick() 永远 false，连带 Tooltip、BallTraitConflicts 的互斥表、
 物理层 isStickActivated() **全部瘫痪**。
 
 改成 
@@ -854,11 +949,11 @@ if (profile.hasStick()) 整块落在 if (detailed) { ... } **里面** ——
 - **非生物实体也能吸了**：原来 if (!(target instanceof LivingEntity)) return false;
   把矿车 / 船 / 盔甲架全排除了，改成 !target.isAlive() || target.isRemoved()；
 - **方块锚点沿面法线外推 0.125**：原来是直接用球当前位置，球体嵌进方块里面发黑，
-  改成 lockHit.getLocation().add(dir.getUnitVec3().scale(0.125D))。
+  改成 blockHit.getLocation().add(dir.getUnitVec3().scale(0.125D))。
 
 **② 概率掷骰改成「每趟一次」**
 
-原来掷骰写在 eginStick 里，而 eginStick 每次碰撞都可能被调到 ——
+原来掷骰写在 beginStick 里，而 beginStick 每次碰撞都可能被调到 ——
 同一颗球连续反弹就是**反复重掷**，概率被放大成「迟早会中」。
 
 改成：
@@ -868,7 +963,7 @@ ollTraitsOnce() 里**一次性掷定**（服务端，每趟投掷只跑一次）
   位置放在 ownedTraits() 判空**之前** —— 因为【粘附】不是 TRAIT_* 位，
   一颗只有粘附的球 owned 是 0，放后面就永远掷不到；
 - isStickActivated() 改读 stickTriggered；
-- eginStick 里的掷骰整段删掉。
+- beginStick 里的掷骰整段删掉。
 
 于是「含 1 份粘液四分之一球 = 25%」这条规则才真正成立：**每趟投掷掷一次，
 掷中就第一次碰撞吸附，掷不中整趟正常弹射、不会在后续反弹里补掷**。
@@ -909,9 +1004,9 @@ eturn false; } 一起删了**，
 
 **做法：直接复用弩那边已经调通的 ComboChargeBallRenderer.drawSideFaces**（改成 public）。
 
-⚠️ **没有重写原版的 akeSideFaces** —— 读了 
+⚠️ **没有重写原版的 bakeSideFaces** —— 读了 
 et.minecraft.client.resources.model.cuboid.ItemModelGenerator
-的源码（akeSideFaces / getSideFaces / checkTransition，逐条核对了邻居透明判定、UV 内缩 0.1、
+的源码（bakeSideFaces / getSideFaces / checkTransition，逐条核对了邻居透明判定、UV 内缩 0.1、
 y 翻转、z 从 7.5 到 8.5），但**弩那边的注释记着这条路试过六七版都对不上** ——
 minecraft:special 的提交管线与 item/generated 的烘焙流程不同，最后作者拍板用「每个不透明像素
 一个小立方体」（六面齐全，侧面/底面都不会缺）。那份已经验证过，同一套直接用。
@@ -923,7 +1018,7 @@ eadTexture 读一次；
 - clearCache() 里把自己读出来的那份 close() 掉。
 
 **蓄力缩放改成绕中心**：原来是裸 poseStack.scale(s,s,s)（以原点为心），放大时球整体往右下漂。
-现在 	ranslate(8,8,8) → scale → translate(-8,-8,-8)。
+现在 translate(8,8,8) → scale → translate(-8,-8,-8)。
 
 ### 六、【粘附】无敌帧守卫
 
@@ -948,12 +1043,12 @@ eadTexture 读一次；
 **「这是粘附伤害」怎么认**：
 - BallPhysicsCore.IN_STICK_STRIKE（ThreadLocal<Boolean>）：stickStrike 整段 try/finally 置真，
   期间**任何**伤害都算 —— 直接 hurtServer、引雷闪电、熔融烧伤、当场射出的锥子；
-- **尖刺锥子晚几 tick 才命中**（那时 ThreadLocal 早清了），所以 DripstoneShard 加了 romStick 标记，
+- **尖刺锥子晚几 tick 才命中**（那时 ThreadLocal 早清了），所以 DripstoneShard 加了 fromStick 标记，
   在 shootSpikes 创建锥子那一刻读 ThreadLocal 打上，命中时由守卫读它。
 
 **补齐击中类词条**：吸附实体时现在与普通命中完全一致 —— 魔法、敛财、招蜂引蝶、封印、尖刺、金光闪闪
 （猪灵不结仇），加上原有的引雷/感应/照明/透镜/尖啸/滋养/熔融。
-⚠️ 这里**不走 	raitFired()** —— 那个是「本趟投掷掷一次骰决定生不生效」，而粘附的语义是
+⚠️ 这里**不走 traitFired()** —— 那个是「本趟投掷掷一次骰决定生不生效」，而粘附的语义是
 「每次判定都强制生效一次」，所以直接读 profile。
 
 ### 踩到的坑
@@ -2100,7 +2195,7 @@ eoforge.mods.toml 的 [[accessTransformers]] 声明并清理无用规则，使�
 
 **④ 文档与 Wiki 同步**
 
-- 全量更新 docs/ 下全部详细资料页（清除 more_balls 旧名、修正过时数值与内部冲突），新增《流星锤》《狗与球》页面，并同步更新 	ools/push-wiki.ps1
+- 全量更新 docs/ 下全部详细资料页（清除 more_balls 旧名、修正过时数值与内部冲突），新增《流星锤》《狗与球》页面，并同步更新 tools/push-wiki.ps1
 
 ### 验证
 
@@ -2117,7 +2212,7 @@ eoforge.mods.toml 的 [[accessTransformers]] 声明并清理无用规则，使�
 
 - 实心球，基础数值：伤害 1、坚固 5、重量 5、弹性 3、蓄力 3、词条【融化 500】【滚雪球 4】
 - 掷出后围绕母球旋转生成 4 颗无碰撞随机雪球类子球并留下雪花与雪球粒子，子球伤害与特殊词条（除【融化】外）叠加至母球
-- 1.2.2.8（2026-11-28）补修冰球四象限 3D 模型（all3d_ice_q1..4.json）
+- 1.2.2.8（2026-11-28）补修冰球四象限 3D 模型（ball3d_ice_q1..4.json）
 
 **② 【智慧】发光目标联动**（BallPhysicsCore）
 
@@ -2488,7 +2583,7 @@ wolf.getNavigation().moveTo(predicted.x, wolf.getY(), predicted.z, INTERCEPT_CHA
 
 起跳逻辑不变：只在水**平 2.5 格内且球比狗高 1 格以上**时跳。
 
-**验证**：编译 BUILD SUCCESSFUL；	eleport 全文件零命中。
+**验证**：编译 BUILD SUCCESSFUL；teleport 全文件零命中。
 ## 1.2.1.1 —— 狗拦截不再「摆到预判点」（作者 2026-11-19）
 
 作者原话：「拦截过程中不要让狗瞬移过去，就让狗根据自己的 buff 计算拦截。」
@@ -2518,7 +2613,7 @@ wolf.getNavigation().moveTo(ballPos.x, wolf.getY(), ballPos.z, INTERCEPT_CHASE_S
 新增三个常量：INTERCEPT_CHASE_SPEED = 1.6、INTERCEPT_JUMP_HORIZ = 2.5、
 INTERCEPT_JUMP_HEIGHT = 1.0。
 
-**验证**：全文件扫描 	eleport 无命中；moveTo 只剩三处（捡球、叼球回主人、拦截追球），
+**验证**：全文件扫描 teleport 无命中；moveTo 只剩三处（捡球、叼球回主人、拦截追球），
 拦截那处已改为水平定位。
 ## 1.2.1.0 —— 狗的捡球 / 拦截（作者 2026-11-19 指定）
 
@@ -2840,13 +2935,13 @@ tick=40  stage=FLYING retrieving=false line=30.20/30.00 dist=28.31 speed=0.780 n
 tick=50  stage=FLYING retrieving=false line=19.25/30.00 dist=16.47 speed=1.680 noGravity=true
 `
 
-- 	ick=40 时 line=30.20 ≥ maxRopeLength(30.00) → 1.2.0.129 加的判断触发 → 回归接管
+- tick=40 时 line=30.20 ≥ maxRopeLength(30.00) → 1.2.0.129 加的判断触发 → 回归接管
   （
 oGravity=true 是 homingToOwner0 的特征）
-- 距离 31.00 → 28.31 → 16.47，速度 0 → 0.78 → 1.68（ .6 + homingTicks × 0.09 的加速曲线）
+- 距离 31.00 → 28.31 → 16.47，速度 0 → 0.78 → 1.68（0.6 + homingTicks × 0.09 的加速曲线）
 - 10 刻走了 11.84 格 = **1.18 格/刻**，原来是 SNAP_BACK_SPEED 的 0.35 格/刻，**快 3.4 倍**
 
-**修复内容**（FlailHeadEntity.tickFlying()，utoRetrieveWanted() 置位之后）：
+**修复内容**（FlailHeadEntity.tickFlying()，autoRetrieveWanted() 置位之后）：
 
 `java
 if (this.stage() == Stage.FLYING && this.autoRetrieveWanted()
@@ -2898,15 +2993,15 @@ if (this.stage() == Stage.FLYING && this.autoRetrieveWanted()
 交给回归接管后速度是 0.6 起、每刻 +0.09、封顶 4.0 格/刻，比 0.35 的飘快一个量级。
 
 **遍历过的链路**（改前 / 改后都读过全文）：
-	ickReturning（L1103-1193）、
+tickReturning（L1103-1193）、
 ecoverSpeed（30 / weight）、
-profileOf / allOf、homingToOwner0（L4053-4180）、homingToOwner 四个调用点、
-utoRetrieveWanted、线长弹回（L927-946）、SNAP_BACK_SPEED、
+profileOf / ballOf、homingToOwner0（L4053-4180）、homingToOwner 四个调用点、
+autoRetrieveWanted、线长弹回（L927-946）、SNAP_BACK_SPEED、
 isShriekFlying / effectiveSpeed（确认它们**不**参与移动判定）。
 
 **修复后遍历抓到一处编译错误**：
 eturnToOwner 是 BallPhysicsCore 的 private 字段，
-子类访问不到 —— 改用本类的 utoRetrieveWanted()。编译已通过。
+子类访问不到 —— 改用本类的 autoRetrieveWanted()。编译已通过。
 
 **待作者实测确认**：本次只改了「超出线长」这一条路径。若松手后（未到线长）仍然慢，
 说明还有另一条路径，需要加日志观测 stage / isRetrieving / homingBack / homingTicks。

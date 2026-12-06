@@ -113,6 +113,21 @@ public final class BallShatterDrops {
                 continue;
             }
             Item item = slot.candidates().get(random.nextInt(slot.candidates().size()));
+
+            // ===== 圆石球特例：原料掉碎石而不是圆石（作者 2026-12-07）=====
+            //
+            // 统一掉落是「按工作台配方反查原料」，圆石球的配方原料就是圆石，
+            // 于是碎了掉圆石 —— 但那等于「一颗球换一块圆石」，还能无限循环，
+            // 而且碎石（rotation_craft:rubble）本来就没有别的来源。
+            // 所以这里只把「圆石球 + 抽到圆石」这一种组合换成碎石，
+            // 配方与概率都不动。
+            //
+            // 三条路径自动覆盖：普通圆石球、组合球抽中圆石球部件、圆石流星锤 ——
+            // 它们最终都走这里，且 source 都是 COBBLESTONE_BALL。
+            if (item == net.minecraft.world.item.Items.COBBLESTONE
+                    && source == ModItems.COBBLESTONE_BALL.get()) {
+                item = ModItems.RUBBLE.get();
+            }
             ItemStack stack = new ItemStack(item);
             if (spawner != null) {
                 spawner.spawnAtLocation(level, stack, 0.1F);
