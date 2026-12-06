@@ -32,14 +32,22 @@ public class RotationCraft {
 
         // ===== 配置（作者 2026-12-04 指定）=====
         //
-        // 挂在 COMMON：两端加载同一份文件，代码里读 Config.xxx() 永远不会撞上
+        // 挂在 STARTUP：启动期就加载完，代码里读 Config.xxx() 永远不会撞上
         // 「配置尚未加载」。这里暴露的都是玩法数值（球上限、手感、词条参数、怪物 AI、
         // 流星锤、弩、热量、战利品、效果、附魔）。位掩码 / UI 布局 / 渲染几何 / 缓存容量
         // 一律不进 —— 那些改了只会崩，不会好玩。
         //
         // ⚠️ 默认值与原先硬编码的常量**完全一致**：不填任何东西时手感一点不变。
-        // 26.3：ModConfig.Type 改为 LOCAL/CLIENT/SYNCED/STARTUP，原 COMMON 对应 SYNCED（双端一致且同步）
-        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.SYNCED, Config.SPEC);
+        // 26.3：ModConfig.Type 只有 LOCAL/CLIENT/SYNCED/STARTUP 四种。
+        //
+        // ⚠️ 必须用 STARTUP，不能用 SYNCED —— 26.3.0.119 实测：
+        //    BallBehavior.init() 挂在 FMLCommonSetupEvent，而它一进去就要读 12 处 Config
+        //    （melt 阈值、雪球冷却、透视磁吸、转化概率、破坏额度…）。
+        //    SYNCED 要等服务器/客户端同步才加载，那时 common setup 早就跑过了 ⇒
+        //      IllegalStateException: Cannot get config value before config is loaded.
+        //    STARTUP 是 NeoForge 专给「注册/初始化期就得读」的配置类型，加载最早。
+        //    代价：改这些数值要重启才生效 —— 与 26.2 的 COMMON 行为一致，不是退步。
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.STARTUP, Config.SPEC);
 
         // 右键投掷 + 蓄力链路（全部走官方事件，无 Mixin）
         // 战利品箱里生成球（作者 2026-10-18）—— LootTableLoadEvent 属于 GAME 总线，

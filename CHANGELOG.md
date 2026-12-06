@@ -5,6 +5,71 @@
 > 26.3 线已冻结（那边 Curios 与 NeoForge 不兼容，饰品功能没法测）。
 > 26.3 线的历史见 `[26.3更多球]_More_Balls\CHANGELOG.md`。
 
+## 1.2.3.2 —— 跟进新 26.3 实例（NeoForge 26.3.0.119 / Curios 17.0.2）+ 修配置加载时序崩溃（2026-12-07）
+
+### 一、跟进新测试实例
+
+| 项 | 旧 | 新 |
+|---|---|---|
+| 测试实例 | `26.3测试` | **`26.3-NeoForge测试`** |
+| NeoForge | 26.3.0.51-beta | **26.3.0.119** |
+| Curios | 17.0.0-beta+26.3 | **17.0.2+26.3** |
+
+gradle.properties 的 `loader_version` 升到 `26.3.0.119`。
+
+> **jar 内容其实没变**：`build.gradle` 里 `loaderRange` 的算法是「四段式取前三段」，
+> `26.3.0.119` 与 `26.3.0.51-beta` 都算成 `26.3.0`，所以展开到 `mods.toml` 的
+> `versionRange="[26.3.0,26.4)"` 完全一样，Gradle 判定 up-to-date。
+> 已核实 jar 内 `mods.toml`：`neoforge` 的 `versionRange="[26.3.0,26.4)"`、
+> `minecraft` 的 `versionRange="[26.3,26.4)"`、`version="1.2.3.1"` —— 对 26.3.0.119 兼容。
+
+### 二、修配置加载时序崩溃（真崩溃，不是我引入的假警报）
+
+新实例上启动直接 FATAL：
+
+```
+java.lang.IllegalStateException: Cannot get config value before config is loaded.
+  at net.neoforged.neoforge.common.ModConfigSpec.getRaw(ModConfigSpec.java:1244)
+  at com.mcmodworkspace.rotationcraft.Config.defaultMeltThreshold(Config.java:844)
+  at com.mcmodworkspace.rotationcraft.BallBehavior.init(BallBehavior.java:259)
+  at com.mcmodworkspace.rotationcraft.RotationCraft.lambda(RotationCraft.java:56)
+[Render thread/FATAL] Failed to wait for future Common setup, 1 errors found
+```
+
+**根因**：`RotationCraft` 构造函数里把 `BallBehavior.init()` 挂在 `FMLCommonSetupEvent` 上，
+而 `init()` 一进去就要读 **12 处** Config（melt 阈值、雪球冷却、透视磁吸、转化概率、破坏额度…）。
+1.2.3.0/1.2.3.1 用的 `ModConfig.Type.SYNCED` 要等服务器/客户端同步才加载，
+那时 common setup 早就跑过了。
+
+**修法**：`SYNCED` → **`STARTUP`**。
+`STARTUP` 是 NeoForge 专给「注册 / 初始化期就得读」的配置类型，加载最早。
+
+代价：改这些数值要重启才生效 —— 与 26.2 时代的 `COMMON` 行为一致，不是退步。
+
+⚠️ 顺便修了类里那句已经不成立的旧注释（「挂在 COMMON 就永远不会撞上配置尚未加载」）。
+
+**验证**：启动无崩溃、`Cannot get config value before config is loaded` 消失、
+`rotation_craft` 无 ERROR/FATAL、`NeoForge 26.3.0.119` 正常加载、
+配置文件 `config/rotation_craft-startup.toml`（20819 B）正常生成。
+
+### 三、环境同步
+
+- `C:\mcbuild\.shared\compat-jars\curios-26.3-neoforge.jar` 换成 **17.0.2+26.3**（422 KB）；
+  **17.0.2 修好了 17.0.0-beta 那个 `ModConfig COMMON` 的崩溃** —— 启动日志已确认不再出现。
+- `E:\ds用\MCmod编辑用\AGENTS.md`：部署目标与版本线表格改成 `26.3-NeoForge测试` / `26.3.0.119`。
+- `_tools\deploy-to-game.ps1`：默认 `` 改成 `26.3-NeoForge` + 测试（保持纯 ASCII，CJK 仍走 `[char]` 转义）。
+- `_tools\start-mc-26-3.bat`：按新实例 json 的 101 个库重新生成（fancymodloader 12.0.17、JarJar 0.5.3），
+  `--version 26.3-NeoForge测试`、`--fml.neoForgeVersion 26.3.0.119`、`--assetIndex 34`；
+  并补建了空的 `26.3-NeoForge测试-natives`（lwjgl 会自己往里面解压）。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- jar `[旋转工艺] Rotation_Craft-1.2.3.2.jar` 1039 KB，部署后 MD5 一致（`13CB22F6...`），旧 1.2.3.1 已清；
+- 启动无崩溃、本模组无 ERROR/FATAL。
+
+**未实机核验**：配置项改了之后的实际游戏表现（STARTUP 类型下要重启才生效）——
+这一条只能进游戏改配置、重启、再看数值。
 ## 1.2.3.1 —— 修双倍掉落刷资源漏洞 + 26.3 按键码取反 + 速度同步标记（2026-12-07）
 
 ### 一、修「球破碎双倍掉落」刷资源漏洞
