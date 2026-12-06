@@ -1,0 +1,75 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:component",
+    "component": "rotation_craft:flail_bare",
+    "cases": [
+      {
+        "when": true,
+        "model": {
+          "type": "minecraft:select",
+          "property": "minecraft:component",
+          "component": "rotation_craft:flail_key",
+          "cases": [
+              { "when": "wooden_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_wooden" } },
+              { "when": "cobblestone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_cobblestone" } },
+              { "when": "iron_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_iron" } },
+              { "when": "gold_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_gold" } },
+              { "when": "hollow_iron_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_hollow_iron" } },
+              { "when": "amethyst_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_amethyst" } },
+              { "when": "copper_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_copper" } },
+              { "when": "hollow_copper_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_hollow_copper" } },
+              { "when": "redstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_redstone" } },
+              { "when": "diamond_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_diamond" } },
+              { "when": "lapis_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_lapis" } },
+              { "when": "tidal_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_tidal" } },
+              { "when": "emerald_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_emerald" } },
+              { "when": "dripstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_dripstone" } },
+              { "when": "preserve_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_preserve" } },
+              { "when": "talisman_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_talisman" } },
+              { "when": "echo_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_echo" } },
+              { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_ice" } }
+          ],
+          "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_iron" }
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:select",
+      "property": "minecraft:component",
+      "component": "rotation_craft:flail_casting",
+      "cases": [
+        {
+          "when": true,
+          "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_string_only" }
+        }
+      ],
+      "fallback": {
+        "type": "minecraft:select",
+        "property": "minecraft:component",
+        "component": "rotation_craft:flail_key",
+        "cases": [
+              { "when": "wooden_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_wooden" } },
+              { "when": "cobblestone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_cobblestone" } },
+              { "when": "iron_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_iron" } },
+              { "when": "gold_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_gold" } },
+              { "when": "hollow_iron_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_hollow_iron" } },
+              { "when": "amethyst_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_amethyst" } },
+              { "when": "copper_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_copper" } },
+              { "when": "hollow_copper_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_hollow_copper" } },
+              { "when": "redstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_redstone" } },
+              { "when": "diamond_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_diamond" } },
+              { "when": "lapis_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_lapis" } },
+              { "when": "tidal_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_tidal" } },
+              { "when": "emerald_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_emerald" } },
+              { "when": "dripstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_dripstone" } },
+              { "when": "preserve_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_preserve" } },
+              { "when": "talisman_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_talisman" } },
+              { "when": "echo_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_echo" } },
+        { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_ice" } }
+        ],
+        "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_iron" }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "__comment": "成就【big_dog】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.BIG_DOG) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:good_dog",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.big_dog.title" },
+    "description": { "translate": "advancements.rotation_craft.big_dog.description" },
+    "icon": { "id": "minecraft:dandelion" },
+    "frame": "task"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}

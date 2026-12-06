@@ -1,0 +1,7 @@
+{
+  "__comment": "成就【好狗狗】图标：左上一颗大爱心、右下一颗小爱心。",
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotation_craft:item/advancement/good_dog"
+  }
+}

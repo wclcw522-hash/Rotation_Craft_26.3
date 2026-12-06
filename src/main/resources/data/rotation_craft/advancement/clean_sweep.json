@@ -1,0 +1,14 @@
+{
+  "__comment": "成就【clean_sweep】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.CLEAN_SWEEP) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:root",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.clean_sweep.title" },
+    "description": { "translate": "advancements.rotation_craft.clean_sweep.description" },
+    "icon": { "id": "rotation_craft:wooden_ball", "components": { "minecraft:item_model": "rotation_craft:advancement/clean_sweep" } },
+    "frame": "challenge"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}

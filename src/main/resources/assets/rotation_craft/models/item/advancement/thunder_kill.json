@@ -1,0 +1,7 @@
+{
+  "__comment": "成就【天雷滚滚】图标：亮黄闪电 + 橙黄高光。",
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotation_craft:item/advancement/thunder_kill"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "__comment": "成就「三军听令！」图标：木球(顶)、圆石球(左下)、铁球(右下)呈等边三角形排布，直接裁剪三颗球原生贴图有效区域(2..14)铺成平面双面片。",
+  "gui_light": "front",
+  "ambientocclusion": false,
+  "textures": {
+    "wood": "rotation_craft:item/wooden_ball",
+    "stone": "rotation_craft:item/cobblestone_ball",
+    "iron": "rotation_craft:item/iron_ball",
+    "particle": "rotation_craft:item/iron_ball"
+  },
+  "elements": [
+    {
+      "name": "wooden_ball_top",
+      "from": [ 4.25, 7.75, 8.01 ],
+      "to": [ 11.75, 15.25, 8.01 ],
+      "shade": false,
+      "faces": {
+        "north": { "uv": [ 2, 2, 14, 14 ], "texture": "#wood" },
+        "south": { "uv": [ 2, 2, 14, 14 ], "texture": "#wood" }
+      }
+    },
+    {
+      "name": "cobblestone_ball_lower_left",
+      "from": [ 0.25, 0.75, 8 ],
+      "to": [ 7.75, 8.25, 8 ],
+      "shade": false,
+      "faces": {
+        "north": { "uv": [ 2, 2, 14, 14 ], "texture": "#stone" },
+        "south": { "uv": [ 2, 2, 14, 14 ], "texture": "#stone" }
+      }
+    },
+    {
+      "name": "iron_ball_lower_right",
+      "from": [ 8.25, 0.75, 8 ],
+      "to": [ 15.75, 8.25, 8 ],
+      "shade": false,
+      "faces": {
+        "north": { "uv": [ 2, 2, 14, 14 ], "texture": "#iron" },
+        "south": { "uv": [ 2, 2, 14, 14 ], "texture": "#iron" }
+      }
+    }
+  ],
+  "display": {
+    "gui": { "rotation": [ 0, 0, 0 ], "translation": [ 0, 0, 0 ], "scale": [ 1, 1, 1 ] },
+    "ground": { "rotation": [ 0, 0, 0 ], "translation": [ 0, 2, 0 ], "scale": [ 0.5, 0.5, 0.5 ] },
+    "fixed": { "rotation": [ 0, 180, 0 ], "translation": [ 0, 0, 0 ], "scale": [ 1, 1, 1 ] },
+    "thirdperson_righthand": { "rotation": [ 0, 0, 0 ], "translation": [ 0, 3, 1 ], "scale": [ 0.55, 0.55, 0.55 ] },
+    "firstperson_righthand": { "rotation": [ 0, -90, 25 ], "translation": [ 1.13, 3.2, 1.13 ], "scale": [ 0.68, 0.68, 0.68 ] }
+  }
+}

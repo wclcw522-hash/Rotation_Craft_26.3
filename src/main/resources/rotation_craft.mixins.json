@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.mcmodworkspace.rotationcraft.mixin",
+  "mixins": [
+    "CrossbowItemMixin",
+    "AbstractContainerMenuMixin",
+    "InventoryMixin",
+    "ServerPlayerMixin",
+    "MobMixin",
+    "StonecutterMenuMixin"
+  ],
+  "client": [
+    "LocalPlayerMixin", "client.WolfRenderStateMixin", "client.WolfRendererMixin", "client.WolfModelMixin", "client.AdvancementToastMixin", "client.ItemStackBarMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "__comment": "成就【一杆清台】图标：右上圆球 + 左下开口抛物线 + 球下方弹跳波纹。",
+  "model": {
+    "type": "minecraft:model",
+    "model": "rotation_craft:item/advancement/clean_sweep"
+  }
+}

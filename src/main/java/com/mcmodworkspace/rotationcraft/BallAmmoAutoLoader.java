@@ -1,0 +1,519 @@
+package com.mcmodworkspace.rotationcraft;
+
+import java.util.List;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+/**
+ * 「选中弹药」的自动装填 —— <b>副手的弹药跟着轮盘选的种类走</b>。
+ *
+ * <h2>作者指定的机制</h2>
+ * <ul>
+ *   <li>在径向菜单里选中某种球之后，不必副手持弹，弩也能用</li>
+ *   <li>弹药直接从收纳袋里取，<b>按耐久从低到高</b>消耗（先把旧的打出去）</li>
+ *   <li><b>切换选中弹药时，副手那颗别的种类的球要换成目标种类的</b> ——
+ *       副手拿着用旧的空心铁球，切到木球 / 铁球 / 圆石球时，副手就该跟着换成新选的那种
+ *       （作者 2026-10-07 明确要求）</li>
+ * </ul>
+ *
+ * <h2>副手各种情况怎么办</h2>
+ * <table border="1">
+ *   <caption>副手处理规则</caption>
+ *   <tr><th>副手拿着</th><th>动作</th></tr>
+ *   <tr><td><b>空的</b></td><td>从袋子里抽一颗选中种类的放进去</td></tr>
+ *   <tr><td><b>别的种类的球</b></td><td><b>换掉</b>：旧的收回袋子中转槽
+ *       （收不下退背包、再不行掉地上），换上选中种类的</td></tr>
+ *   <tr><td><b>就是选中种类的球</b></td><td>不动 —— 手上这颗按玩家的来</td></tr>
+ *   <tr><td><b>非球物品</b>（火把之类）</td><td>不动</td></tr>
+ * </table>
+ *
+ * <p>换之前会先确认「袋子里确实抽得到目标种类的球」，抽不到就整段不动 ——
+ * 免得把玩家副手那颗白白收走。</p>
+ *
+ * <h2>怎么做到「不持弹也能射」</h2>
+ * <p>不去碰弩的类，只是往副手悄悄塞一颗弹，装填与发射全程走原版流程 ——
+ * 所以不会跟别的改弩的模组打架。</p>
+ */
+@EventBusSubscriber(modid = RotationCraft.MOD_ID)
+public final class BallAmmoAutoLoader {
+
+    private BallAmmoAutoLoader() {
+    }
+
+    /**
+     * 【状态】上一刻主手是不是弩 —— 只用来认「**刚刚**从弩切走」这个瞬间。
+     *
+     * <p>不记这个的话，「主手不是弩」每刻都成立，副手那颗球会被反复收回 ——
+     * 而那正是作者 2026-10-15 报的「按整理时副手那颗变成球堆掉进物品栏」。</p>
+     */
+    private static final java.util.Map<java.util.UUID, Boolean> WAS_HOLDING_CROSSBOW =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * <b>让原版弩「看得见」副手收纳袋里的弹药</b>（作者 2026-12-06）。
+     *
+     * <h2>修的是什么</h2>
+     * <p>生存模式主手弩 + 副手收纳袋、背包没箭时，原版 {@code CrossbowItem.use()}
+     * 会先判 {@code !player.getProjectile(itemStack).isEmpty()}（26.2 源码 L71）——
+     * 副手收纳袋不在弩的合法弹药 predicate 里，于是返回 {@code EMPTY}、
+     * 直接 {@code FAIL}，<b>根本进不去蓄力状态</b>，下面的 {@code borrowFromPouch} 永远触发不了。</p>
+     *
+     * <p>创造模式看起来正常，是因为 {@code Player.getProjectile()} 找不到合法弹药时会兜底
+     * 返回默认箭（非空）—— 所以只有生存模式坏。诸葛连弩连发判空也撞同一个问题。</p>
+     *
+     * <h2>为什么用这个事件</h2>
+     * <p>{@code Player.getProjectile()} 正是 NeoForge 的 {@code LivingGetProjectileEvent}
+     * 触发点，而 {@code CrossbowItem.use()} 与 {@code tryLoadProjectiles()} 都走它 ——
+     * 这是官方扩展点，不需要再加 Mixin。</p>
+     *
+     * <p>⚠️ <b>双端都放行</b>：客户端也要能进入蓄力状态（否则动画与进度条不对），
+     * 所以这里不判 {@code isClientSide}。真实扣球在服务端的
+     * {@link #ensureBorrowedFromOffhandPouch(Player)} 里做。</p>
+     *
+     * <p>⚠️ 这里只给一个<b>占位副本</b>（count 1），<b>绝不扣袋子</b> ——
+     * 扣球由服务端那条兜底路径负责，否则会白嫖出一颗球。</p>
+     */
+    @SubscribeEvent
+    public static void onGetProjectile(
+            net.neoforged.neoforge.event.entity.living.LivingGetProjectileEvent event) {
+        if (!(event.getEntity() instanceof Player player)) {
+            return;
+        }
+        if (!(event.getProjectileWeaponItemStack().getItem() instanceof CrossbowItem)) {
+            return;
+        }
+        // 只认「副手就是收纳袋」这一种情形；副手已经拿着球时原版自己能处理
+        if (!BallPouchHelper.isPouch(player.getOffhandItem())) {
+            return;
+        }
+        ItemStack wanted = BallAmmoSelection.selected(player);
+        if (wanted.isEmpty()) {
+            return;   // 没在轮盘里选弹药 → 不介入，保持原版行为
+        }
+        // 袋里确实还有这种球才放行（不扫描也不调动背包里的散球）
+        if (BallAmmoSelection.countOf(player, wanted) <= 0) {
+            return;
+        }
+        event.setProjectileItemStack(wanted.copyWithCount(1));
+    }
+
+    /**
+     * <b>服务端兜底：真的从副手收纳袋里借一颗出来</b>（作者 2026-12-06）。
+     *
+     * <p>为什么要兜底：高快速装填 / 诸葛连弩可能在 {@code PlayerTickEvent.Post}
+     * 之前就完成了 {@code tryLoadProjectiles} —— 那时副手还是收纳袋本身，
+     * 原版 {@code draw()} 消耗的是 {@link #onGetProjectile} 给的占位副本，
+     * 不兜底就会白嫖出一颗球（占位副本被消耗、袋子里那颗却没扣）。</p>
+     *
+     * <p>做法与 tick 路径完全同一套：暂存袋子 → 从袋子扣最低耐久的那颗放副手 →
+     * 装填完成后由既有的 {@code restoreStashedPouch} 把袋子安全还回去。</p>
+     *
+     * @return true = 副手现在确实拿着一颗真球（可以继续装填）
+     */
+    public static boolean ensureBorrowedFromOffhandPouch(Player player) {
+        if (player == null || player.level().isClientSide()) {
+            return false;   // 只在服务端执行
+        }
+        ItemStack mainHand = player.getMainHandItem();
+        if (!(mainHand.getItem() instanceof CrossbowItem) || CrossbowItem.isCharged(mainHand)) {
+            return false;
+        }
+        ItemStack offhand = player.getOffhandItem();
+        if (!BallPouchHelper.isPouch(offhand)) {
+            return false;   // 副手已经不是袋子了（可能上一步就借过了）
+        }
+        ItemStack wanted = BallAmmoSelection.selected(player);
+        if (wanted.isEmpty()) {
+            return false;
+        }
+        if (BallAmmoSelection.countOf(player, wanted) <= 0) {
+            return false;   // 袋里没货 → 不白嫖
+        }
+        borrowFromPouch(player, offhand, wanted);
+        // 借成功了副手就是一颗真球；借失败会回滚成袋子
+        return !BallPouchHelper.isPouch(player.getOffhandItem());
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        Player player = event.getEntity();
+
+        // ⚠️⚠️ **整段只在服务端跑**（作者 2026-10-16 报的「副手的球收不回收纳袋、只是隐藏」的根因）。
+        //
+        //    这个类用 `WAS_HOLDING_CROSSBOW`（**静态** map）记「上一刻主手是不是弩」，
+        //    而 `PlayerTickEvent.Post` **两端都会触发** —— 单人存档又是「客户端与服务端同一个 JVM」，
+        //    两边**共用同一张 map**、互相踩：
+        //      · 客户端先 tick：它那边主手已经本地预测切走了 → 写入 `false`，
+        //        并且自己也把回收走了一遍（本地清空副手 + 顺手改了客户端那份袋子副本）；
+        //      · 服务端紧接着 tick 时读到的 `wasHolding` 已经是客户端刚写进去的 `false`
+        //        ⇒ **认不出「刚从弩切走」这回事 ⇒ 服务端压根没收那颗球**。
+        //    现象就是主人看到的那样：副手看着空了（客户端自己清的），
+        //    权威数据里那颗球还挂在手上；按一下切换副手触发同步，球又冒出来。
+        //
+        //    限定在服务端之后：map 只有服务端维护、判定可靠，客户端看到什么完全由同步包决定。
+        if (player.level().isClientSide()) {
+            return;
+        }
+
+        ItemStack mainHand = player.getMainHandItem();
+
+        // ===== ⓪ 主手**从弩切走**的那一刻 → 把副手那颗球收回收纳袋（作者 2026-10-15 要求）=====
+        //
+        // ⚠️ 顺序很关键：这一条必须排在「主手得是弩」的 return **之前**。
+        //    原来的写法是「主手不是弩就 return」，于是副手那颗自动补上去的球
+        //    会一直挂在手上 —— 切到镐子、切到剑都还在，玩家得自己拿掉。
+        //    作者要的是「主手从持弩状态切换到其它状态时，袋子主动收回副手的球」。
+        //
+        // ⚠️⚠️ 但**只能在这一个瞬间收**，不能每刻收。原来的判据是单纯的
+        //      `!(mainHand.getItem() instanceof CrossbowItem)` —— 那个条件**每刻都成立**
+        //      （只要主手不是弩），于是：
+        //        副手的球被收走 → 自动补弹下一 tick 又补一颗 → 再被收走 …
+        //      玩家看到的是一次「整理 / 切物品」之后，副手那颗变成球堆掉进物品栏、
+        //      而副手上同时又多了一颗（作者 2026-10-15 反馈）。
+        //      改成「**上一刻是弩、这一刻不是**」才算「切走」。
+        //
+        //    只收「是球」的副手 —— 副手拿着火把 / 盾牌之类的，一律不碰。
+        boolean holdingCrossbow = mainHand.getItem() instanceof CrossbowItem;
+        Boolean wasHolding = WAS_HOLDING_CROSSBOW.put(player.getUUID(), holdingCrossbow);
+        boolean justSwitchedAway = wasHolding != null && wasHolding && !holdingCrossbow;
+
+        if (!holdingCrossbow) {
+            if (justSwitchedAway) {
+                recallOffhandBall(player);
+            }
+            // ★ 主手不再是弩 —— 隐藏槽里要是还压着袋子，必须还回副手。
+            //   否则它会被永久扣在那儿：玩家看得见「袋子没了」，背包里也找不到。
+            restoreStashedPouch(player);
+            return;
+        }
+
+        // ① ★ 装填已经结束 / 玩家松手了 → 把暂存的袋子换回副手（作者 2026-11-12 指定）
+        //
+        //    ⚠️ 这一条**必须排在下面「已装填就 return」之前**：装填完成时
+        //       `isCharged` 正好变 true，若先撞上那个 return，袋子就永远换不回来了。
+        //
+        //    两个触发时机都要认：
+        //      · 球已经进膛（`isCharged`）—— 正常装填完成
+        //      · 不再按着右键（`!isUsingItem`）—— 蓄力中途松手 / 被打断
+        if (BallPouchHelper.hasStashedPouch(player)
+                && (CrossbowItem.isCharged(mainHand) || !player.isUsingItem())) {
+            restoreStashedPouch(player);
+            return;
+        }
+
+        // ② 主手是弩，但已经装填好了 → 不用管（子弹已经在膛里）
+        if (CrossbowItem.isCharged(mainHand)) {
+            return;
+        }
+
+        // ② ===== 必须装备了收纳袋（作者 2026-10-15 要求）=====
+        //
+        // ⚠️ 原来这里没有这一条，于是「主手拿着弩 + 轮盘选过弹药」就会往副手塞球 ——
+        //    哪怕身上一个袋子都没有。作者反馈的「无论是否装备收纳袋都会被自动填充」
+        //    就是这个。
+        //
+        //    本机制的定位是「袋子里的弹药自动补到副手」（见类注释第 18-19 行：
+        //    「弹药直接从收纳袋里取」）—— 没有袋子，就没有「自动补弹」这件事可言，
+        //    副手该由玩家自己管。
+        List<ItemStack> allPouches = BallPouchHelper.allPouchStacks(player);
+        if (allPouches.isEmpty()) {
+            return;
+        }
+
+        // ③ 得在轮盘里选过弹药（存的是带组件的样本球，不是物品 id —— 组合球只能这样区分）
+        ItemStack wanted = BallAmmoSelection.selected(player);
+        if (wanted.isEmpty()) {
+            return;
+        }
+
+        ItemStack offhand = player.getOffhandItem();
+        boolean occupied = !offhand.isEmpty();
+
+        if (occupied && BallPouchHelper.isPouch(offhand) && isChargingCrossbow(player, mainHand)) {
+            borrowFromPouch(player, offhand, wanted);
+            return;
+        }
+
+        if (occupied && !BallAmmo.isBall(offhand)) {
+            return;
+        }
+        if (occupied
+                && BallPouchItem.sameKind(offhand, wanted)
+                && BallPouchItem.remainingToughness(offhand)
+                        <= BallPouchItem.lowestToughnessInPouches(player, wanted)) {
+            diagnose(player, "副手已是最旧的一颗，跳过", wanted, offhand);
+            return;
+        }
+
+        // ④ 先抽一颗目标种类的球（抽不到就整段不动，别白换掉副手那颗）
+        ItemStack taken = ItemStack.EMPTY;
+        for (ItemStack pouch : allPouches) {
+            taken = BallPouchItem.takeLowestDurability(pouch, wanted);
+            if (!taken.isEmpty()) {
+                break;
+            }
+        }
+        if (taken.isEmpty()) {
+            diagnose(player, "袋子里取不到这种球", wanted, offhand);
+            return;
+        }
+
+        // ⑤ 副手原来那颗先收好 —— 收回袋子中转槽，退而求其次进背包，实在不行掉地上。
+        //    无论如何不能让它凭空消失：那是玩家的东西（多半还是一颗用过的球）。
+        if (occupied) {
+            ItemStack old = offhand.copy();
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            BallPouchHelper.Delivery delivery = BallPouchHelper.deliverReturned(player, old);
+            if (delivery == BallPouchHelper.Delivery.NOWHERE) {
+                player.drop(old, false, net.minecraft.util.Prediction.SERVER_ONLY);
+            } else if (delivery == BallPouchHelper.Delivery.INVENTORY_TRANSIT_FULL) {
+                // 作者指定：中转区满时，在物品栏上方用一串白字说明这颗球去哪了。
+                // 26.2 里这个「物品栏上方」的方法叫 sendOverlayMessage（老的 displayClientMessage(…, true) 已没了）
+                player.sendOverlayMessage(
+                        Component.translatable("message.rotation_craft.transit_full"));
+            }
+        }
+
+        // ⑥ 换上刚抽到的那颗，剩下的交给弩自己装填
+        player.setItemInHand(InteractionHand.OFF_HAND, taken);
+
+        // 从袋子里抽走了一颗 ⇒ 袋子内容变了，让客户端跟上。
+        // （否则 HUD 上那个弹药数会一直显示旧值 —— 作者 2026-10-15 报的「不实时更新」）
+        BallPouchHelper.syncPouchToClient(player);
+    }
+
+    /**
+     * <b>把副手那颗球收回袋子</b> —— 主手从弩切到别的东西时调用（作者 2026-10-15 要求）。
+     *
+     * <h2>为什么只在「有袋子」时收</h2>
+     * <p>袋子不在身上时「收回」无处可去，只能塞进背包 —— 而背包本来就是玩家自己管的，
+     * 那样反而像模组擅自挪了东西。所以没袋子就什么都不做，副手保持原样。</p>
+     *
+     * <h2>只收「是球」的副手</h2>
+     * <p>副手拿着火把 / 盾牌 / 别的物品时一律不碰 —— 那是玩家自己的搭配。</p>
+     *
+     * <p>收回走 {@link BallPouchHelper#deliverReturned}，和弩射完的回收是同一套：
+     * 优先袋子中转槽、退而进背包、实在不行掉地上。绝不会让那颗球凭空消失。</p>
+     */
+    private static void recallOffhandBall(Player player) {
+        ItemStack offhand = player.getOffhandItem();
+        if (offhand.isEmpty()) {
+            return;
+        }
+        // ⚠️⚠️ **必须同时认「球堆（壳）」** —— 作者 2026-10-15 第二次反馈
+        //     「副手的球在弩切出去之后为啥没有收回收纳袋」就是这里。
+        //
+        //     原来只判 `BallAmmo.isBall(offhand)`，而那是
+        //     `stack.is(ModTags.Items.BALLS)` —— **球堆不在 BALLS 标签里**
+        //     （它是容器，不是弹药），所以副手拿着球堆时这一行直接 return、什么都不做。
+        //
+        //     而作者的用法恰恰是「副手挂着球堆」⇒ 切走弩之后那颗球堆纹丝不动。
+        //     现在「是球」或「是壳」都收；`deliverReturned` 本来就认壳，
+        //     壳会被整颗收进袋子的转运段。
+        if (!BallAmmo.isBall(offhand) && !BallClusterItem.isCluster(offhand)) {
+            return;
+        }
+        if (BallPouchHelper.allPouchStacks(player).isEmpty()) {
+            return;   // 没袋子 —— 不擅自挪玩家的东西
+        }
+        ItemStack old = offhand.copy();
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        BallPouchHelper.Delivery delivery = BallPouchHelper.deliverReturned(player, old);
+
+
+        if (delivery == BallPouchHelper.Delivery.NOWHERE) {
+            player.drop(old, false, net.minecraft.util.Prediction.SERVER_ONLY);
+        } else if (delivery == BallPouchHelper.Delivery.INVENTORY_TRANSIT_FULL) {
+            player.sendOverlayMessage(
+                    Component.translatable("message.rotation_craft.transit_full"));
+        }
+    }
+
+    /**
+     * 玩家此刻是不是正拿着<b>这把主手弩</b>在蓄力。
+     *
+     * <p>只看 {@code isUsingItem()} 不够 —— 那个状态是「玩家在用<b>某样</b>东西」，
+     * 副手喝药水、吃食物时同样成立。必须再确认「正在用的就是主手这把弩」，
+     * 否则副手一边喝药一边被塞球就闹笑话了。</p>
+     */
+    private static boolean isChargingCrossbow(Player player, ItemStack mainHand) {
+        return player.isUsingItem() && player.getUseItem() == mainHand;
+    }
+
+    /**
+     * <b>把装填期间暂存的袋子换回副手</b> —— 作者 2026-11-12 指定流程的后半段。
+     *
+     * <p>顺序必须是「先把副手剩的球收进袋子，再把袋子放回副手」：
+     * 球已经被原版装填消耗掉了，一般副手是空的；但玩家中途松手、或者装填被别的原因
+     * 打断时，那颗球可能还挂在上头 —— 那就得先收好，别让它跟着袋子一起被顶掉。</p>
+     *
+     * <p>万一副手此刻被别的东西占了（玩家手快塞了个火把），袋子走
+     * {@link BallPouchHelper#deliverReturned} 退回背包，<b>绝不丢在地上</b>。</p>
+     */
+    private static void restoreStashedPouch(Player player) {
+        if (!BallPouchHelper.hasStashedPouch(player)) {
+            return;
+        }
+
+        // ⚠️ 顺序：**先收球、再取袋子**。
+        //    `unstashPouch` 会立刻清空隐藏槽，那之后 `allPouchStacks` 就找不到这个袋子了 ——
+        //    先取袋子的话，下面 `deliverReturned` 会把球塞进背包而不是袋子，
+        //    玩家看到的就是「那颗球没回袋子里」。袋子还在槽里时收球，才能落回它自己身上。
+        ItemStack leftover = player.getOffhandItem();
+        RotationCraft.LOGGER.debug("[ball][还袋] 副手此刻={}（isBall={}），stash里球数={}",
+                leftover.isEmpty() ? "空" : leftover.getItem().toString() + " x" + leftover.getCount(),
+                BallAmmo.isBall(leftover),
+                countInPouch(BallPouchHelper.stashedPouch(player)));
+        if (!leftover.isEmpty() && (BallAmmo.isBall(leftover) || BallClusterItem.isCluster(leftover))) {
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            ItemStack returned = leftover.copy();
+            if (BallPouchHelper.deliverReturned(player, returned) == BallPouchHelper.Delivery.NOWHERE) {
+                player.drop(returned, false, net.minecraft.util.Prediction.SERVER_ONLY);
+            }
+            RotationCraft.LOGGER.debug("[ball][还袋] 副手的球已收回袋子");
+        }
+
+        ItemStack pouch = BallPouchHelper.unstashPouch(player);
+        if (pouch.isEmpty()) {
+            return;
+        }
+        RotationCraft.LOGGER.debug("[ball][还袋] 取出袋子，球数={}，副手现在={}", countInPouch(pouch),
+                player.getOffhandItem().isEmpty() ? "空" : player.getOffhandItem().getItem().toString());
+
+        if (player.getOffhandItem().isEmpty()) {
+            player.setItemInHand(InteractionHand.OFF_HAND, pouch);
+            RotationCraft.LOGGER.debug("[ball][还袋] 袋子已放回副手");
+        } else {
+            // 副手被别的东西占了 —— 袋子退回背包，背包再满则掉在脚下，绝不凭空消失
+            if (BallPouchHelper.deliverReturned(player, pouch) == BallPouchHelper.Delivery.NOWHERE) {
+                player.drop(pouch, false, net.minecraft.util.Prediction.SERVER_ONLY);
+            }
+            RotationCraft.LOGGER.debug("[ball][还袋] 副手被占，袋子退回背包");
+        }
+        BallPouchHelper.syncPouchToClient(player);
+    }
+
+    private static void borrowFromPouch(Player player, ItemStack pouch, ItemStack wanted) {
+        if (!BallPouchHelper.stashPouch(player, pouch)) {
+            return;
+        }
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+
+        // 优先从刚刚暂存的副手收纳袋里取；只有当它里面没有时，再去其他收纳袋里找，
+        // 且绝不能拿「其他袋子」去覆盖隐藏槽里的副手袋子（否则会造成复制+蒸发漏洞）。
+        ItemStack stashedRef = BallPouchHelper.stashedPouch(player);
+        ItemStack taken = stashedRef.isEmpty()
+                ? ItemStack.EMPTY
+                : BallPouchItem.takeLowestDurability(stashedRef, wanted);
+        boolean tookFromStashed = !taken.isEmpty();
+
+        if (!tookFromStashed) {
+            for (ItemStack candidate : BallPouchHelper.allPouchStacks(player)) {
+                if (candidate == stashedRef) {
+                    continue;
+                }
+                int before = countInPouch(candidate);
+                taken = BallPouchItem.takeLowestDurability(candidate, wanted);
+                int after = countInPouch(candidate);
+                RotationCraft.LOGGER.debug("[ball][借球] 候选袋球数 {} -> {}，取到={}",
+                        before, after,
+                        taken.isEmpty() ? "空" : taken.getHoverName().getString());
+                if (!taken.isEmpty()) {
+                    break;
+                }
+            }
+        }
+
+        if (taken.isEmpty()) {
+            player.setItemInHand(InteractionHand.OFF_HAND, BallPouchHelper.unstashPouch(player));
+            diagnose(player, "袋子里取不到这种球（临时换手已回滚）", wanted, pouch);
+            return;
+        }
+
+        // 只在改动的是暂存槽本身时才回写隐藏槽，保证扣掉的球数持久化进同一个袋子
+        if (tookFromStashed) {
+            BallPouchHelper.stashPouch(player, stashedRef);
+            RotationCraft.LOGGER.debug("[ball][借球] 写回stash后：stash里球数={}，countOf={}",
+                    countInPouch(BallPouchHelper.stashedPouch(player)),
+                    BallAmmoSelection.countOf(player, wanted));
+        }
+
+        player.setItemInHand(InteractionHand.OFF_HAND, taken);
+        BallPouchHelper.syncPouchToClient(player);
+    }
+
+    /** 诊断用：这个袋子里现存的球数（两段合起来）；空栈返回 -1 */
+    private static int countInPouch(ItemStack pouch) {
+        if (pouch.isEmpty()) {
+            return -1;
+        }
+        BallPouchContents contents = BallPouchItem.contents(pouch);
+        return BallPouchContents.countBalls(contents.ammo())
+                + BallPouchContents.countBalls(contents.transit());
+    }
+
+    /**
+     * 补弹诊断补弹诊断 —— 只在「本该补弹却没补」的地方调用，并做限流避免每刻刷屏。
+     *
+     * <p>打出的量：选中的是哪种球、副手现在拿着什么/耐久多少、袋子里同种最低耐久、
+     * 身上有几个收纳袋。这四个数一摆，「补不上来」的几种可能（没选、袋子没找到、
+     * 同种没匹配上、副手判定跳过）立刻能分开。</p>
+     */
+    private static long lastDiagnoseTick = -100L;
+
+    private static void diagnose(Player player, String reason, ItemStack wanted, ItemStack offhand) {
+        long now = player.level().getGameTime();
+        if (now - lastDiagnoseTick < 40L) {   // 2 秒最多一条
+            return;
+        }
+        lastDiagnoseTick = now;
+        RotationCraft.LOGGER.debug(
+                "[ball] 补弹未发生（{}）：选中={} / 副手={}（耐久 {}）/ 袋中同种最低耐久 {} / 收纳袋 {} 个",
+                reason,
+                wanted.getHoverName().getString(),
+                offhand.isEmpty() ? "空" : offhand.getHoverName().getString(),
+                BallPouchItem.remainingToughness(offhand),
+                BallPouchItem.lowestToughnessInPouches(player, wanted),
+                BallPouchHelper.allPouchStacks(player).size());
+    }
+
+    /**
+     * 玩家登出时清掉「上一刻是不是持弩」的记录。
+     *
+     * <p>不清的话它会一直挂在表里（每条只有一个 UUID + boolean，量很小，
+     * 但长期开放的服务器上没必要留着）。</p>
+     */
+    @SubscribeEvent
+    public static void onPlayerDeath(
+            net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
+        if (event.getEntity() instanceof Player player
+                && !player.level().isClientSide()
+                && BallPouchHelper.hasStashedPouch(player)) {
+            restoreStashedPouch(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(
+            net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        Player player = event.getEntity();
+
+        // ⚠️ 退出前必须把暂存的袋子还回去。
+        //    玩家要是在装填动画跑到一半时退出，那个袋子还压在隐藏槽里 ——
+        //    不清的话它就**永久留在附件里**了：下一次登录，玩家背包里找不到袋子、
+        //    副手也是空的，而数据其实还挂在身上，等于凭空消失一整袋球。
+        //    这里顺手放回副手（副手多半是空的，正好接住）。
+        if (!player.level().isClientSide() && BallPouchHelper.hasStashedPouch(player)) {
+            restoreStashedPouch(player);
+        }
+
+        WAS_HOLDING_CROSSBOW.remove(player.getUUID());
+    }
+}

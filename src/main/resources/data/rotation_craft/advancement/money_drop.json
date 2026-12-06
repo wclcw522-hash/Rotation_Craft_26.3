@@ -1,0 +1,14 @@
+{
+  "__comment": "成就【money_drop】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.MONEY_DROP) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:root",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.money_drop.title" },
+    "description": { "translate": "advancements.rotation_craft.money_drop.description" },
+    "icon": { "id": "rotation_craft:wooden_ball", "components": { "minecraft:item_model": "rotation_craft:advancement/money_icon" } },
+    "frame": "task"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}

@@ -1,0 +1,14 @@
+{
+  "__comment": "成就【heavy_gunner】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.HEAVY_GUNNER) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:hurt_by_mob_ball",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.heavy_gunner.title" },
+    "description": { "translate": "advancements.rotation_craft.heavy_gunner.description" },
+    "icon": { "id": "minecraft:creeper_head" },
+    "frame": "task"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}

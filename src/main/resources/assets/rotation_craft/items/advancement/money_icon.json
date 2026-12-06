@@ -1,0 +1,7 @@
+{
+  "__comment": "成就【爆点金币】图标：复用【腰缠万贯】效果的贴图（mob_effect 与物品贴图不在同一个 atlas，所以必须复制一份到 item/advancement 下）。",
+  "model": {
+    "type": "minecraft:model",
+    "model": "rotation_craft:item/advancement/money_icon"
+  }
+}

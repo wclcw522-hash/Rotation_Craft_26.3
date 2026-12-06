@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "rotation_craft:powerful_crossbow",
+    "rotation_craft:lightness",
+    "rotation_craft:swiftness",
+    "rotation_craft:aerodynamic_ball",
+    "rotation_craft:repeater_crossbow"
+  ]
+}

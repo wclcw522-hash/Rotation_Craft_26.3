@@ -1,0 +1,7 @@
+{
+  "__comment": "成就「三军听令！」的图标入口（木球、圆石球、铁球呈等边三角形排布）。",
+  "model": {
+    "type": "minecraft:model",
+    "model": "rotation_craft:item/advancement/three_balls"
+  }
+}

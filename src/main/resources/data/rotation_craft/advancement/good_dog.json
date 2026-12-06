@@ -1,0 +1,14 @@
+{
+  "__comment": "成就【good_dog】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.GOOD_DOG) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:root",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.good_dog.title" },
+    "description": { "translate": "advancements.rotation_craft.good_dog.description" },
+    "icon": { "id": "rotation_craft:wooden_ball", "components": { "minecraft:item_model": "rotation_craft:advancement/good_dog" } },
+    "frame": "task"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}

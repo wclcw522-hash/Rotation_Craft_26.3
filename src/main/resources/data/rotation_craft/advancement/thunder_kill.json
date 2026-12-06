@@ -1,0 +1,14 @@
+{
+  "__comment": "成就【thunder_kill】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.THUNDER_KILL) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:root",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.thunder_kill.title" },
+    "description": { "translate": "advancements.rotation_craft.thunder_kill.description" },
+    "icon": { "id": "rotation_craft:wooden_ball", "components": { "minecraft:item_model": "rotation_craft:advancement/thunder_kill" } },
+    "frame": "task"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}
