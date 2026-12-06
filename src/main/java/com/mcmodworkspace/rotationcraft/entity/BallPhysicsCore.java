@@ -762,6 +762,23 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     /** 【空气动力球】：这颗球静止后要自己飞回主人 */
     private boolean returnToOwner;
 
+    /**
+     * <b>基础回归速度倍率</b>（作者 2026-12-07 数值化）。
+     *
+     * <p>标准回归速度 = {@code 1.0}；<b>默认 {@code 0.0} = 不回归</b>。</p>
+     * <p>【空气动力球】与【忠诚】都把它抬到 {@code 1.0}（取 max，两者不叠加）；
+     * 磁引手环走下面的 {@link #returnSpeedBonus}，因此定稿的三种组合是：
+     * 手环单独 = {@code 0.25}、附魔/忠诚 = {@code 1.0}、两者齐 = {@code 1.25}。</p>
+     */
+    private double baseReturnSpeed;
+
+    /**
+     * <b>额外回归速度加成</b>（磁引手环 +0.25）。
+     *
+     * <p>只在<b>出手那一刻</b>由投掷/发射路径写入一次，绝不做每刻全服扫描。</p>
+     */
+    private double returnSpeedBonus;
+
     /** 正在回家的路上（回归期间免重力，免得飞一半掉下去） */
     protected boolean homingBack;
 
@@ -1886,7 +1903,15 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    而那里的 burst() 排在 homingToOwner() 检查**之前** → 表现为「提前破碎」（现象①）。
         //
         //    「不回家」由 homingToOwner0() 开头那条 multishotSide 判据负责，与这里解耦。
-        if (this.profile().loyalty() || this.multishotSide) {
+        // 【真回归】只由「忠诚」给基础速度 —— 标准值 1.0（取 max，与【空气动力球】不叠加）。
+        if (this.profile().loyalty()) {
+            this.returnToOwner = true;
+            this.setBaseReturnSpeed(1.0D);
+        }
+        // 【多重射击附属弹】只开「落定兜底链路」，**绝不给回归速度**（作者 2026-12-07）。
+        // 它要的是区块票据 / 卡住兜底 / 水里替代落定那些回收体系的东西；
+        // 「不真的回家」由 homingToOwner0() 开头那条 multishotSide 判据负责。
+        if (this.multishotSide) {
             this.returnToOwner = true;
         }
 
@@ -4849,9 +4874,72 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.burst();
     }
 
-    /** 【空气动力球】：标记这颗球会在静止后自己飞回来 */
+    /**
+     * <b>【空气动力球】：标记这颗球会在静止后自己飞回来</b>（兼容包装）。
+     *
+     * <p>作者 2026-12-07 把回归改成「速度倍率」体系后，本方法保留只为不破坏既有调用点
+     * （{@code FlailHeadEntity} / {@code BallAmmo} 等）：</p>
+     * <ul>
+     *   <li>{@code true}  ⇒ 基础回归速度抬到标准值 {@code 1.0}（取 max，不覆盖已有更高值）</li>
+     *   <li>{@code false} ⇒ 基础速度与加成一起清零</li>
+     * </ul>
+     */
     public void setReturnToOwner(boolean value) {
         this.returnToOwner = value;
+        if (value) {
+            this.setBaseReturnSpeed(1.0D);
+        } else {
+            this.baseReturnSpeed = 0.0D;
+            this.returnSpeedBonus = 0.0D;
+        }
+    }
+
+    /**
+     * <b>设基础回归速度倍率</b>（取 max，所以「空气动力球」与「忠诚」同时存在时不会叠加成 2.0）。
+     *
+     * @param base 目标基础速度；{@code <= 0} 视为调用方想清零，但不会低于已有值
+     */
+    public void setBaseReturnSpeed(double base) {
+        if (base <= 0.0D) {
+            return;   // 0 不是「设成不回归」的意思 —— 那要走 setReturnToOwner(false)
+        }
+        this.baseReturnSpeed = Math.max(this.baseReturnSpeed, base);
+    }
+
+    /**
+     * <b>追加回归速度加成</b>（磁引手环 +0.25）。
+     *
+     * <p>可以多次调用累加，但判定「有没有戴手环」的那一侧（{@code MagneticBraceletItem}）
+     * 已经保证单件只给一次 —— 这里不做去重，交给调用方控制语义。</p>
+     */
+    public void addReturnSpeedBonus(double bonus) {
+        if (bonus <= 0.0D) {
+            return;
+        }
+        // ⚠️ 关键：光有加成还不够 —— effectiveReturnSpeed() 要求 returnToOwner 为 true。
+        //    磁引手环单独存在（没有【空气动力球】也没有【忠诚】）时正是这种情形：
+        //    base 仍是 0、bonus 是 0.25，靠这一句把「回归」这件事打开。
+        this.returnToOwner = true;
+        this.returnSpeedBonus += bonus;
+    }
+
+    /**
+     * <b>有效回归速度倍率</b> —— 整个回归体系唯一的真相来源。
+     *
+     * <p>= {@code returnToOwner ? baseReturnSpeed + returnSpeedBonus : 0}。</p>
+     * <p>{@code 0} 表示不回归；{@code 0.25} 表示以标准速度的 1/4 回归；
+     * {@code 1.25} 表示比标准更快。</p>
+     *
+     * <p>⚠️ {@code returnToOwner} 对<b>多重射击附属弹</b>也是 {@code true}（那是为了拿到
+     * 区块票据 / 卡住兜底 / 水里替代落定这些回收体系的东西），但附属弹永远拿不到
+     * {@code baseReturnSpeed > 0} —— 「不真的回家」由 {@code homingToOwner0()} 开头那条
+     * {@code multishotSide} 判据负责，两条互不干扰。</p>
+     */
+    public double effectiveReturnSpeed() {
+        if (!this.returnToOwner) {
+            return 0.0D;
+        }
+        return Math.max(0.0D, this.baseReturnSpeed + this.returnSpeedBonus);
     }
 
     /** 标记这是多重射击复制出来的附属弹（落定即碎、碎裂无掉落、也不回家） */
@@ -5040,8 +5128,28 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //   RETURN_ACCEL，封顶 RETURN_MAX_SPEED。任何球种一律相同。
         //
         //   重量的影响只保留在「掉落 / 投掷弹道」那些真正该看重量的地方。
+        // ⚠️ 作者 2026-12-07：起步速度、加速度、速度上限**整体**按 effectiveReturnSpeed 等比缩放。
+        //    所以 0.25 倍就是标准速度的 1/4（磁引手环给不回归的球），
+        //    1.25 倍就是比标准更快（附魔/忠诚 + 手环）。
+        double returnScale = this.effectiveReturnSpeed();
+        if (returnScale <= 0.0D) {
+            return false;   // 没有回归速度就不该走到这里（兜底，防御性）
+        }
+        // 【慢速超时放宽】（作者 2026-12-07）：0.25 倍速回归比标准慢 4 倍，
+        // 远距离时要飞很久。若沿用固定的 600 刻兜底，会「飞到一半被判超时放弃」。
+        // 所以按 1/scale 等比放宽；scale >= 1 时维持原上限（快球不需要放宽）。
+        int giveUpLimit = returnScale >= 1.0D
+                ? RETURN_GIVE_UP_TICKS
+                : (int) Math.round(RETURN_GIVE_UP_TICKS / returnScale);
+        if (this.homingTicks > giveUpLimit) {
+            // 飞太久还没到 —— 放弃回归，交回普通的落定/破碎流程，别让它永远悬在空中
+            this.returnToOwner = false;
+            this.baseReturnSpeed = 0.0D;
+            this.returnSpeedBonus = 0.0D;
+            return false;
+        }
         double nextSpeed = Math.min(RETURN_MAX_SPEED,
-                RETURN_BASE_SPEED + this.homingTicks * RETURN_ACCEL);
+                RETURN_BASE_SPEED + this.homingTicks * RETURN_ACCEL) * returnScale;
         this.setDeltaMovement(this.returnDirection.scale(nextSpeed));
 
         // 已经在方块里 = 正在穿墙，按「每穿一个新方块扣一点耐久」记账

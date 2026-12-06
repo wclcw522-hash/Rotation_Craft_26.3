@@ -245,5 +245,8 @@
   "advancements.rotation_craft.flail_craft.description": "Melee, probably",
   "advancements.rotation_craft.money_drop.title": "Jackpot",
   "advancements.rotation_craft.money_drop.description": "Money, money, money",
+  "item.rotation_craft.magnetic_bracelet": "Magnetic Bracelet",
+  "tooltip.rotation_craft.magnetic_bracelet.desc": "While worn, thrown balls fly back to you (+25% return speed).",
+  "tooltip.rotation_craft.magnetic_bracelet.slot": "Hold in the offhand, or equip in a bracelet / hands / ring curio slot.",
   "tooltip.rotation_craft.entry.stick": "[Stick %1$s]: sticks to the target and deals continuous damage"
 }

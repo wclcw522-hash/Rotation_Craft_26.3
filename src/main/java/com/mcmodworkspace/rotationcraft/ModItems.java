@@ -400,6 +400,16 @@ public final class ModItems {
     public static final DeferredItem<Item> NETHERITE_BALL_POUCH = registerPouch(BallPouchTier.NETHERITE);
 
     /**
+     * <b>磁引手环</b>（作者 2026-12-07）—— 让玩家投出的球「回家」。
+     *
+     * <p>副手或 Curios 的 bracelet / hands / ring 槽位佩戴时，
+     * 出手那一刻给球 +0.25 回归速度（详见 {@link MagneticBraceletItem}）。</p>
+     * <p>堆叠上限 1 —— 它是饰品，不是材料。</p>
+     */
+    public static final DeferredItem<Item> MAGNETIC_BRACELET = ITEMS.registerItem(
+            "magnetic_bracelet", props -> new MagneticBraceletItem(props.stacksTo(1)));
+
+    /**
      * <b>「球堆」</b>—— 见 {@link BallClusterItem}。
      *
      * <h2>为什么是 {@code stacksTo(1)}</h2>

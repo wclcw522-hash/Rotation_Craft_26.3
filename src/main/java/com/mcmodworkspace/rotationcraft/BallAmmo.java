@@ -417,7 +417,17 @@ public final class BallAmmo {
         // 真正的回归逻辑在 BallProjectile 里
         boolean aerodynamic = ModEnchantments.hasAerodynamicBall(level, weapon);
         if (!side) {
-            ball.setReturnToOwner(aerodynamic);
+            // 先按【空气动力球】决定基础速度：有附魔 ⇒ base = 1.0（标准速度）
+            // ⚠️ 不能再写成 setReturnToOwner(aerodynamic) —— 传 false 会把 base 与 bonus 一起清零，
+            //    那样紧跟着加的手环加成会被吃掉。所以只在「有附魔」时调它。
+            if (aerodynamic) {
+                ball.setReturnToOwner(true);
+            }
+            // ===== 磁引手环（作者 2026-12-07）：出手瞬间 +0.25 =====
+            double braceletBonus = MagneticBraceletItem.returnSpeedBonus(shooter);
+            if (braceletBonus > 0.0D) {
+                ball.addReturnSpeedBonus(braceletBonus);
+            }
         }
 
 

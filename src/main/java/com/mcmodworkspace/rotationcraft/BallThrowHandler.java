@@ -207,6 +207,15 @@ public final class BallThrowHandler {
             ball.setBounce(profile.bounce());
             // 手扔：重量基准看雪球（重量的定义正是从手扔射程标定出来的）
             ball.setFromCrossbow(false);
+            // ===== 磁引手环（作者 2026-12-07）=====
+            //
+            // 出手那一刻结算一次，把 +0.25 写进球实体 —— 绝不做每刻全服扫球。
+            // 球本来不回归时 base=0，加成后 eff=0.25（标准速度的 1/4）；
+            // 球带【空气动力球】/【忠诚】时 base=1.0，加成后 eff=1.25（加速回归）。
+            double braceletBonus = MagneticBraceletItem.returnSpeedBonus(player);
+            if (braceletBonus > 0.0D) {
+                ball.addReturnSpeedBonus(braceletBonus);
+            }
             ball.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F,
                     velocity, profile.inaccuracy());
             level.addFreshEntity(ball);

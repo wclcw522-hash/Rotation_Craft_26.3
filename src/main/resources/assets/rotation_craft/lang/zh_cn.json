@@ -245,5 +245,8 @@
   "advancements.rotation_craft.flail_craft.description": "应该是近战吧",
   "advancements.rotation_craft.money_drop.title": "爆点金币",
   "advancements.rotation_craft.money_drop.description": "钱来，钱来，钱来",
+  "item.rotation_craft.magnetic_bracelet": "磁引手环",
+  "tooltip.rotation_craft.magnetic_bracelet.desc": "佩戴时，让投出的球自己飞回来（回归速度 +25%）。",
+  "tooltip.rotation_craft.magnetic_bracelet.slot": "放在副手，或饰品栏的手镯 / 手饰 / 戒指槽位。",
   "tooltip.rotation_craft.entry.stick": "【粘附 %1$s】：吸附目标造成连续伤害"
 }

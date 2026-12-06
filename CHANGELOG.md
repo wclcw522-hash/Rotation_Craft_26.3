@@ -5,6 +5,101 @@
 > 26.3 线已冻结（那边 Curios 与 NeoForge 不兼容，饰品功能没法测）。
 > 26.3 线的历史见 `[26.3更多球]_More_Balls\CHANGELOG.md`。
 
+## 1.2.3.3 —— 新物品「磁引手环」+ 回归机制改「速度倍率」体系（2026-12-07）
+
+### 一、新物品：磁引手环（`rotation_craft:magnetic_bracelet`）
+
+16×16 斜 45° 锻铁磁石手环（猫猫画的那张），堆叠上限 1，进本模组创造栏。
+
+**作用**：让玩家投出的球「回家」。给球 **+0.25 回归速度**：
+
+| 球的原本状态 | 有效回归速度 | 表现 |
+|---|---|---|
+| 不回归（无附魔无忠诚） | `0.25` | **以标准速度的 1/4** 慢慢飘回来 |
+| 有【空气动力球】或【忠诚】 | `1.25` | **加速回归** |
+
+**佩戴位置**：副手，或者 Curios 的 **手镯 `bracelet` / 手饰 `hands` / 戒指 `ring`** 三个槽位
+（⚠️ 作者明确排除腰带 `belt`）。同时戴多件**不叠加** —— 判定侧只返回一次 0.25。
+
+**零硬依赖**：本物品不 import 任何 `top.theillusivec4.curios.*`；
+Curios 符号全关在新类 `MagneticBraceletCurioAccess` 里，
+调用前先过 `BallPouchCurios.isLoaded()` —— 没装 Curios 时 JVM 根本不加载那个类，
+不会 `NoClassDefFoundError`（与收纳袋同一套隔离架构）。
+
+**配方**（有序，一次 1 个）：
+
+```
+I L I      I = 铁锭 (minecraft:iron_ingot)
+I   I      L = 磁石 (minecraft:lodestone)
+I B I      B = 铁块 (minecraft:iron_block)
+```
+
+**资产**：
+- `assets/rotation_craft/items/magnetic_bracelet.json`（26.3 的 `items/` 新格式，不是旧的 `models/item` 直连）
+- `assets/rotation_craft/models/item/magnetic_bracelet.json`（`minecraft:item/generated`）
+- `assets/rotation_craft/textures/item/magnetic_bracelet.png`
+- `data/curios/tags/item/{bracelet,hands,ring}.json`（`replace: false`）
+
+中英 lang 各加 3 个键：物品名 + 功能说明 + 槽位提示。
+
+### 二、回归机制重构成「速度倍率」体系
+
+**改之前**：`private boolean returnToOwner` —— 只有「回归 / 不回归」两档。
+**改之后**：`baseReturnSpeed` + `returnSpeedBonus` → `effectiveReturnSpeed()`。
+
+数值规格（作者定稿）：
+
+- 标准回归速度 = **`1.0`**；球默认基础回归速度 = **`0.0`（不回归）**
+- 【空气动力球】与【忠诚】：`base = Math.max(base, 1.0)`，**两者不叠加**
+- 磁引手环：出手瞬间 `bonus += 0.25`
+
+**兼容**：保留 `setReturnToOwner(boolean)` 作为包装（`true` → base 抬到 1.0；`false` → base 与 bonus 一起清零），
+`FlailHeadEntity` 等既有调用点一个字都没改。新增 `setBaseReturnSpeed(double)` / `addReturnSpeedBonus(double)`。
+
+**关键实现细节**：
+
+1. `addReturnSpeedBonus` 会自己把 `returnToOwner` 打开 ——
+   否则「手环单独存在」时 base 仍是 0，`effectiveReturnSpeed()` 会因为 `returnToOwner == false` 返回 0，
+   手环就等于没装。
+2. `BallAmmo.createProjectile` 里原来的 `ball.setReturnToOwner(aerodynamic)` 改成
+   `if (aerodynamic) ball.setReturnToOwner(true);` ——
+   传 `false` 会把 base 与 bonus 一起清零，紧跟着加的手环加成会被吃掉。
+3. **区分「真回归」与「附属弹落定兜底」**：
+   - 忠诚 → `base = 1.0`
+   - `multishotSide` → 只把 `returnToOwner` 置 true（拿区块票据 / 卡住兜底 / 水里替代落定这些回收体系的东西），
+     **绝不给回归速度**；「不真的回家」仍由 `homingToOwner0()` 开头那条 `multishotSide` 判据负责，两条互不干扰。
+4. **回归飞行速度整体缩放**：
+   `Math.min(RETURN_MAX_SPEED, RETURN_BASE_SPEED + homingTicks * RETURN_ACCEL) * effectiveReturnSpeed`
+   —— 起步速度、加速度、上限一起按倍率缩放，所以 0.25 就是标准 1/4、1.25 就是更快。
+5. **慢速超时放宽**：`0 < eff < 1.0` 时兜底上限按 `round(600 / eff)` 放宽
+   （`0.25` → `2400` 刻），避免 1/4 速球远距离飞到一半被误判超时放弃。
+   `eff >= 1` 维持原 600 刻。
+   > 说明：`RETURN_GIVE_UP_TICKS = 600` 这个常量**原来只定义、从没被用过**，
+   > 本版才第一次真正拿它做兜底判断。
+
+**判定时机**：只在**玩家出手那一刻**结算一次并写进球实体
+（`BallThrowHandler.throwBall` 手扔 / `BallAmmo.createProjectile` 弩射），
+**绝不做每刻全服扫球**。
+
+**滚雪球**：子球带【忠诚】时走的是 `profile().loyalty()`，本版自动跟着新体系生效
+（base 置 1.0），不与【空气动力球】叠加、可与手环 +0.25 叠加 —— 没有单独改代码。
+
+### 三、贴图来源清理
+
+`E:\ds用\_shots\for_ds_magnetic_bracelet\` 已整目录删除（含预览图），
+贴图本体移进 `assets/rotation_craft/textures/item/magnetic_bracelet.png`（394 B）。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；jar 1045 KB，部署后 MD5 一致（`EE5DAF34...`），旧 1.2.3.2 已清；
+- jar 内 9 项新资产全部在包（贴图 / items json / model json / 配方 / 3 个 curios tag / 2 个新 class），条目总数 1158；
+- 启动无崩溃，`Rotation_Craft 1.2.3.3` + `NeoForge 26.3.0.119` 正常加载；
+- **无数据包解析错误**（新增的 recipe 与 3 个 curios tag 都被正常接受）；
+- `rotation_craft` 无 ERROR/FATAL。
+
+**未实机核验**：手环在创造栏里的外观与 tooltip；戴上后手扔 / 弩射的球是否真的回家、
+1/4 速与 1.25 速的手感差异；Curios 三个槽位是否能正常放进去；
+副手 + 饰品栏同时戴是否真的不叠加。这些只能进游戏看。
 ## 1.2.3.2 —— 跟进新 26.3 实例（NeoForge 26.3.0.119 / Curios 17.0.2）+ 修配置加载时序崩溃（2026-12-07）
 
 ### 一、跟进新测试实例
