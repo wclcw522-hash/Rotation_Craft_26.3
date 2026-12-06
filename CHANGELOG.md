@@ -1,10 +1,88 @@
-# 变更记录（26.2 线）
+# 变更记录（26.3 线）
 
-> **这是「更多球」的 26.2 版本线，当前主线。**
-> 本线由 26.3 线的 1.38.6 移植而来，两边共用同一份源码逻辑；
-> 26.3 线已冻结（那边 Curios 与 NeoForge 不兼容，饰品功能没法测）。
-> 26.3 线的历史见 `[26.3更多球]_More_Balls\CHANGELOG.md`。
+> **这是「旋转工艺」的 26.3 版本线，当前主线。**
+> 本线由 26.2 线的 1.2.2.43 全量迁移而来（MC 26.3 / NeoForge 26.3.0.x）；
+> 26.2 线已冻结，只在必要时同步。
+> 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.4 —— 修复创建世界卡住（成就数据包）×慢速回归提前超时（2026-12-07）
+
+### 一、【P0】修 4 个成就 JSON —— 创建世界卡在准备界面
+
+实机日志 RegistryDataLoader 报 Failed to load registries due to errors，
+世界根本进不去。两个独立原因：
+
+**① minecraft:recipe_crafted 的条件字段在 MC 26.3 改名了**
+
+RecipeCraftedTrigger 的 CODEC 里，条件字段由 "recipe_id" 改成 **"recipes"**
+（值仍然可以是一个字符串）。我们 4 个成就全在用旧键名，导致**整个成就注册表解析失败**。
+
+| 文件 | 改动 |
+|---|---|
+| combo_ball.json | 两处 "recipe_id" → "recipes" |
+| ufu.json | "recipe_id": "rotation_craft:diamond_ball" → "recipes": ... |
+| iron_ball_from_blocks.json | "recipe_id": "rotation_craft:iron_ball" → "recipes": ... |
+| lail_craft.json | "recipe_id": "rotation_craft:flail" → "recipes": ... |
+
+已全局扫过 src/main/resources/data/，**"recipe_id" 残留 0 处**。
+
+**② 成就图标不能用走 ItemStack.CODEC 的组件**
+
+MC 26.3 在**加载成就注册表时，物品的默认组件还没绑定**。
+lail_craft.json 的图标里塞了
+"rotation_craft:flail_ball": { "id": "rotation_craft:iron_ball", "count": 1 } ——
+这个组件走 ItemStack.CODEC，那一刻解不出来，于是又一条解析失败。
+
+删掉这一行，只保留 lail_key 与 lail_bare。
+流星锤的物品模型 ssets/rotation_craft/items/flail.json 本来就只依赖这两个键，
+所以成就树里照样显示**铁球流星锤**，观感不变。
+
+> 这条同时说明一件事：**其他写在 display.icon.components 里的组件也要小心** ——
+> combo_ball.json 里那几个 combo_sources / combo_slot_N 都是简单类型（字符串 / int），
+> 不经过 ItemStack.CODEC，所以没出事。
+
+### 二、【P1】修慢速回归提前超时
+
+1.2.3.3 给 BallPhysicsCore.homingToOwner0() 做了「慢速超时按倍率放宽」
+（0.25 倍速 → 2400 刻），但漏了另一处：
+
+`java
+// BallProjectile.tickHomingReturn()  L157
+boolean giveUp = this.homingTicks > RETURN_GIVE_UP_TICKS;   // 硬编码 600 刻
+`
+
+结果 0.25 倍速的球**飞满 30 秒就被提前放弃**，远距离根本回不了家 —— 磁引手环等于白戴。
+
+**改法**：把放宽逻辑提成一个方法，两边统一调用，避免以后再各写一套：
+
+`java
+protected int returnGiveUpLimit() {
+    double returnScale = this.effectiveReturnSpeed();
+    if (returnScale <= 0.0D || returnScale >= 1.0D) {
+        return RETURN_GIVE_UP_TICKS;                       // 600 刻
+    }
+    return (int) Math.round(RETURN_GIVE_UP_TICKS / returnScale);   // 0.25 → 2400 刻
+}
+`
+
+BallPhysicsCore.homingToOwner0() 与 BallProjectile.tickHomingReturn() 都改成
+	his.returnGiveUpLimit()。
+
+### 三、CHANGELOG 抬头修正
+
+归档库 CHANGELOG.md 开头 6 行是 26.2 时代的旧抬头，与事实完全对不上
+（写着「这是 26.2 版本线，当前主线」「26.3 线已冻结」「历史见 [26.3更多球]_More_Balls」）。
+已整段改成 26.3 视角：本线是主线，26.2 已冻结，历史见 [26.2旋转工艺]_Rotation_Craft。
+
+### 验证
+
+- BUILD SUCCESSFUL，零编译错误；
+- 4 个成就 JSON 全部通过 ConvertFrom-Json；全局 "recipe_id" 残留 0；
+- jar 部署后 MD5 校验一致，旧 1.2.3.3 已清。
+
+**未实机核验**：创建世界能否真的过准备界面、成就树里流星锤图标是否正常显示、
+0.25 倍速的球远距离能否真的飞回来 —— 这三项只能进游戏看。
+**第一条是这次的重中之重**，请优先确认「创建新世界不再卡住」。
 ## 1.2.3.3 —— 新物品「磁引手环」+ 回归机制改「速度倍率」体系（2026-12-07）
 
 ### 一、新物品：磁引手环（`rotation_craft:magnetic_bracelet`）
@@ -190,7 +268,8 @@ BallPhysicsCore.burst() 里原本是**两套掉落同时生效**：
 
 ### 二、修 26.3 按键码取反（整理快捷键失灵）
 
-26.3 的 KeyEvent 是 ecord(@InputConstants.Value int key, int keycode, int modifiers)：
+26.3 的 KeyEvent 是 
+ecord(@InputConstants.Value int key, int keycode, int modifiers)：
 
 | 字段 | 含义 |
 |---|---|
@@ -215,8 +294,10 @@ keyCode = keyEvent.key()、scanCode = keyEvent.keycode()。
 - CACHE 由 HashMap 改为 **ConcurrentHashMap**（多线程/客户端线程安全）；
   清缓存已挂在 BallPhysicsCore.clearRuntimeCaches() 上（数据包重载 / 服务器切换都会走到）。
 - 配方筛选加强：
-  - **跳过 ecipe.isSpecial()** —— 特殊配方没有固定摆法，抽不出可靠的原料槽位；
-  - 排序权重改为 **先 ank（ShapedRecipe 有序成型优先）再「原料槽位最少」**，
+  - **跳过 
+ecipe.isSpecial()** —— 特殊配方没有固定摆法，抽不出可靠的原料槽位；
+  - 排序权重改为 **先 
+ank（ShapedRecipe 有序成型优先）再「原料槽位最少」**，
     避免未来把半成品 / 快捷配方误当主成型表。
 
 ### 五、清理
@@ -311,7 +392,8 @@ java.lang.NoSuchFieldError: Class net.neoforged.fml.config.ModConfig
 `
 
 它还在用 26.2 的 ModConfig.Type.COMMON（26.3 已移除，本模组已按上面第 9 条改成 SYNCED）。
-本模组的日志里**没有**任何 otation_craft 的 ERROR/FATAL —— 崩溃源在 Curios。
+本模组的日志里**没有**任何 
+otation_craft 的 ERROR/FATAL —— 崩溃源在 Curios。
 收纳袋的饰品联动是 compileOnly + ModList.get().isLoaded() 的优雅降级路径，
 Curios 崩了不影响本模组本体启动；要进游戏实测请先把 Curios 移出 mods 目录。
 
@@ -334,9 +416,11 @@ Curios 崩了不影响本模组本体启动；要进游戏实测请先把 Curios
 - 扫服务端 MinecraftServer.getRecipeManager().getRecipes()，
   只认 CraftingRecipe（熔炉 / 切石机不算）；
 - 产物怎么认：用每个 Ingredient 的第一个候选拼出合法 CraftingInput.of(3,3,stacks)，
-  再 ecipe.assemble(...) —— 26.2 的 Recipe 接口已经没有 getResultItem，
+  再 
+ecipe.assemble(...) —— 26.2 的 Recipe 接口已经没有 getResultItem，
   这是唯一稳妥的「按产物反查」途径；
-- 原料从 ecipe.placementInfo().ingredients() 拿（26.2 的 PlacementInfo）；
+- 原料从 
+ecipe.placementInfo().ingredients() 拿（26.2 的 PlacementInfo）；
 - 标签 / 多选 Ingredient：从 ingredient.items() 的候选里**均匀随机取 1 件**当该槽位产出；
 - 同一个球有多个配方时，取**原料槽位最少**的那个当标准成型主配方；
 - 无配方 → 安全退化为不掉落（不猜、不抛异常）；
@@ -391,7 +475,8 @@ sourceFor 之所以是 public —— comboSourceFor 在 BallPhysicsCore 里是 p
 ### 踩到的坑
 
 1. **两套配方 API 都变了**：ServerLevel.getRecipeManager() 不存在（26.2 只有
-   ecipeAccess()，返回的 RecipeAccess 拿不到配方列表），要
+   
+ecipeAccess()，返回的 RecipeAccess 拿不到配方列表），要
    level.getServer().getRecipeManager()；Recipe 也没有 getIngredients()
    与 getResultItem，得走 placementInfo().ingredients() + ssemble(...)。
 2. **PowerShell 多行单引号字符串在含 <b> 处解析崩了** —— 一整个补丁脚本在解析阶段就失败、
@@ -439,7 +524,8 @@ drops 保留 / 钻石球保留 / multishotSide / 流星锤接入 / 保留线 / �
    避免后面 withAdded / shrink 在多数量栈的边界上算错。
 2. **putIntoSomeShell 建壳失败兜底** —— inventory.add(shell) 失败时，
    壳里已装的 created.size() 颗球 **all.grow(returned) 退回**，并打 warn，
-   由外层「放空位 / 掉脚下」的既有兜底接住。原来直接 eturn false，那些球静默蒸发。
+   由外层「放空位 / 掉脚下」的既有兜底接住。原来直接 
+eturn false，那些球静默蒸发。
 3. **收纳袋转运段**：改用 cappedSegment 截断到 	ier.transitSlots()（不碰越界幽灵格），
    并对每个 ItemStack 做 copy() 深拷贝（防止与 BallPouchMenu 的容器缓存互相踩踏）。
    cappedSegment 由 private 放开为 public。
@@ -572,7 +658,8 @@ lang/zh_cn.json 的 7 个物品名去掉「魔丸」：黑曜石 / 铁质 / 金�
 
 - BallTraitPity：保底记账改成 ConcurrentHashMap<UUID, Map<String, Integer>>，
   **无词条数量上限**。pityLimit(chance) = max(1, round(1/p × 1.5))；
-  oll(owner, random, traitKey, chance) —— chance<=0 直接 false 不碰计数、
+  
+oll(owner, random, traitKey, chance) —— chance<=0 直接 false 不碰计数、
   >=1 必中并清零、 <x<1 走保底或随机；命中清零、未中 +1、全归零移除 UUID。
 - BallChanceTrait：声明式注册表。每条概率词条一行，两种标准模式：
   FRACTION_BY_PART（份数均分，21 条既有词条）与
@@ -580,7 +667,8 @@ lang/zh_cn.json 的 7 个物品名去掉「魔丸」：黑曜石 / 铁质 / 金�
 
 **接入**：
 
-- ollTraitsOnce() 改成遍历 BallChanceTrait.PER_THROW，全部经 BallTraitPity.roll。
+- 
+ollTraitsOnce() 改成遍历 BallChanceTrait.PER_THROW，全部经 BallTraitPity.roll。
   FRACTION_BY_PART 的结果仍写回 FIRED_TRAITS 位掩码（	raitFired(int) 语义不变）；
   新增 profileChanceOf(trait) 处理 PROFILE_CHANCE 那类。
 - **【粘附】正式纳入**：BallChanceTrait.STICK（PROFILE_CHANCE + comboOnly + PER_THROW），
@@ -601,7 +689,8 @@ WriteAllText(, ) **把整个文件写成了 0 字节** —— 5454 行的主文�
 
 好在那一版的改动都还没提交，HEAD（1.2.2.40）是完整的：
 用 git cat-file blob HEAD:<path> + cmd 字节重定向把文件原样恢复（290868 B / 5454 行），
-然后<b>逐条重做</b>这一轮对该文件的三处改动（ollTraitsOnce 重写、clearRuntimeCaches、
+然后<b>逐条重做</b>这一轮对该文件的三处改动（
+ollTraitsOnce 重写、clearRuntimeCaches、
 mergedProfile 短路判断）。最终内容与预期一致，编译通过。
 
 **教训**：WriteAllText 之前必须先确认变量非 null；
@@ -652,7 +741,8 @@ mergedProfile 补漏 / onGetProjectile / ensureBorrowed / Mixin 兜底）；
 ### 一、【粘附】与【穿透】互斥
 
 TraitKey 新增 PENETRATION，规则表加 (STICK, PENETRATION)，
-esolve 的收集段 / isTraitActive / clear 三处同步补上。
+
+esolve 的收集段 / isTraitActive / clear 三处同步补上。
 BallTooltip 的【穿透x】按 suppressed 加删除线，与智慧/善良/磁吸/移形换位同一口径。
 
 理由：球一旦吸附就不再飞行，穿透失去意义。
@@ -688,7 +778,8 @@ ModItems.ECHO_BALL 加 .withPenetration(999)。注意它和原有的
 
 **与【粘附】协同**：本趟粘附已掷中（新增 isStickReadyForAttach()）且这一段被挡住 →
 shriekSegment 照常结算该段（shriekSegment 本身对落点不施击飞）→
-新增 	ryStickAt(level, hitPos, blockedEntity) 进吸附 → **eturn，不调 shriekLand**
+新增 	ryStickAt(level, hitPos, blockedEntity) 进吸附 → **
+eturn，不调 shriekLand**
 （那会把球挪到落点，一挪就脱离吸附）。
 
 ### 四、【粘附】触发的【尖啸】改成球形冲击波
@@ -731,12 +822,14 @@ pierceBudget / 实体阻挡 / 粘附协同 / shriekImpactOnly / stickStrike 接�
 
 **① hasStick() 又变回了旧判据**
 
-BallBehavior:1255 还写着 eturn hasFlag(FLAG_STICK); —— 而 1.2.2.37 已经把
+BallBehavior:1255 还写着 
+eturn hasFlag(FLAG_STICK); —— 而 1.2.2.37 已经把
 【粘附】改成 double stickChance、并明确标注 FLAG_STICK 废弃。
 于是 hasStick() 永远 alse，连带 Tooltip、BallTraitConflicts 的互斥表、
 物理层 isStickActivated() **全部瘫痪**。
 
-改成 eturn stickChance > NOT_STICK;，并把废弃的 FLAG_STICK 常量连同它的
+改成 
+eturn stickChance > NOT_STICK;，并把废弃的 FLAG_STICK 常量连同它的
 javadoc 整块删掉（全仓库 grep 已归零）。
 
 **② BallTooltip 里【粘附】被包进了 if (detailed)**
@@ -770,7 +863,8 @@ if (profile.hasStick()) 整块落在 if (detailed) { ... } **里面** ——
 
 改成：
 - 新增 stickRolled / stickTriggered 两个字段；
-- 在 ollTraitsOnce() 里**一次性掷定**（服务端，每趟投掷只跑一次），
+- 在 
+ollTraitsOnce() 里**一次性掷定**（服务端，每趟投掷只跑一次），
   位置放在 ownedTraits() 判空**之前** —— 因为【粘附】不是 TRAIT_* 位，
   一颗只有粘附的球 owned 是 0，放后面就永远掷不到；
 - isStickActivated() 改读 stickTriggered；
@@ -788,7 +882,8 @@ Config 里没有粘附专用的配置项，无需改默认值。
 
 1. **跨行 here-string 替换在 CRLF 文件上又失效了**（这一轮 4 处锚点全没匹配）——
    改用行号定位 + 单行替换才成功。这个坑 AGENTS 里记着，我又踩了一次。
-2. **替换 if (!(target instanceof LivingEntity)) 时把 eturn false; } 一起删了**，
+2. **替换 if (!(target instanceof LivingEntity)) 时把 
+eturn false; } 一起删了**，
    于是 if 后面直接接赋值语句，detachFromStick 那行报「非法的表达式开始」。
    补回后才编译通过。
 3. **先构建后才发现还有 2 处「扣 2 点」注释** —— 修完重新构建了一次。
@@ -822,7 +917,8 @@ minecraft:special 的提交管线与 item/generated 的烘焙流程不同，最�
 一个小立方体」（六面齐全，侧面/底面都不会缺）。那份已经验证过，同一套直接用。
 
 配套：
-- 新增 PIXELS / COMBO_PIXELS 两个像素缓存。普通球走 eadTexture 读一次；
+- 新增 PIXELS / COMBO_PIXELS 两个像素缓存。普通球走 
+eadTexture 读一次；
   组合球在 composedComboTexture 里把 canvas 存进来（canvas 归 DynamicTexture 持有，**只存引用不 close**）。
 - clearCache() 里把自己读出来的那份 close() 掉。
 
@@ -2802,12 +2898,14 @@ if (this.stage() == Stage.FLYING && this.autoRetrieveWanted()
 交给回归接管后速度是 0.6 起、每刻 +0.09、封顶 4.0 格/刻，比 0.35 的飘快一个量级。
 
 **遍历过的链路**（改前 / 改后都读过全文）：
-	ickReturning（L1103-1193）、ecoverSpeed（30 / weight）、
+	ickReturning（L1103-1193）、
+ecoverSpeed（30 / weight）、
 profileOf / allOf、homingToOwner0（L4053-4180）、homingToOwner 四个调用点、
 utoRetrieveWanted、线长弹回（L927-946）、SNAP_BACK_SPEED、
 isShriekFlying / effectiveSpeed（确认它们**不**参与移动判定）。
 
-**修复后遍历抓到一处编译错误**：eturnToOwner 是 BallPhysicsCore 的 private 字段，
+**修复后遍历抓到一处编译错误**：
+eturnToOwner 是 BallPhysicsCore 的 private 字段，
 子类访问不到 —— 改用本类的 utoRetrieveWanted()。编译已通过。
 
 **待作者实测确认**：本次只改了「超出线长」这一条路径。若松手后（未到线长）仍然慢，

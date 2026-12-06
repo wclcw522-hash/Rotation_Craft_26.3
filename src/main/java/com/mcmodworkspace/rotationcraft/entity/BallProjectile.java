@@ -154,7 +154,9 @@ public class BallProjectile extends BallPhysicsCore {
         if (!this.homingBack) {
             return false;
         }
-        boolean giveUp = this.homingTicks > RETURN_GIVE_UP_TICKS;
+        // ⚠️ 必须走 returnGiveUpLimit()：慢速回归（磁引手环 0.25 倍）要按倍率放宽，
+        //    否则 0.25 倍速的球飞满 600 刻（30 秒）就被放弃，远距离根本回不了家。
+        boolean giveUp = this.homingTicks > this.returnGiveUpLimit();
         if (!giveUp && this.homingToOwner()) {
             return true;
         }

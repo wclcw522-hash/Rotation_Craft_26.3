@@ -1,10 +1,10 @@
 {
-  "__comment": "成就【远程还是近战？】—— 第一次合成流星锤。用原版 minecraft:recipe_crafted 自然触发，不需要代码发放。图标是带内嵌铁球的流星锤，避免成就树里显示裸流星锤。",
+  "__comment": "成就【远程还是近战？】—— 第一次合成流星锤。用原版 minecraft:recipe_crafted 自然触发，不需要代码发放。图标只用 flail_key + flail_bare 两个简单组件：26.3 加载成就注册表时物品默认组件尚未绑定，图标里若带内嵌物品栈组件（走 ItemStack.CODEC）会直接解析失败、整个世界进不去。",
   "parent": "rotation_craft:root",
   "criteria": {
     "craft": {
       "trigger": "minecraft:recipe_crafted",
-      "conditions": { "recipe_id": "rotation_craft:flail" }
+      "conditions": { "recipes": "rotation_craft:flail" }
     }
   },
   "display": {
@@ -13,7 +13,6 @@
     "icon": {
       "id": "rotation_craft:flail",
       "components": {
-        "rotation_craft:flail_ball": { "id": "rotation_craft:iron_ball", "count": 1 },
         "rotation_craft:flail_key": "iron_ball",
         "rotation_craft:flail_bare": false
       }

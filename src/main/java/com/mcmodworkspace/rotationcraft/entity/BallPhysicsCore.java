@@ -4942,6 +4942,28 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         return Math.max(0.0D, this.baseReturnSpeed + this.returnSpeedBonus);
     }
 
+    /**
+     * <b>回归超时上限</b>（刻）—— 慢速回归要按倍率放宽，否则会「飞到一半被判超时」。
+     *
+     * <p>作者 2026-12-07 修：原来只有 {@code BallPhysicsCore} 内部按倍率放宽，
+     * 而 {@code BallProjectile.tickHomingReturn()} 仍硬编码 600 刻 ——
+     * 0.25 倍速的球飞满 30 秒就被提前放弃，根本回不了家。
+     * 现在两边统一走本方法，避免以后再各写一套。</p>
+     *
+     * <ul>
+     *   <li>{@code effectiveReturnSpeed <= 0}（不回归）或 {@code >= 1.0}（标准/更快）
+     *       ⇒ 原上限 {@link #RETURN_GIVE_UP_TICKS}（600 刻）</li>
+     *   <li>{@code 0 < eff < 1.0} ⇒ {@code round(600 / eff)}（0.25 倍速给 2400 刻）</li>
+     * </ul>
+     */
+    protected int returnGiveUpLimit() {
+        double returnScale = this.effectiveReturnSpeed();
+        if (returnScale <= 0.0D || returnScale >= 1.0D) {
+            return RETURN_GIVE_UP_TICKS;
+        }
+        return (int) Math.round(RETURN_GIVE_UP_TICKS / returnScale);
+    }
+
     /** 标记这是多重射击复制出来的附属弹（落定即碎、碎裂无掉落、也不回家） */
     public void setMultishotSide(boolean value) {
         this.multishotSide = value;
@@ -5138,9 +5160,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 【慢速超时放宽】（作者 2026-12-07）：0.25 倍速回归比标准慢 4 倍，
         // 远距离时要飞很久。若沿用固定的 600 刻兜底，会「飞到一半被判超时放弃」。
         // 所以按 1/scale 等比放宽；scale >= 1 时维持原上限（快球不需要放宽）。
-        int giveUpLimit = returnScale >= 1.0D
-                ? RETURN_GIVE_UP_TICKS
-                : (int) Math.round(RETURN_GIVE_UP_TICKS / returnScale);
+        int giveUpLimit = this.returnGiveUpLimit();
         if (this.homingTicks > giveUpLimit) {
             // 飞太久还没到 —— 放弃回归，交回普通的落定/破碎流程，别让它永远悬在空中
             this.returnToOwner = false;

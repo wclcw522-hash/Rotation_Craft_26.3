@@ -3,13 +3,13 @@
     "criteria":  {
                      "combo_vertical":  {
                                             "conditions":  {
-                                                               "recipe_id":  "rotation_craft:ball_combo_vertical"
+                                                               "recipes":  "rotation_craft:ball_combo_vertical"
                                                            },
                                             "trigger":  "minecraft:recipe_crafted"
                                         },
                      "combo_square":  {
                                           "conditions":  {
-                                                             "recipe_id":  "rotation_craft:ball_combo_square"
+                                                             "recipes":  "rotation_craft:ball_combo_square"
                                                          },
                                           "trigger":  "minecraft:recipe_crafted"
                                       }
