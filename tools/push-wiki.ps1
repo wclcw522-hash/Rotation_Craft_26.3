@@ -1,4 +1,4 @@
-﻿# 把 _wiki-staging 的内容推到 GitHub Wiki
+# 把 _wiki-staging 的内容推到 GitHub Wiki
 #
 # 【前提】作者已经在仓库的 Wiki 页面上**手动创建过至少一个页面**。
 #   GitHub 的 Wiki 是一个独立仓库（More_Balls.wiki.git），
@@ -17,11 +17,11 @@
 # 一旦是 Stop，脚本会在第一次 git 调用就中断。这里改成由 $LASTEXITCODE 自己判断成败。
 $ErrorActionPreference = 'Continue'
 
-$arc      = 'E:\ds用\ds写的mod\通用-物品与方块\[26.2旋转工艺]_Rotation_Craft'
+$arc      = 'E:\ds用\ds写的mod\通用-物品与方块\[26.3旋转工艺]_Rotation_Craft'
 $docsDir  = "$arc\docs"
 $staging  = "$arc\_wiki-staging"
 $cloneDir = "$arc\_wiki-clone"
-$repo     = 'https://github.com/wclcw522-hash/Rotation_Craft.wiki.git'
+$repo     = 'https://github.com/wclcw522-hash/Rotation_Craft_26.3.wiki.git'
 $author   = 'wclcw522-hash'
 $email    = 'wclcw522-hash@users.noreply.github.com'
 
@@ -54,7 +54,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $cloneDir '.git'))) {
     Write-Host ''
     Write-Host 'X 取不到 Wiki 仓库 —— 多半是 Wiki 还没初始化。' -ForegroundColor Red
     Write-Host '  请先在浏览器里打开：' -ForegroundColor Yellow
-    Write-Host '  https://github.com/wclcw522-hash/Rotation_Craft/wiki' -ForegroundColor Yellow
+    Write-Host '  https://github.com/wclcw522-hash/Rotation_Craft_26.3/wiki' -ForegroundColor Yellow
     Write-Host '  点「Create the first page」，随便写个标题保存。' -ForegroundColor Yellow
     exit 1
 }
@@ -110,4 +110,4 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ''
 Write-Host ('完成 —— 共推送 ' + $pages.Count + ' 个页面') -ForegroundColor Green
-Write-Host 'https://github.com/wclcw522-hash/Rotation_Craft/wiki'
+Write-Host 'https://github.com/wclcw522-hash/Rotation_Craft_26.3/wiki'
