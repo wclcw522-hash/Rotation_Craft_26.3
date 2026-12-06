@@ -42,7 +42,7 @@
 | [**狗与球**](docs/狗与球.md) | 驯服狼的主动捡球、三档血量规则与弹射物实时拦截 |
 | [**药水效果**](docs/药水效果.md) | 本模组注册的效果：不灭、熔融物烧伤、震荡、腰缠万贯 |
 | [**成就**](docs/成就.md) | 本模组 15 个新增进度与达成条件 |
-| [**GitHub Wiki**](https://github.com/wclcw522-hash/Rotation_Craft/wiki) | 全部 9 页详细资料在线版与机制速查总览 |
+| [**GitHub Wiki**](https://github.com/wclcw522-hash/Rotation_Craft_26.3/wiki) | 全部 10 页详细资料在线版与机制速查总览 |
 
 > 想快速了解这个模组有什么，看下面的「简介」就够了；
 > 具体数值与机制请翻上面那几页。
