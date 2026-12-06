@@ -632,7 +632,7 @@ This release is uploaded automatically by AI. Other changes are in the changelog
 反编译源的位置：
 
 ```
-C:\mcbuild\07-NeoForge-26.2\build\moddev\artifacts\minecraft-patched-26.2.0.88-sources.jar
+C:\mcbuild\08-NeoForge-26.3\build\moddev\artifacts\minecraft-patched-26.3.0.51-beta-sources.jar
 ```
 
 直接解压读 `.java`，比 `javap` 字节码好读一百倍。
