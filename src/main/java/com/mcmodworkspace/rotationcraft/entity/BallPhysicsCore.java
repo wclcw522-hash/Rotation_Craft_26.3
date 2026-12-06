@@ -15,7 +15,6 @@ import com.mcmodworkspace.rotationcraft.BallDamageTypes;
 import com.mcmodworkspace.rotationcraft.BallExtraTraits;
 import com.mcmodworkspace.rotationcraft.BallIlluminate;
 import com.mcmodworkspace.rotationcraft.BallMagic;
-import com.mcmodworkspace.rotationcraft.DiamondBallDrops;
 import com.mcmodworkspace.rotationcraft.BallLens;
 import com.mcmodworkspace.rotationcraft.RedstonePulse;
 import com.mcmodworkspace.rotationcraft.BallFragments;
@@ -3481,6 +3480,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
         Vec3 scaled = this.getDeltaMovement().scale(BREAKER_SPEED_RETAIN);
         this.setDeltaMovement(scaled);
+        // 26.3：原版把 hurtMarked 字段删了；速度变了要立刻同步给客户端，
+        // 用 26.3 的 needsSync（public 字段）代替原来那句 hurtMarked = true。
+        this.needsSync = true;
 
         // 撞不动了 —— 收手，剩下的交给正常的静止流程。
         // 这里把额度一次性用光，等价于「从此不再破坏」。
@@ -5378,16 +5380,18 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.level().playSound(null, this.getX(), this.getY(), this.getZ(),
                 sound.resolveBreakSound(), SoundSource.NEUTRAL, 0.8F * sound.volume(), 1.2F);
 
-        // 掉落：可多层，每层各自独立掷概率（铁球就是四层叠加）。
-        // 多重射击的附属弹<b>不掉落</b> —— 作者指定：附属弹碎裂应该无掉落物。
         if (!this.multishotSide && this.level() instanceof ServerLevel serverLevel) {
-            // 组合球：不是把各来源的掉落表全跑一遍，而是**先按等权重随机挑一个来源**，
-            // 再只跑那个来源的掉落表（作者指定：「各组成的原版掉落物按照相等的权重
-            // 随机掉落其中一份」）。所以铁-金球碎了要么按铁球掉铁、要么按金球掉，
-            // 不会两边都掉。
-            // 【钻石球】的掉落是**递进互斥**的三段（60% 4–6 钻石 / 20% 1–3 钻石 /
-            // 都没中才 80% 煤炭），标准 BallDrop 的「每条独立掷」表达不了 —— 单独走一套。
-            // 判据用「来源球」而不是「球的物品」：组合球抽到钻石球当来源时也整体走这套。
+            // 掉落：<b>只走</b> {@code BallShatterDrops} —— 从该球自己的工作台配方里
+            // 无放回抽原料（作者 2026-12-07 修「双倍掉落」刷资源漏洞）。
+            //
+            // ⚠️ 曾经这里还叠加跑过 {@code DiamondBallDrops} 与 {@code BallProfile.drops()}，
+            //    那是「配方原料」+「逐球写死的概率表」两套一起生效 ——
+            //    同一颗球碎了能拿到两份东西，等于刷资源漏洞。现在只保留前者。
+            //
+            // 组合球：仍按等权重抽一个来源部件，再拿那个来源去抽合成表
+            // （作者指定：「各组成的原版掉落物按照相等的权重随机掉落其中一份」）。
+            //
+            // 多重射击的附属弹<b>不掉落</b> —— 作者指定：附属弹碎裂应该无掉落物。
             Item dropSource = this.comboSourceFor(profile);
 
             // ===== 主掉落：从合成表无放回抽原料（作者 2026-12-06）=====
@@ -5397,28 +5401,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             // 也只可能掉 1 个海洋之心，绝不会凭空多出第二个。
             BallShatterDrops.roll(serverLevel, dropSource, this.random, this.position(), this);
 
-            // ===== 附加掉落：保留各球原有的概率表 =====
-            //
-            // ⚠️ 这一段**不能删**：{@code .withDrops(...)} 是「配方之外的额外概率掉落」
-            //    （铁球掉铁粒、红石球掉红石……），和「抽配方原料」是两套东西，
-            //    删了就是实打实丢内容。钻石球那套「递进互斥三段」同理，保留。
-            if (dropSource == ModItems.DIAMOND_BALL.get()) {
-                DiamondBallDrops.roll(serverLevel, this, this.random);
-            } else {
-                List<BallBehavior.BallDrop> drops = dropSource == null
-                        ? List.of()
-                        : BallBehavior.profileFor(new ItemStack(dropSource)).drops();
-                for (BallBehavior.BallDrop drop : drops) {
-                    if (this.random.nextFloat() >= drop.chance()) {
-                        continue;
-                    }
-                    int span = Math.max(1, drop.maxCount() - drop.minCount() + 1);
-                    int count = drop.minCount() + this.random.nextInt(span);
-                    if (count > 0) {
-                        this.spawnAtLocation(serverLevel, new ItemStack(drop.item(), count), 0.1F);
-                    }
-                }
-            }
         }
 
         this.level().broadcastEntityEvent(this, (byte) 3);

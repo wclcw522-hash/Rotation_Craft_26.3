@@ -1,7 +1,7 @@
 package com.mcmodworkspace.rotationcraft;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,7 +60,7 @@ public final class BallShatterDrops {
     private static final float CHANCE_ONE_AFTER = 0.20F / (1.0F - CHANCE_TWO);
 
     /** 产物 Item → 展开后的原料槽位列表（null 表示查过但没有配方） */
-    private static final Map<Item, List<Slot>> CACHE = new HashMap<>();
+    private static final Map<Item, List<Slot>> CACHE = new ConcurrentHashMap<>();
 
     private BallShatterDrops() {
     }
@@ -153,10 +153,17 @@ public final class BallShatterDrops {
         }
         List<Slot> best = null;
         int bestSlots = Integer.MAX_VALUE;
+        int bestRank = Integer.MAX_VALUE;   // 0 = 有序成型配方（最优先）
         for (RecipeHolder<?> holder : server.getRecipeManager().getRecipes()) {
             if (!(holder.value() instanceof CraftingRecipe recipe)) {
                 continue;   // 只认工作台配方（熔炉 / 切石机那些不算）
             }
+            if (recipe.isSpecial()) {
+                continue;   // 特殊配方没有固定摆法，抽不出可靠的原料槽位
+            }
+            // 排序权重：有序配方（ShapedRecipe）就是标准球成型主配方，最优先；
+            // 其余（无序配方等）排后面，避免未来把半成品/快捷配方误当主表。
+            int rank = recipe instanceof net.minecraft.world.item.crafting.ShapedRecipe ? 0 : 1;
             PlacementInfo info;
             List<ItemStack> probe;
             try {
@@ -215,9 +222,10 @@ public final class BallShatterDrops {
                 continue;
             }
 
-            // 同一个球有多个配方时，优先取「原料槽位最少」的那个 = 标准成型主配方
-            // （避免把「半成品再合成」之类的次要配方当成主表）
-            if (slots.size() < bestSlots) {
+            // 同一个球有多个配方时：先按 rank（有序成型优先），再按「原料槽位最少」。
+            // 这样标准球成型主配方永远赢过「半成品再合成」之类的次要配方。
+            if (rank < bestRank || (rank == bestRank && slots.size() < bestSlots)) {
+                bestRank = rank;
                 bestSlots = slots.size();
                 best = slots;
             }

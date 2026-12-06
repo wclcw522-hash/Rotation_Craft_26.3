@@ -267,8 +267,12 @@ public final class BallTidyButton {
         }
         // 26.3：ScreenEvent.KeyPressed.Pre 没有 getKeyCode()/getScanCode()，改从 getKeyEvent() 取
         net.minecraft.client.input.KeyEvent keyEvent = event.getKeyEvent();
-        int keyCode = keyEvent.keycode();
-        int scanCode = keyEvent.key();
+        // 26.3 的 KeyEvent 是 record(@InputConstants.Value int key, int keycode, int modifiers)：
+        //   key     = 物理键码（就是 InputConstants.Key.getValue() 那一套，与 TIDY_KEY 同源）
+        //   keycode = 另一套（布局相关），不能当主按键码用 —— 原来写反了，
+        //             导致改键或换键盘布局后整理键直接失灵。
+        int keyCode = keyEvent.key();
+        int scanCode = keyEvent.keycode();
         int modifiers = event.getModifiers();
 
         // ① 外部整理模组（如 IPN）的整理键：不拦它，只登记延迟整理
