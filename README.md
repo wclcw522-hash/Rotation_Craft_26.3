@@ -19,8 +19,7 @@
 >另：作者比较忙，很有可能不能及时对反馈做出反应，先在这里给愿意玩这个模组的朋友们道个歉orz
 
 ## 兼容性提示
-本mod适配MC26.3版本，NeoForge，如需要其他版本，请前往作者的其他仓库查看
-本模组修改了原版弩的弹药判定，可能与其它同类模组存在冲突，详情见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+本mod适配MC26.3版本，NeoForge，如需要其他版本，请前往作者的其他仓库查看（修改了原版弩弹药判定，细节与已知兼容见文末或 [COMPATIBILITY.md](COMPATIBILITY.md)）。
 
 ## 简介
 
@@ -46,23 +45,23 @@
 | [**配置项**](docs/配置项.md) | **全部 217 项**可调参数的默认值、范围与作用 |
 | [**GitHub Wiki**](https://github.com/wclcw522-hash/Rotation_Craft_26.3/wiki) | 全部 **11 页**详细资料在线版与机制速查总览 |
 
-> 想快速了解这个模组有什么，看下面的「简介」就够了；
+> 想快速了解这个模组有什么，看上面的「简介」就够了；
 > 具体数值与机制请翻上面那几页。
 
 ## 安装
 
 1. 装 **NeoForge 26.3.0.119** 或更高（26.3 线）
-2. 把 `Rotation_Craft-<版本>.jar` 丢进 `.minecraft/mods/`
+2. 把 `` `[旋转工艺] Rotation_Craft-<版本>.jar` `` 丢进 `.minecraft/mods/`
 3. 需要 **Java 25**
 
 **可选联动**（缺失时优雅降级，不会崩）：**JEI**（展示配方）、**AppleSkin**（食物提示）、**Curios**（收纳袋挂 `belt`/`back`/`charm`、**磁引手环**挂 `bracelet`/`hands`/`ring`）、**Inventory Profiles Next**（一键整理接力）。
 
 ## 兼容性
 
-* 不硬编码任何他人 mod 的物品 id，一律走标签
+* 主功能均走标签与接口（仅未启用的 Artifacts 联动预留口含字符串 id 且带安全存在性守卫）
 * 不覆盖原版注册表内容，只加自己的标签、配方、成就
 * 组合球用 `#rotation_craft:fragments` 系列标签匹配部件，别的 mod 往标签里加东西即可联动
-* 金属矿物/金属物品/金属实体与傀儡等效护甲分别提供 `#rotation_craft:metal_*` 标签及 `BallProspecting` 运行时注册接口
+* 金属矿物/金属物品/金属实体、铁磁性物品/实体（`ferromagnetic_*`）与傀儡等效护甲分别提供 `#rotation_craft:metal_*` / `#rotation_craft:ferromagnetic_*` 标签及 `BallProspecting` 运行时注册接口
 * 水晶配方走 `#rotation_craft:amethyst_gems` / `#rotation_craft:amethyst_blocks`，其它来源的水晶加进标签就能用
 
 ## 构建
