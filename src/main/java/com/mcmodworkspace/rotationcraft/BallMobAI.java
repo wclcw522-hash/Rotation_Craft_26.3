@@ -894,7 +894,9 @@ public final class BallMobAI {
                     continue;
                 }
                 near.add(ball);
-            } else if (e instanceof ItemEntity item && item.isAlive() && BallAmmo.isBall(item.getItem())) {
+            } else if (e instanceof ItemEntity item && item.isAlive()
+                    && BallAmmo.isBall(item.getItem())
+                    && !isPiglinIgnoredFor(mob, item)) {
                 droppedNearList.add(item);
             }
         }
@@ -987,6 +989,29 @@ public final class BallMobAI {
     }
 
     /**
+     * <b>这个掉落物是不是「猪灵自己的交易产物」</b> —— 是的话猪灵不能捡。
+     *
+     * <h2>为什么需要（作者 2026-12-07 报的 bug）</h2>
+     * <p>金球交易会吐出一堆东西，其中 {@code minecraft:ender_pearl}（末影珍珠）
+     * <b>同时</b>属于原版交易表和我们的 {@code #rotation_craft:balls} 标签 ——
+     * 于是刚吐出来，旁边的猪灵就把它当「球」捡进主手，玩家仍旧拿不到。</p>
+     *
+     * <p>{@code PiglinMixin} 拦的是 {@code Piglin.wantsToPickUp}，那管得住「原版捡东西」，
+     * 但管不住我们自己的球类拾取逻辑（走的是 {@code BallAmmo.isBall} 这套判据）。
+     * 所以这里在<b>两个扫球入口</b>都补一道显式过滤：
+     * {@code tryPickUpBall} 的近处收集、以及 {@code findDroppedBall} 的寻球扫描。</p>
+     *
+     * <p>只有猪灵系（{@code AbstractPiglin}，含猪灵蛮兵）受影响 ——
+     * 骷髅、僵尸那些照旧能捡交易产物，不然「交易完被别的怪抢走」会变成新问题。</p>
+     */
+    private static boolean isPiglinIgnoredFor(Mob mob, ItemEntity item) {
+        if (!(mob instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin)) {
+            return false;
+        }
+        return Boolean.TRUE.equals(item.getItem().get(ModComponents.PIGLIN_IGNORED.get()));
+    }
+
+    /**
      * 找附近掉在地上的球物品。
      *
      * <p>判据用 {@link BallAmmo#isBall}（也就是 {@code #rotation_craft:balls} 标签），
@@ -995,7 +1020,8 @@ public final class BallMobAI {
     private static ItemEntity findDroppedBall(Mob mob, double radius) {
         List<ItemEntity> found = mob.level().getEntitiesOfClass(ItemEntity.class,
                 mob.getBoundingBox().inflate(radius),
-                e -> e.isAlive() && BallAmmo.isBall(e.getItem()));
+                e -> e.isAlive() && BallAmmo.isBall(e.getItem())
+                        && !isPiglinIgnoredFor(mob, e));
         return found.isEmpty() ? null : found.get(0);
     }
 

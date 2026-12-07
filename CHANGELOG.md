@@ -5,6 +5,51 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.10 —— 修猪灵反手捡起交易产物（2026-12-07）
+
+### 一、交易产出一律打标，不再按物品种类挑
+
+1.2.3.9 只给金苹果 / 附魔金苹果打了 `piglin_ignored`。
+实机发现还漏了几个 —— 最要命的是 **`minecraft:ender_pearl`（末影珍珠）**：
+它既在原版猪灵交易表里，**又属于我们自己的 `#rotation_craft:balls` 标签**，
+于是一吐出来就被旁边的猪灵当「球」捡进主手，玩家还是拿不到。
+带灵魂疾行的铁靴等装备同理（属于 `#minecraft:piglin_loved`）。
+
+**改法**：提取唯一出口 `dropTradeItem(level, piglin, stack)`，
+**交易吐出来的一律打标** —— 不再按种类分别判断，简单粗暴但不会漏。
+所有 7 处 `spawnAtLocation` 全部改为调它（特殊交易 4 档 + 砸中后的纯原版交易）。
+
+玩家捡起时由 `onItemPickupPre` 摘掉标记，拿到手的仍是干净的原版物品，能正常堆叠。
+
+### 二、交易完清掉「正在欣赏物品」
+
+`onPiglinPickedUpGoldBall` 结算完补一句
+`piglin.getBrain().eraseMemory(MemoryModuleType.ADMIRING_ITEM)`。
+
+金球已经被销毁，欣赏的对象都没了 —— 这条记忆留着只让它在原地发呆一会儿。
+
+### 三、`BallMobAI` 的球类拾取也要挡
+
+`PiglinMixin` 拦的是 `Piglin.wantsToPickUp`，那管得住「原版捡东西」，
+**但管不住我们自己的球类拾取逻辑**（走 `BallAmmo.isBall` 那套判据）——
+末影珍珠就是从这里漏进猪灵主手的。
+
+所以在**两个扫球入口**都补显式过滤（`isPiglinIgnoredFor`）：
+
+- `tryPickUpBall` 的近处收集（`droppedNearList`）
+- `findDroppedBall` 的寻球扫描（决定要不要走过去）
+
+只对猪灵系（`AbstractPiglin`，含猪灵蛮兵）生效 ——
+骷髅、僵尸照旧能捡交易产物，不然「交易完被别的怪抢走」会变成新问题。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- `PiglinLure` 里 `spawnAtLocation` 已 0 处（全部走 `dropTradeItem`）；
+- jar 部署后 MD5 校验一致，旧 1.2.3.9 已清。
+
+**未实机核验**：猪灵会不会真的把末影珍珠留在原地、玩家捡金苹果能否与普通金苹果堆叠、
+交易完猪灵是否立刻恢复行动 —— 只能进游戏看。
 ## 1.2.3.9 —— 金球猪灵交易闭环（捡起 → 交易 → 销毁 → 战利品免疫猪灵）（2026-12-07）
 
 ### 一、吸引结束后 100% 捡起金球

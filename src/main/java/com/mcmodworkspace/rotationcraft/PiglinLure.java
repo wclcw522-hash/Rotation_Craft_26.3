@@ -510,6 +510,11 @@ public final class PiglinLure {
             // 交易完把标记清掉，免得影响下一次
             piglin.setData(ModAttachments.GOLD_BALL_HURT.get(), false);
 
+            // 交易结算完了就把它从「正在欣赏物品」里摘出来（作者 2026-12-07）——
+            // 否则脑子里的 ADMIRING_ITEM 还挂着，它会继续对着空气发呆两秒才恢复行动。
+            // 金球已经被销毁，欣赏的对像都没了，这条记忆留着只是拖时间。
+            piglin.getBrain().eraseMemory(MemoryModuleType.ADMIRING_ITEM);
+
             // 触发「金光闪闪」成就 —— 记在投掷者头上（球上留着 owner）
             awardGoldShiny(ball);
 
@@ -756,28 +761,23 @@ public final class PiglinLure {
                 int sub = level.getRandom().nextInt(21);
                 if (sub < 19) {
                     for (ItemStack goods : rollVanillaBarterOnce(level, piglin)) {
-                        piglin.spawnAtLocation(level, goods, 0.3F);
+                        dropTradeItem(level, piglin, goods);
                     }
                 } else if (sub == 19) {
-                    piglin.spawnAtLocation(level,
-                            new ItemStack(Items.BLAZE_POWDER, 1 + level.getRandom().nextInt(3)), 0.3F);
+                    dropTradeItem(level, piglin,
+                            new ItemStack(Items.BLAZE_POWDER, 1 + level.getRandom().nextInt(3)));
                 } else {
-                    piglin.spawnAtLocation(level,
-                            new ItemStack(Items.BLAZE_ROD, 1 + level.getRandom().nextInt(2)), 0.3F);
+                    dropTradeItem(level, piglin,
+                            new ItemStack(Items.BLAZE_ROD, 1 + level.getRandom().nextInt(2)));
                 }
             } else if (pick < wCommon + wGolden) {
-                // ⚠️ 这两档必须打「猪灵不理」标记（作者 2026-12-07）——
-                //    金苹果在猪灵眼里属于 #minecraft:piglin_loved，不打的话
-                //    刚丢出来就被旁边的猪灵抢走，玩家一分钱捞不着。
-                ItemStack golden = new ItemStack(Items.GOLDEN_APPLE, 1 + level.getRandom().nextInt(3));
-                golden.set(ModComponents.PIGLIN_IGNORED.get(), true);
-                piglin.spawnAtLocation(level, golden, 0.3F);
+                // 金苹果档 —— 打标交给 dropTradeItem 统一处理（见那个方法的说明）
+                dropTradeItem(level, piglin,
+                        new ItemStack(Items.GOLDEN_APPLE, 1 + level.getRandom().nextInt(3)));
             } else if (pick < wCommon + wGolden + wEnchanted) {
-                ItemStack enchanted = new ItemStack(Items.ENCHANTED_GOLDEN_APPLE);
-                enchanted.set(ModComponents.PIGLIN_IGNORED.get(), true);
-                piglin.spawnAtLocation(level, enchanted, 0.3F);
+                dropTradeItem(level, piglin, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
             } else {
-                piglin.spawnAtLocation(level, new ItemStack(Items.NETHERITE_SCRAP), 0.3F);
+                dropTradeItem(level, piglin, new ItemStack(Items.NETHERITE_SCRAP));
             }
         }
         playAdmireSound(level, piglin);
@@ -801,7 +801,7 @@ public final class PiglinLure {
                 level.getRandom());
         for (int i = 0; i < count; i++) {
             for (ItemStack goods : rollVanillaBarterOnce(level, piglin)) {
-                piglin.spawnAtLocation(level, goods, 0.3F);
+                dropTradeItem(level, piglin, goods);
             }
         }
         if (count > 0) {
@@ -813,6 +813,32 @@ public final class PiglinLure {
     private static void playAdmireSound(ServerLevel level, AbstractPiglin piglin) {
         level.playSound(null, piglin.getX(), piglin.getY(), piglin.getZ(),
                 SoundEvents.PIGLIN_ADMIRING_ITEM, SoundSource.NEUTRAL, 1.0F, 1.0F);
+    }
+
+    /**
+     * <b>交易产物的唯一出口</b> —— 一律走这里丢到地上（作者 2026-12-07）。
+     *
+     * <h2>为什么要统一打标</h2>
+     * <p>猪灵交易产出的东西里有好几样是它会「反手捡回去」的：</p>
+     * <ul>
+     *   <li>金苹果 / 附魔金苹果 —— 属于 {@code #minecraft:piglin_loved}</li>
+     *   <li><b>{@code minecraft:ender_pearl}</b> —— 原版交易表里就有，
+     *       而它又在我们自己的 {@code #rotation_craft:balls} 标签里，
+     *       于是一吐出来就被旁边的猪灵当成「球」捡进主手</li>
+     *   <li>带灵魂疾行的铁靴等装备 —— 同属喜爱之物</li>
+     * </ul>
+     * <p>所以<b>不再按物品种类分别判断</b>，而是「交易吐出来的一律打标」——
+     * 简单粗暴但不会漏。玩家捡起时 {@code onItemPickupPre} 会把标记摘掉，
+     * 拿到手的仍是干干净净的原版物品，能正常堆叠。</p>
+     *
+     * @param stack 要丢的物品；为 {@code null} 或空栈时什么都不做
+     */
+    private static void dropTradeItem(ServerLevel level, AbstractPiglin piglin, ItemStack stack) {
+        if (level == null || piglin == null || stack == null || stack.isEmpty()) {
+            return;
+        }
+        stack.set(ModComponents.PIGLIN_IGNORED.get(), true);
+        piglin.spawnAtLocation(level, stack, 0.3F);
     }
 
     // ==================================================================
