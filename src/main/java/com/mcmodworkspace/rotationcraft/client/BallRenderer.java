@@ -73,8 +73,12 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
             //
             //   模型 y: 0~8 单位 ⇒ 几何中心 y = 4 单位 = 0.25 格
             //   模型直径 8 单位 ⇒ 滚动半径 = 4 单位 = 0.25 格
-            ballState.rollPivotY = Ball3DModels.MODEL_HALF_HEIGHT;
-            ballState.rollRadius = Ball3DModels.MODEL_HALF_WIDTH;
+            // ⚠️ 两个值都要乘渲染倍率（作者 2026-12-07 修）——
+            //    金球 entityScale = 2.0：不乘的话旋转轴心还停在 0.25，而缩放后的
+            //    几何球心已经跑到 0.50，于是模型绕着一个低 0.25 格的点甩；
+            //    滚动半径同理 —— 半径按 0.25 算会让角速度是应有值的 2 倍，看起来在打滑。
+            ballState.rollPivotY = Ball3DModels.MODEL_HALF_HEIGHT * ballState.ballScale;
+            ballState.rollRadius = Ball3DModels.MODEL_HALF_WIDTH * ballState.ballScale;
             this.rollVisual.update(entity, ballState.rollRadius, ballState.rollOrientation);
             ballState.tidalSurge = entity.isTidalSurge();
             ballState.surgeTicks = entity.tickCount;
@@ -111,6 +115,12 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
             this.submitSurge(state, poseStack, collector, LIGHT_FULL);
             // 滚动姿态：四块几何一起转，拼出来的整球就像在滚
             this.rollVisual.applyRoll(comboState.rollOrientation, comboState.rollPivotY, poseStack);
+            // 组合球里含金球部件时（scale = 2.0）同样要缩放，否则大组合球会「几何偏小、
+            // 滚动半径偏大」—— 模型与动画不同轴。缩放**不加 Y 平移**，理由同下面普通 3D 那段。
+            float comboScale = comboState.ballScale;
+            if (comboScale != 1.0F) {
+                poseStack.scale(comboScale, comboScale, comboScale);
+            }
             int comboLight = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
             for (int q = 1; q <= 4; q++) {
                 String qKey = comboState.comboQuadrantKeys[q - 1];
@@ -189,7 +199,11 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
 
         if (scale != 1.0F) {
             poseStack.pushPose();
-            poseStack.translate(0.0F, (scale - 1.0F) * 0.125F, 0.0F);
+            // ⚠️ 这里**不能**再平移 Y（作者 2026-12-07 修）——
+            //    3D 模型底座本来就在 y = 0，直接 scale 之后 y ∈ [0, 0.5*scale]，
+            //    几何中心恰好在 0.25*scale = rollPivotY，底部严丝合缝贴地。
+            //    原来那句 (scale-1)*0.125 是 2D 图标时代的残留，它把球心多抬了 0.125，
+            //    于是球绕着一个偏高的点甩 —— 金球（scale=2）看起来就是偏心晃动。
             poseStack.scale(scale, scale, scale);
         }
         // 光照兜底：state.lightCoords 在某些时机是 0（比如刚生成、区块光照还没算好），

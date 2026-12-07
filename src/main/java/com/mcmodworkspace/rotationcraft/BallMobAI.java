@@ -733,6 +733,15 @@ public final class BallMobAI {
         if (isLoyal(ball)) {
             return false;
         }
+        // 【金光闪闪】猪灵（含猪灵蛮兵）**不能空中接住金球**（作者 2026-12-07 指定）——
+        // 必须让金球正常砸中它、或者落地，走「吸引 → 捡起 → 交易」那条闭环。
+        // 让它中途把球拍下来就等于跳过了整套金球玩法，玩家只会觉得「球被打掉了」。
+        //
+        // 注意用 AbstractPiglin 而不是 Piglin：猪灵蛮兵也是猪灵系，同样不能接。
+        if (mob instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin
+                && BallBehavior.isGoldShiny(ball.getItem())) {
+            return false;
+        }
         // 【封印】（符箓球，作者 2026-10-15）：封印期间「无法捡球」——
         // 顺手捡球那条被 onMobTick 挡住了，这里是**主动接球**那条路。
         if (BallExtraTraits.isSealed(mob)) {
@@ -743,7 +752,7 @@ public final class BallMobAI {
             return false;
         }
 
-        // 【接球】触发概率（当前 100% 必触发；以后调这个常量即可）
+        // 【接球】触发概率 —— 按难度读取配置中的接球概率（简单 0.05 / 普通 0.10 / 困难 0.25）
         float chance = catchChanceFor(mob.level().getDifficulty());
         if (mob.getRandom().nextFloat() >= chance) {
             return false;

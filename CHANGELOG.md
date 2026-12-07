@@ -5,6 +5,76 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.11 —— 金球滚动同轴修复 × 禁止猪灵接住飞来的金球（2026-12-07）
+
+### 一、3D 球模型与滚动动画不同轴（金球尤其明显）
+
+**症状**：金球（`entityScale = 2.0`）滚动时看着偏心、还打滑。
+
+**两个原因，都在 `BallRenderer`**：
+
+1. **旋转轴心与滚动半径没乘渲染倍率**。`extractRenderState` 里写的是
+
+   ```java
+   ballState.rollPivotY = Ball3DModels.MODEL_HALF_HEIGHT;   // 0.25
+   ballState.rollRadius = Ball3DModels.MODEL_HALF_WIDTH;    // 0.25
+   ```
+
+   但金球缩放 2 倍之后**几何球心已经跑到 0.50** —— 模型绕着一个低它 0.25 格的点甩，
+   就是偏心晃动的来源。滚动半径同理：按 0.25 算，`Δθ = Δs / 0.25` 比应有值快 2 倍，看起来在打滑。
+
+   现在两个值都乘 `ballState.ballScale`：
+
+   ```java
+   ballState.rollPivotY = Ball3DModels.MODEL_HALF_HEIGHT * ballState.ballScale;
+   ballState.rollRadius = Ball3DModels.MODEL_HALF_WIDTH * ballState.ballScale;
+   ```
+
+   金球的旋转中心精确落在 `y = 0.50`——与缩放后的几何球心、物理碰撞箱中心三者完全重合，
+   角速度 `Δθ = Δs / 0.50` 也回到了「纯滚动不打滑」的正确值。
+
+2. **多了一句 2D 时代的 Y 平移**。普通 3D 分支里写着
+
+   ```java
+   poseStack.translate(0.0F, (scale - 1.0F) * 0.125F, 0.0F);
+   ```
+
+   3D 模型底座本来就在 `y = 0`，直接 `scale` 之后 `y ∈ [0, 0.5*scale]`，
+   几何中心恰好 `0.25*scale = rollPivotY`，底部严丝合缝贴地。
+   那句 `translate` 是 2D 图标时代的残留，它把球心**多抬了 0.125** —— 于是球绕着偏高的点甩。
+   **已删除**，只保留 `poseStack.scale(...)`。
+
+   > `part == null` 那条 2D 图标兜底分支里的同样一句 **保留不动** ——
+   > 2D 图标确实需要那个偏移，它跟 3D 几何不是一回事。
+
+3. **组合球 3D 分支**同样补了缩放：含金球部件时（`scale != 1.0F`）在
+   `rollVisual.applyRoll(...)` 之后执行 `poseStack.scale(scale, scale, scale)`，不加 Y 平移。
+
+### 二、猪灵不能空中接住金球
+
+原来猪灵有机会像别的怪一样「空中把飞来的球拍下来」—— 那等于跳过了整套
+「吸引 → 捡起 → 交易」的玩法，玩家只会觉得球被打掉了。
+
+`tryCatchBall` 在「忠诚球不接」之后补了一条：
+
+```java
+if (mob instanceof AbstractPiglin && BallBehavior.isGoldShiny(ball.getItem())) {
+    return false;
+}
+```
+
+用 `AbstractPiglin` 而不是 `Piglin`——猪灵蛮兵也是猪灵系，同样不能接。
+
+**顺带修正一处误导注释**：接球概率那行原本写「当前 100% 必触发；以后调这个常量即可」，
+实际早就按难度读配置了（简单 0.05 / 普通 0.10 / 困难 0.25，已核实对齐），注释已改。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- jar 部署后 MD5 校验一致，旧 1.2.3.10 已清。
+
+**未实机核验**：金球滚动是否不再偏心/打滑、组合球缩放是否正确、猪灵是否真的不再半路接球 ——
+这些只能进游戏看。**渲染类的改动尤其需要看实际画面**，我只能保证数学上轴心与几何中心重合。
 ## 1.2.3.10 —— 修猪灵反手捡起交易产物（2026-12-07）
 
 ### 一、交易产出一律打标，不再按物品种类挑
