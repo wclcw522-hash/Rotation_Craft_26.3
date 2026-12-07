@@ -30,7 +30,7 @@ import net.minecraft.world.item.crafting.RecipeHolder;
  * <h2>核心公式：期望回收率 25%</h2>
  * <p>一颗球碎了，平均应当能拿回「造它所需原料」的 <b>1/4</b>：</p>
  * <pre>
- * baseExpected = RETURN_RATIO × (原料槽位数 / 产出数)
+ * baseExpected = shatterReturnRatio × (原料槽位数 / 产出数)
  * </pre>
  * <p>除以产出数是关键 —— 一次合成出 8 个球的配方，碎 1 个当然只能回 1/8 的料。
  * 这样「5 块木板 → 4 个木球」与「1 块锭 → 1 个铁球」的回收率才是可比的。</p>
@@ -57,7 +57,7 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 public final class BallShatterDrops {
 
     /** 期望回收率：平均拿回造它所需原料的 1/4 */
-    private static final double RETURN_RATIO = 0.25D;
+    // 期望回收率默认 0.25 —— 运行时读 Config.shatterReturnRatio()（作者 2026-12-07）
 
     /**
      * 低区间上界：{@code e <= 0.80} 时用「只有 0/1/2 三档」的线性分布，
@@ -70,7 +70,7 @@ public final class BallShatterDrops {
      * 但要给 {@code P(0) > P(2) > P(1) > P(3) >= P(4)} 留出严格阶梯，
      * 所以封顶取 {@code 1.95} —— 右端点分布 {@code (0.215, 0.196, 0.205, 0.192, 0.192)}。
      */
-    private static final double CAP_EXPECTED = 1.95D;
+    // 期望上限默认 1.95 —— 运行时读 Config.shatterCapExpected()（作者 2026-12-07）
 
     /** 产物 Item → 该配方的原料槽位 + 产出数（null 表示查过但没有配方） */
     private static final Map<Item, RecipeDrops> CACHE = new ConcurrentHashMap<>();
@@ -117,7 +117,7 @@ public final class BallShatterDrops {
         }
 
         // 基准期望 = 25% × (原料槽位数 / 产出数)
-        double baseExpected = RETURN_RATIO
+        double baseExpected = Config.shatterReturnRatio()
                 * ((double) recipe.slots().size() / recipe.outputCount());
 
         boolean isSnowballClass = source.builtInRegistryHolder().is(ModTags.Items.BALLS_SNOWBALL);
@@ -153,11 +153,13 @@ public final class BallShatterDrops {
                 }
                 pool = expanded;
                 // 期望翻倍：0.3125 → 0.625（5 出 4 的雪球球）
-                targetExpected = baseExpected * 2.0D;
+                targetExpected = baseExpected * Config.shatterSnowballNuggetMultiplier();
             } else {
                 // 核心没有对应矿物粒（红石 / 碎石）→ 池就是核心本身，单次最多 1 个。
                 // 期望除以 4：0.3125 → 0.078125（触发 rollCount 的单槽特判）
-                targetExpected = baseExpected / 4.0D;
+                // 除零保护：SPEC 下限是 1.0，这里再夹一次
+                double divisor = Math.max(1.0E-9D, Config.shatterSnowballCoreDivisor());
+                targetExpected = baseExpected / divisor;
             }
         }
 
@@ -296,7 +298,9 @@ public final class BallShatterDrops {
             return random.nextFloat() < Math.min(1.0D, targetExpected) ? 1 : 0;
         }
 
-        double e = Math.min(targetExpected, CAP_EXPECTED);
+        // 封顶值运行时读配置；下限由 SPEC 保证 0.80，这里再夹一次防除零
+        double cap = Math.max(LOW_MAX_EXPECTED + 1.0E-6D, Config.shatterCapExpected());
+        double e = Math.min(targetExpected, cap);
         double p0;
         double p1;
         double p2;
@@ -309,7 +313,7 @@ public final class BallShatterDrops {
             p4 = 0.0D;
             p0 = 1.0D - 0.6D * e;
         } else {
-            double t = (e - LOW_MAX_EXPECTED) / (CAP_EXPECTED - LOW_MAX_EXPECTED);
+            double t = (e - LOW_MAX_EXPECTED) / (cap - LOW_MAX_EXPECTED);
             p0 = (1.0D - t) * 0.52D + t * 0.215D;
             p1 = (1.0D - t) * 0.16D + t * 0.196D;
             p2 = (1.0D - t) * 0.32D + t * 0.205D;

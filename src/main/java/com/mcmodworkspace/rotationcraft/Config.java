@@ -10,7 +10,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  *   <li><b>默认值与原先硬编码的常量完全一致</b> —— 装了这个版本、什么都不改，手感必须一点不变。</li>
  *   <li><b>只暴露「玩家/整合包作者会想调」的东西</b>。位掩码、UI 布局、渲染几何、缓存容量、
  *       算法内部的 epsilon 一律不进来 —— 那些改了只会崩，不会好玩。</li>
- *   <li>全部挂在 {@link ModConfig.Type#COMMON}：两端加载同一份文件，读 {@code get()} 永远不会抛
+ *   <li>全部挂在 {@link ModConfig.Type#STARTUP}：两端加载同一份文件，读 {@code get()} 永远不会抛
  *       「配置尚未加载」。这些参数都是玩法数值，客户端读到不同值也不影响判定（判定在服务端）。</li>
  * </ul>
  *
@@ -55,6 +55,12 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue TIDAL_SPEED_MULTIPLIER;
     private static final ModConfigSpec.DoubleValue WATER_INERTIA;
     private static final ModConfigSpec.IntValue DROP_LOCK_TICKS;
+
+    // 球破碎掉落（BallShatterDrops）
+    private static final ModConfigSpec.DoubleValue SHATTER_RETURN_RATIO;
+    private static final ModConfigSpec.DoubleValue SHATTER_CAP_EXPECTED;
+    private static final ModConfigSpec.DoubleValue SHATTER_SNOWBALL_NUGGET_MULTIPLIER;
+    private static final ModConfigSpec.DoubleValue SHATTER_SNOWBALL_CORE_DIVISOR;
 
     // 滚动手感（BallRoll）
     private static final ModConfigSpec.DoubleValue ROLL_NORMAL_FRICTION;
@@ -112,6 +118,17 @@ public final class Config {
     // 【金光闪闪】吸引
     private static final ModConfigSpec.DoubleValue PIGLIN_LURE_RADIUS;
     private static final ModConfigSpec.IntValue PIGLIN_LURE_NAV_INTERVAL;
+    // 【金光闪闪】金球交易（作者 2026-12-07）
+    private static final ModConfigSpec.IntValue PIGLIN_SPECIAL_TRADE_MIN;
+    private static final ModConfigSpec.IntValue PIGLIN_SPECIAL_TRADE_MAX;
+    private static final ModConfigSpec.DoubleValue PIGLIN_SPECIAL_TRADE_MEAN;
+    private static final ModConfigSpec.IntValue PIGLIN_HURT_TRADE_MIN;
+    private static final ModConfigSpec.IntValue PIGLIN_HURT_TRADE_MAX;
+    private static final ModConfigSpec.DoubleValue PIGLIN_HURT_TRADE_MEAN;
+    private static final ModConfigSpec.IntValue PIGLIN_SPECIAL_WEIGHT_COMMON;
+    private static final ModConfigSpec.IntValue PIGLIN_SPECIAL_WEIGHT_GOLDEN_APPLE;
+    private static final ModConfigSpec.IntValue PIGLIN_SPECIAL_WEIGHT_ENCHANTED_GOLDEN_APPLE;
+    private static final ModConfigSpec.IntValue PIGLIN_SPECIAL_WEIGHT_NETHERITE_SCRAP;
 
     // ==================================================================
     // mob —— 怪物用球
@@ -301,6 +318,7 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue POUCH_COLLECT_RADIUS;
     private static final ModConfigSpec.IntValue CLUSTER_DROP_PICKUP_DELAY;
     private static final ModConfigSpec.DoubleValue CLUSTER_SCATTER_RADIUS;
+    private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_RETURN_BONUS;
     private static final ModConfigSpec.IntValue THUNDER_MIN_BOLTS;
     private static final ModConfigSpec.IntValue THUNDER_MAX_BOLTS;
     private static final ModConfigSpec.DoubleValue THUNDER_TOTAL_DAMAGE;
@@ -349,6 +367,17 @@ public final class Config {
                 .defineInRange("waterInertia", 0.8D, 0.0D, 1.0D);
         DROP_LOCK_TICKS = b.comment("主人丢出后多久内不会被自己捡回（刻）。默认 40 = 原版丢弃物品的 setPickUpDelay(40)，按球种独立计时")
                 .defineInRange("dropLockTicks", 40, 0, 20000);
+
+        b.comment("球破碎掉落（按合成表反查原料）").push("shatter");
+        SHATTER_RETURN_RATIO = b.comment("普通球破碎时，理想掉落总量占单球合成材料的比例。0 = 关闭掉落")
+                .defineInRange("returnRatio", 0.25D, 0.0D, 2.0D);
+        SHATTER_CAP_EXPECTED = b.comment("单次碎裂的期望掉落量封顶值（五档严格阶梯的上限）。调低会让高档掉落更早饱和")
+                .defineInRange("capExpected", 1.95D, 0.80D, 1.99D);
+        SHATTER_SNOWBALL_NUGGET_MULTIPLIER = b.comment("雪球类球（核心可映射成矿物粒）的期望倍率")
+                .defineInRange("snowballNuggetMultiplier", 2.0D, 0.0D, 10.0D);
+        SHATTER_SNOWBALL_CORE_DIVISOR = b.comment("雪球类球（核心没有对应矿物粒）的期望除数")
+                .defineInRange("snowballCoreDivisor", 4.0D, 1.0D, 64.0D);
+        b.pop();
 
         b.comment("滚动手感").push("roll");
         ROLL_NORMAL_FRICTION = b.comment("地面摩擦系数")
@@ -449,6 +478,28 @@ public final class Config {
                 .defineInRange("lureRadius", 32.0D, 1.0D, 256.0D);
         PIGLIN_LURE_NAV_INTERVAL = b.comment("寻路重算间隔（刻）")
                 .defineInRange("navInterval", 5, 1, 200);
+
+        // ---- 金球交易（作者 2026-12-07）----
+        PIGLIN_SPECIAL_TRADE_MIN = b.comment("未砸中猪灵时的特殊交易次数下限")
+                .defineInRange("specialTradeMin", 1, 1, 64);
+        PIGLIN_SPECIAL_TRADE_MAX = b.comment("未砸中猪灵时的特殊交易次数上限")
+                .defineInRange("specialTradeMax", 20, 1, 64);
+        PIGLIN_SPECIAL_TRADE_MEAN = b.comment("未砸中猪灵时的特殊交易次数期望（截断离散正态拟合，sigma 固定 3.2）")
+                .defineInRange("specialTradeMean", 9.0D, 1.0D, 64.0D);
+        PIGLIN_HURT_TRADE_MIN = b.comment("砸中猪灵后的原版交易次数下限")
+                .defineInRange("hurtTradeMin", 3, 1, 64);
+        PIGLIN_HURT_TRADE_MAX = b.comment("砸中猪灵后的原版交易次数上限")
+                .defineInRange("hurtTradeMax", 9, 1, 64);
+        PIGLIN_HURT_TRADE_MEAN = b.comment("砸中猪灵后的原版交易次数期望（截断离散正态拟合，sigma 固定 1.35）")
+                .defineInRange("hurtTradeMean", 5.0D, 1.0D, 64.0D);
+        PIGLIN_SPECIAL_WEIGHT_COMMON = b.comment("特殊交易 · 普通共享档权重（原版交易表 + 烈焰粉 + 烈焰棒）")
+                .defineInRange("specialWeightCommon", 60, 0, 1000);
+        PIGLIN_SPECIAL_WEIGHT_GOLDEN_APPLE = b.comment("特殊交易 · 金苹果档权重（1~3 个）")
+                .defineInRange("specialWeightGoldenApple", 10, 0, 1000);
+        PIGLIN_SPECIAL_WEIGHT_ENCHANTED_GOLDEN_APPLE = b.comment("特殊交易 · 附魔金苹果档权重（1 个）")
+                .defineInRange("specialWeightEnchantedGoldenApple", 5, 0, 1000);
+        PIGLIN_SPECIAL_WEIGHT_NETHERITE_SCRAP = b.comment("特殊交易 · 下界合金碎片档权重（1 个）")
+                .defineInRange("specialWeightNetheriteScrap", 1, 0, 1000);
         b.pop();
 
         b.pop();
@@ -789,6 +840,9 @@ public final class Config {
                 .defineInRange("clusterDropPickupDelay", 40, 0, 20000);
         CLUSTER_SCATTER_RADIUS = b.comment("球堆拆散扔出时各堆之间的微小随机偏移（格）。默认 0.05 —— 只用来错开原版的合并判定，不是「散开半径」")
                 .defineInRange("clusterScatterRadius", 0.05D, 0.0D, 8.0D);
+        MAGNETIC_BRACELET_RETURN_BONUS = b.comment("磁引手环在球出手时提供的回归速度倍率加成。默认 0.25 —— 原本不回归的球会以标准速度的 1/4 飞回来，已会回归的球变成 1.25 倍速")
+                .defineInRange("magneticBraceletReturnBonus", 0.25D, 0.0D, 5.0D);
+
 
         b.comment("【引雷】").push("thunder");
         THUNDER_MIN_BOLTS = b.comment("最少雷击数")
@@ -844,6 +898,12 @@ public final class Config {
     public static int defaultMeltThreshold() { return DEFAULT_MELT_THRESHOLD.get(); }
     public static int breakerBudget() { return BREAKER_BUDGET.get(); }
     public static float transmuteChance() { return TRANSMUTE_CHANCE.get().floatValue(); }
+
+    // ---------- ball · shatter（球破碎掉落）----------
+    public static double shatterReturnRatio() { return SHATTER_RETURN_RATIO.get(); }
+    public static double shatterCapExpected() { return SHATTER_CAP_EXPECTED.get(); }
+    public static double shatterSnowballNuggetMultiplier() { return SHATTER_SNOWBALL_NUGGET_MULTIPLIER.get(); }
+    public static double shatterSnowballCoreDivisor() { return SHATTER_SNOWBALL_CORE_DIVISOR.get(); }
     public static int moltenBurnTicks() { return MOLTEN_BURN_TICKS.get(); }
     public static int snowballQuestionCooldown() { return SNOWBALL_QUESTION_COOLDOWN.get(); }
     public static float cutToughnessRatio() { return CUT_TOUGHNESS_RATIO.get().floatValue(); }
@@ -897,6 +957,16 @@ public final class Config {
 
     public static double piglinLureRadius() { return PIGLIN_LURE_RADIUS.get(); }
     public static int piglinLureNavInterval() { return PIGLIN_LURE_NAV_INTERVAL.get(); }
+    public static int piglinSpecialTradeMin() { return PIGLIN_SPECIAL_TRADE_MIN.get(); }
+    public static int piglinSpecialTradeMax() { return PIGLIN_SPECIAL_TRADE_MAX.get(); }
+    public static double piglinSpecialTradeMean() { return PIGLIN_SPECIAL_TRADE_MEAN.get(); }
+    public static int piglinHurtTradeMin() { return PIGLIN_HURT_TRADE_MIN.get(); }
+    public static int piglinHurtTradeMax() { return PIGLIN_HURT_TRADE_MAX.get(); }
+    public static double piglinHurtTradeMean() { return PIGLIN_HURT_TRADE_MEAN.get(); }
+    public static int piglinSpecialWeightCommon() { return PIGLIN_SPECIAL_WEIGHT_COMMON.get(); }
+    public static int piglinSpecialWeightGoldenApple() { return PIGLIN_SPECIAL_WEIGHT_GOLDEN_APPLE.get(); }
+    public static int piglinSpecialWeightEnchantedGoldenApple() { return PIGLIN_SPECIAL_WEIGHT_ENCHANTED_GOLDEN_APPLE.get(); }
+    public static int piglinSpecialWeightNetheriteScrap() { return PIGLIN_SPECIAL_WEIGHT_NETHERITE_SCRAP.get(); }
 
     // ---------- mob ----------
     public static float mobCarryChance() { return MOB_CARRY_CHANCE.get().floatValue(); }
@@ -1061,6 +1131,7 @@ public final class Config {
     public static double pouchCollectRadius() { return POUCH_COLLECT_RADIUS.get(); }
     public static int clusterDropPickupDelay() { return CLUSTER_DROP_PICKUP_DELAY.get(); }
     public static double clusterScatterRadius() { return CLUSTER_SCATTER_RADIUS.get(); }
+    public static double magneticBraceletReturnBonus() { return MAGNETIC_BRACELET_RETURN_BONUS.get(); }
     public static int thunderMinBolts() { return THUNDER_MIN_BOLTS.get(); }
     /**
      * 闪电数上限 —— <b>会与下限做交叉校验</b>（外部评审 2026-12-04 指出的崩溃点）。

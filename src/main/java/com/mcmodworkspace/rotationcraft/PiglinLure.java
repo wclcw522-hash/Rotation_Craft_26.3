@@ -25,6 +25,11 @@ import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -49,7 +54,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * </ol>
  *
  * <h2>关于交易产物</h2>
- * 原版的猪灵交易表 {@code PiglinAi.getBarterResponseItems} 是 private，外部拿不到，
+ * 原版的猪灵交易走 {@code BuiltInLootTables.PIGLIN_BARTERING} 战利品表 —— 
+ * 现在这里直接读那张表（照 {@code PiglinAi.getBarterResponseItems} 的写法），
+ * 所以自然跟随数据包；特殊交易额外掺金苹果 / 附魔金苹果 / 下界合金碎片三档。
  * 所以这里自己维护一份等价的标准产物表（数值对齐原版）。
  * 特殊交易的<b>次数</b>按作者给出的权重抽，<b>产物</b>从表里随机取。
  */
@@ -138,36 +145,28 @@ public final class PiglinLure {
     /** 走到离球多近算「到了」（格）—— 太近会挤成一团，2 格刚好 */
     private static final int LURE_CLOSE_ENOUGH = 2;
 
-    /** 特殊交易次数分布（作者指定）：5 次 40 / 4 次 20 / 3 次 10 / 2 次 8 / 1 次 5 */
-    private static final int[] TRADE_WEIGHTS = {40, 20, 10, 8, 5};
 
     /**
-     * 特殊交易的产物池 —— 对齐原版猪灵交易的标准产出。
+     * <b>跑一次原版猪灵交易</b>（作者 2026-12-07）。
      *
-     * <p>⚠️ <b>这里必须是「每次现构造」，不能提成 static final 字段</b>（2026-10-09 踩到的）。</p>
+     * <p>照 {@code PiglinAi.getBarterResponseItems} 的写法：拿 26.3 原版的
+     * {@code BuiltInLootTables.PIGLIN_BARTERING} 战利品表，用
+     * {@code LootContextParamSets.PIGLIN_BARTER} 参数跑一次随机产出。</p>
      *
-     * <p>本类挂了 {@code @EventBusSubscriber}，于是 FML 会在 <b>mod 构造阶段</b>就加载它。
-     * 而 {@code new ItemStack(...)} 需要注册表已就绪 —— 在构造阶段还没有。
-     * 一旦把它写成静态字段，类初始化就会抛 {@code ExceptionInInitializerError}，
-     * 表现为启动直接崩在 {@code Failed to wait for future Mod Construction}。</p>
-     *
-     * <p>交易一次只调一次、产物也就 13 种，现构造的代价可以忽略。</p>
+     * <p>⚠️ 好处是<b>自然跟随数据包</b> —— 整合包改了猪灵交易表、或以后 MC 调整了
+     * 原版权重，这里都不用改一行代码。之前手写的那份 13 项硬编码表已经删掉了。</p>
      */
-    private static List<ItemStack> tradePool() {
-        return List.of(
-            new ItemStack(Items.SPECTRAL_ARROW, 12),
-            new ItemStack(Items.LEATHER, 3),
-            new ItemStack(Items.SOUL_SAND, 8),
-            new ItemStack(Items.OBSIDIAN, 1),
-            new ItemStack(Items.BLAZE_POWDER, 3),
-            new ItemStack(Items.ENDER_PEARL, 2),
-            new ItemStack(Items.STRING, 6),
-            new ItemStack(Items.CRYING_OBSIDIAN, 1),
-            new ItemStack(Items.ARROW, 9),
-            new ItemStack(Items.IRON_NUGGET, 20),
-            new ItemStack(Items.QUARTZ, 8),
-            new ItemStack(Items.GLOWSTONE_DUST, 4),
-            new ItemStack(Items.MAGMA_CREAM, 2));
+    private static List<ItemStack> rollVanillaBarterOnce(ServerLevel level, AbstractPiglin piglin) {
+        net.minecraft.world.level.storage.loot.LootTable lootTable = level.getServer()
+                .reloadableRegistries()
+                .getLootTable(net.minecraft.world.level.storage.loot.BuiltInLootTables.PIGLIN_BARTERING);
+        net.minecraft.world.level.storage.loot.LootParams params =
+                new net.minecraft.world.level.storage.loot.LootParams.Builder(level)
+                        .withParameter(
+                                net.minecraft.world.level.storage.loot.parameters.LootContextParams.THIS_ENTITY,
+                                piglin)
+                        .create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.PIGLIN_BARTER);
+        return lootTable.getRandomItems(params);
     }
 
     /** 金球撞击/落地的声音 —— 猪灵就是被这个吸引来的 */
@@ -501,11 +500,11 @@ public final class PiglinLure {
             boolean hurtByThisBall = Boolean.TRUE.equals(
                     piglin.getExistingDataOrNull(ModAttachments.GOLD_BALL_HURT.get()));
             if (!hurtByThisBall) {
-                // 没被这颗金球打过 → 特殊交易
-                dropTradeGoods(piglin, rollTradeCount(piglin.getRandom().nextFloat()));
+                // 没被这颗金球打过 → 特殊交易（原版交易表 + 金苹果/附魔金苹果/下界合金碎片）
+                specialTrade(piglin);
             } else {
-                // 被它打过 → 普通的单次回礼
-                dropTradeGoods(piglin, 1);
+                // 被这颗球打过 → 纯原版交易，次数按配置的正态分布（默认 3~9、期望 5）
+                vanillaTrade(piglin);
             }
 
             // 交易完把标记清掉，免得影响下一次
@@ -514,10 +513,12 @@ public final class PiglinLure {
             // 触发「金光闪闪」成就 —— 记在投掷者头上（球上留着 owner）
             awardGoldShiny(ball);
 
-            // 「对不起……你在听吗？」：金球砸中猪灵、并且**用同一只猪灵**触发了交易。
-            // 到这里就说明两个条件都成立 —— 这次调用本身就是「同一只猪灵完成交易」，
-            // 而球上留着 owner 就能确认「是玩家用金球砸出来的那颗」。
-            if (ball != null && ball.getOwner() instanceof Player thrower) {
+            // 「对不起……你在听吗？」：金球**砸中**猪灵、并且用同一只猪灵触发了交易。
+            //
+            // ⚠️ 必须判 hurtByThisBall（作者 2026-12-07 修）：本成就的语义是
+            //    「先砸它一下、再让它把球捡起来交易」，没砸中就不该发。
+            //    原来的写法只要交易发生就发，等于签名对不上。
+            if (hurtByThisBall && ball != null && ball.getOwner() instanceof Player thrower) {
                 ModAdvancements.award(thrower, ModAdvancements.PIGLIN_TRADE_WITH_BALL);
             }
         }
@@ -563,35 +564,250 @@ public final class PiglinLure {
      *
      * <p>40% → 5 次、20% → 4 次、10% → 3 次、8% → 2 次、5% → 1 次。</p>
      */
-    public static int rollTradeCount(float roll) {
-        int total = 0;
-        for (int weight : TRADE_WEIGHTS) {
-            total += weight;
+    // ==================================================================
+    // 交易次数：截断离散正态分布（作者 2026-12-07）
+    // ==================================================================
+
+    /** 特殊交易次数的 sigma（默认 1~20 期望 9，峰值落在 9 约 12.52%） */
+    private static final double SPECIAL_TRADE_SIGMA = 3.2D;
+
+    /** 砸中猪灵后交易次数的 sigma（默认 3~9 期望 5，峰值落在 5 约 30.53%） */
+    private static final double HURT_TRADE_SIGMA = 1.35D;
+
+    /**
+     * 上一次算好的 CDF 与它的参数，参数没变就直接复用。
+     *
+     * <p>⚠️ <b>绝不能在 {@code static final} 里调 {@code Config}</b> ——
+     * 本类挂 {@code @EventBusSubscriber}，FML 在 <b>mod 构造阶段</b>就会加载它，
+     * 那时配置还没加载，{@code ConfigValue.get()} 会抛
+     * {@code IllegalStateException: Cannot get config value before config is loaded}。
+     * 所以一律<b>懒计算</b>，第一次真正交易时才读配置。</p>
+     */
+    private static volatile CdfCache cachedCdf;
+
+    /** CDF 缓存：参数 + 对应的概率质量函数 */
+    private record CdfCache(int min, int max, double mean, double sigma, double[] pmf) {
+    }
+
+    /**
+     * 按配置抽这次交易给几次。
+     */
+    private static int rollTradeCountByConfig(int min, int max, double mean,
+                                              double sigma, net.minecraft.util.RandomSource random) {
+        double[] pmf = pmfFor(min, max, mean, sigma);
+        if (pmf.length == 0) {
+            return 0;
         }
-        float scaled = roll * total;
-        for (int i = 0; i < TRADE_WEIGHTS.length; i++) {
-            scaled -= TRADE_WEIGHTS[i];
-            if (scaled < 0.0F) {
-                return TRADE_WEIGHTS.length - i; // 5 / 4 / 3 / 2 / 1
+        double r = random.nextDouble();
+        double acc = 0.0D;
+        for (int i = 0; i < pmf.length; i++) {
+            acc += pmf[i];
+            if (r < acc) {
+                return Math.max(1, min) + i;
             }
         }
-        return 1;
+        // 浮点误差兜底：落最后一项
+        return Math.max(1, min) + pmf.length - 1;
+    }
+
+    /** 取（或复用）指定参数的 PMF；{@code pmf[i]} 对应「交易 {@code min + i} 次」 */
+    private static double[] pmfFor(int min, int max, double mean, double sigma) {
+        CdfCache cache = cachedCdf;
+        if (cache != null && cache.min() == min && cache.max() == max
+                && Double.compare(cache.mean(), mean) == 0
+                && Double.compare(cache.sigma(), sigma) == 0) {
+            return cache.pmf();
+        }
+        double[] pmf = buildDiscreteNormalCdf(min, max, mean, sigma);
+        cachedCdf = new CdfCache(min, max, mean, sigma, pmf);
+        return pmf;
+    }
+
+    /**
+     * <b>构造截断离散正态分布的概率质量函数，使它的精确数学期望等于 {@code targetMean}</b>。
+     *
+     * <h2>为什么不能直接拿 targetMean 当 mu</h2>
+     * <p>把 [min, max] 之外截断之后，分布的期望会被往区间中点拉 ——
+     * 直接令 {@code mu = targetMean} 得到的期望一般不等于 {@code targetMean}。
+     * 所以这里对 {@code mu} 做二分搜索：期望关于 mu <b>单调递增</b>，二分能收敛到唯一解。</p>
+     *
+     * @return 长度 {@code max - min + 1} 的 PMF；{@code min == max} 时返回 {@code {1.0}}；
+     *         参数非法时返回空数组
+     */
+    private static double[] buildDiscreteNormalCdf(int min, int max,
+                                                   double targetMean, double sigma) {
+        if (min > max) {
+            max = min;   // 配置写反了 —— 自动纠正成单点
+        }
+        if (max < 1) {
+            return new double[0];   // 交易次数至少 1 次
+        }
+        if (min < 1) {
+            min = 1;
+        }
+        if (max < min) {
+            max = min;
+        }
+        if (min == max) {
+            return new double[] {1.0D};
+        }
+        int n = max - min + 1;
+        double mean = Math.max(min, Math.min(max, targetMean));
+        double sd = sigma > 1.0E-9D ? sigma : 1.0E-9D;
+
+        // 二分搜索 mu，使截断后的期望 == mean
+        double lo = min - 10.0D * sd - 10.0D;
+        double hi = max + 10.0D * sd + 10.0D;
+        double best = mean;
+        for (int iter = 0; iter < 100; iter++) {
+            double mid = 0.5D * (lo + hi);
+            double[] pmf = buildPmf(min, max, mid, sd);
+            double exp = expectation(min, pmf);
+            best = mid;
+            if (Math.abs(exp - mean) < 1.0E-10D) {
+                return pmf;
+            }
+            if (exp < mean) {
+                lo = mid;   // 期望偏小 ⇒ mu 要往大调
+            } else {
+                hi = mid;
+            }
+        }
+        return buildPmf(min, max, best, sd);
+    }
+
+    /** 给定 mu 与 sigma，算 [min, max] 上归一化后的 PMF */
+    private static double[] buildPmf(int min, int max, double mu, double sigma) {
+        int n = max - min + 1;
+        double[] pmf = new double[n];
+        double sum = 0.0D;
+        double twoSigmaSq = 2.0D * sigma * sigma;
+        for (int i = 0; i < n; i++) {
+            double d = (min + i) - mu;
+            double w = Math.exp(-(d * d) / twoSigmaSq);
+            pmf[i] = w;
+            sum += w;
+        }
+        if (sum <= 0.0D) {
+            // 极端参数下所有项都下溢成 0 —— 退化成均匀分布，至少不会崩
+            for (int i = 0; i < n; i++) {
+                pmf[i] = 1.0D / n;
+            }
+            return pmf;
+        }
+        for (int i = 0; i < n; i++) {
+            pmf[i] /= sum;
+        }
+        return pmf;
+    }
+
+    /** PMF 的精确期望 */
+    private static double expectation(int min, double[] pmf) {
+        double e = 0.0D;
+        for (int i = 0; i < pmf.length; i++) {
+            e += (min + i) * pmf[i];
+        }
+        return e;
     }
 
     /** 把 {@code count} 次交易产物丢在猪灵脚边 */
-    private static void dropTradeGoods(AbstractPiglin piglin, int count) {
+    /**
+     * <b>特殊交易</b>（猪灵<b>没被</b>这颗金球打过）。
+     *
+     * <p>按配置的截断离散正态分布抽一个次数，然后逐次按 4 档权重抽产物：</p>
+     * <ul>
+     *   <li><b>普通共享档</b>（默认 60）：在内部再按 21 份分配 ——
+     *       19/21 走原版猪灵交易表，1/21 烈焰粉 1~3，1/21 烈焰棒 1~2</li>
+     *   <li><b>金苹果档</b>（默认 10）：金苹果 1~3</li>
+     *   <li><b>附魔金苹果档</b>（默认 5）：附魔金苹果 1</li>
+     *   <li><b>下界合金碎片档</b>（默认 1）：下界合金碎片 1</li>
+     * </ul>
+     *
+     * <p>所有产物一次性丢完，最后<b>只播一次</b> {@code PIGLIN_ADMIRING_ITEM} ——
+     * 逐次播会叠成爆音。</p>
+     */
+    private static void specialTrade(AbstractPiglin piglin) {
         if (!(piglin.level() instanceof ServerLevel level)) {
             return;
         }
-        List<ItemStack> pool = tradePool();
-        for (int i = 0; i < count; i++) {
-            ItemStack goods = pool.get(level.getRandom().nextInt(pool.size())).copy();
-            piglin.spawnAtLocation(level, goods, 0.3F);
+        int count = rollTradeCountByConfig(
+                Config.piglinSpecialTradeMin(),
+                Config.piglinSpecialTradeMax(),
+                Config.piglinSpecialTradeMean(),
+                SPECIAL_TRADE_SIGMA,
+                level.getRandom());
+        if (count <= 0) {
+            return;
         }
+
+        int wCommon = Math.max(0, Config.piglinSpecialWeightCommon());
+        int wGolden = Math.max(0, Config.piglinSpecialWeightGoldenApple());
+        int wEnchanted = Math.max(0, Config.piglinSpecialWeightEnchantedGoldenApple());
+        int wScrap = Math.max(0, Config.piglinSpecialWeightNetheriteScrap());
+        int total = wCommon + wGolden + wEnchanted + wScrap;
+        if (total <= 0) {
+            return;   // 四档全关 ⇒ 安全跳过，别退化成「必掉原版」
+        }
+
+        for (int i = 0; i < count; i++) {
+            int pick = level.getRandom().nextInt(total);
+            if (pick < wCommon) {
+                // 普通共享档：21 份 = 19 份原版 + 1 份烈焰粉 + 1 份烈焰棒
+                int sub = level.getRandom().nextInt(21);
+                if (sub < 19) {
+                    for (ItemStack goods : rollVanillaBarterOnce(level, piglin)) {
+                        piglin.spawnAtLocation(level, goods, 0.3F);
+                    }
+                } else if (sub == 19) {
+                    piglin.spawnAtLocation(level,
+                            new ItemStack(Items.BLAZE_POWDER, 1 + level.getRandom().nextInt(3)), 0.3F);
+                } else {
+                    piglin.spawnAtLocation(level,
+                            new ItemStack(Items.BLAZE_ROD, 1 + level.getRandom().nextInt(2)), 0.3F);
+                }
+            } else if (pick < wCommon + wGolden) {
+                piglin.spawnAtLocation(level,
+                        new ItemStack(Items.GOLDEN_APPLE, 1 + level.getRandom().nextInt(3)), 0.3F);
+            } else if (pick < wCommon + wGolden + wEnchanted) {
+                piglin.spawnAtLocation(level, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE), 0.3F);
+            } else {
+                piglin.spawnAtLocation(level, new ItemStack(Items.NETHERITE_SCRAP), 0.3F);
+            }
+        }
+        playAdmireSound(level, piglin);
+    }
+
+    /**
+     * <b>砸中猪灵后的原版交易</b>。
+     *
+     * <p>按配置的截断离散正态分布抽一个次数（默认 3~9、期望 5），
+     * 每次都是<b>纯原版</b>猪灵交易，不再掺金苹果那几档。</p>
+     */
+    private static void vanillaTrade(AbstractPiglin piglin) {
+        if (!(piglin.level() instanceof ServerLevel level)) {
+            return;
+        }
+        int count = rollTradeCountByConfig(
+                Config.piglinHurtTradeMin(),
+                Config.piglinHurtTradeMax(),
+                Config.piglinHurtTradeMean(),
+                HURT_TRADE_SIGMA,
+                level.getRandom());
+        for (int i = 0; i < count; i++) {
+            for (ItemStack goods : rollVanillaBarterOnce(level, piglin)) {
+                piglin.spawnAtLocation(level, goods, 0.3F);
+            }
+        }
+        if (count > 0) {
+            playAdmireSound(level, piglin);
+        }
+    }
+
+    /** 交易完播一次「欣赏物品」的音效（只播一次，避免多次叠加成爆音） */
+    private static void playAdmireSound(ServerLevel level, AbstractPiglin piglin) {
         level.playSound(null, piglin.getX(), piglin.getY(), piglin.getZ(),
                 SoundEvents.PIGLIN_ADMIRING_ITEM, SoundSource.NEUTRAL, 1.0F, 1.0F);
     }
-
     /** 金球被猪灵拿在手上时，它算「拿着喜爱之物」—— 别让它继续战斗 */
     public static void holdGoldBallPeacefully(Piglin piglin) {
         forgetAnger(piglin);

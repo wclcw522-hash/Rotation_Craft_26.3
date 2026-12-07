@@ -5,6 +5,110 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.8 —— 金球猪灵交易重构 × 配置项补全（2026-12-07）
+
+### 一、猪灵交易改读原版战利品表
+
+`PiglinLure` 原来自己维护一份 13 项硬编码的 `tradePool()`，理由是
+「`PiglinAi.getBarterResponseItems` 是 private，外部拿不到」。
+其实根本不用碰那个方法 —— 直接读原版战利品表就行：
+
+```java
+level.getServer().reloadableRegistries()
+     .getLootTable(BuiltInLootTables.PIGLIN_BARTERING);
+LootParams params = new LootParams.Builder(level)
+     .withParameter(LootContextParams.THIS_ENTITY, piglin)
+     .create(LootContextParamSets.PIGLIN_BARTER);
+lootTable.getRandomItems(params);
+```
+
+**手写的 `TRADE_WEIGHTS` 与 `tradePool()` 一并删除。** 好处是自然跟随数据包 ——
+整合包改了猪灵交易表、或以后 MC 调整原版权重，这边一行代码都不用动。
+
+> 注：26.3 的常量名是 `BuiltInLootTables.PIGLIN_BARTERING`（带 ING），不是 `PIGLIN_BARTER`。
+
+### 二、交易次数改成截断离散正态分布
+
+原来是 `TRADE_WEIGHTS = {40, 20, 10, 8, 5}` 硬编码的 5 档权重。
+现在改成**按目标期望反解 mu 的截断离散正态**，全部走配置。
+
+**关键实现**：不能直接把 `targetMean` 当 mu —— 截断到 `[min, max]` 之后期望会被
+往区间中点拉，得对 mu 做**二分搜索**（期望关于 mu 单调递增），收敛到精确解。
+见 `buildDiscreteNormalCdf`。
+
+| 场景 | min | max | 期望 | sigma | 峰值 |
+|---|---|---|---|---|---|
+| 未砸中（特殊交易） | 1 | 20 | 9.0 | 3.2 | 9 次约 12.52% |
+| 砸中（原版交易） | 3 | 9 | 5.0 | 1.35 | 5 次约 30.53% |
+
+**⚠️ 绝不能写在 `static final` 里**：`PiglinLure` 挂了 `@EventBusSubscriber`，
+FML 在 mod 构造阶段就会加载它，那时配置还没加载，`ConfigValue.get()` 会抛
+`IllegalStateException: Cannot get config value before config is loaded`。
+所以一律**懒计算**，并用 `volatile CdfCache` 缓存最近一次的四元组（参数没变直接复用）。
+
+**一次性跑完 count 次交易，最后只播一次 `PIGLIN_ADMIRING_ITEM`** —— 逐次播会叠成爆音。
+
+### 三、特殊交易物品池（4 档权重）
+
+默认 `60 + 10 + 5 + 1 = 76`：
+
+| 档 | 默认权重 | 内容 |
+|---|---|---|
+| 普通共享 | 60 | 内部再按 21 份分：**19/21 原版交易表** + 1/21 烈焰粉(1~3) + 1/21 烈焰棒(1~2) |
+| 金苹果 | 10 | 金苹果 1~3 |
+| 附魔金苹果 | 5 | 附魔金苹果 1 |
+| 下界合金碎片 | 1 | 下界合金碎片 1 |
+
+总权重为 0 时**安全跳过**（不退化成「必掉原版」）。
+
+### 四、砸中猪灵分支 + 成就条件修复
+
+- 砸中（`hurtByThisBall == true`）：不再只给 1 次，而是按配置的分布
+  （默认 3~9、期望 5）跑**纯原版**交易，然后清空 `GOLD_BALL_HURT`。
+- `awardGoldShiny(ball)` 保持原样。
+- **本模组成就「对不起……你在听吗？」补上 `hurtByThisBall` 判定** ——
+  这个成就的语义是「先砸它一下、再让它把球捡起来交易」，
+  原来的写法只要交易发生就发，没砸中也给，签名对不上。
+
+### 五、`Config` 新增 15 项（全部 `ModConfig.Type.STARTUP`）
+
+| 段 | 配置项 | 默认 | 范围 |
+|---|---|---|---|
+| `ball.shatter` | `returnRatio` | 0.25 | 0.0 ~ 2.0 |
+| | `capExpected` | 1.95 | 0.80 ~ 1.99 |
+| | `snowballNuggetMultiplier` | 2.0 | 0.0 ~ 10.0 |
+| | `snowballCoreDivisor` | 4.0 | 1.0 ~ 64.0 |
+| `traits.piglin` | `specialTradeMin` / `Max` / `Mean` | 1 / 20 / 9.0 | 1~64 / 1~64 / 1.0~64.0 |
+| | `hurtTradeMin` / `Max` / `Mean` | 3 / 9 / 5.0 | 1~64 / 1~64 / 1.0~64.0 |
+| | `specialWeightCommon` | 60 | 0 ~ 1000 |
+| | `specialWeightGoldenApple` | 10 | 0 ~ 1000 |
+| | `specialWeightEnchantedGoldenApple` | 5 | 0 ~ 1000 |
+| | `specialWeightNetheriteScrap` | 1 | 0 ~ 1000 |
+| `misc` | `magneticBraceletReturnBonus` | 0.25 | 0.0 ~ 5.0 |
+
+**接入三处**：
+
+- `BallShatterDrops`：`roll` 与 `rollCount` 全部运行时读配置；
+  `capExpected` 做了**除零保护**（`Math.max(LOW_MAX_EXPECTED + 1e-6, cap)`），
+  `snowballCoreDivisor` 也夹了一次，配置再极端也不会让概率计算炸掉。
+- `MagneticBraceletItem.returnSpeedBonus`：改读 `Config.magneticBraceletReturnBonus()`；
+  常量改名 `DEFAULT_RETURN_SPEED_BONUS` 只作默认值参考，**不在 static final 里调 Config**。
+- `PiglinLure`：见上。
+
+`Config.java` 类注释里过时的 `ModConfig.Type#COMMON` 改成 `ModConfig.Type#STARTUP`
+（1.2.3.2 就已经换成 STARTUP 了，注释一直没跟上）。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- 残留检查：`TRADE_WEIGHTS` / `tradePool` / 旧 `rollTradeCount` 均 0 处；
+  `BallShatterDrops` 读配置 6 处、`PiglinLure` 读配置 12 处；
+- 15 个配置项各 3 处（字段声明 + SPEC + getter）；
+- jar 部署后 MD5 校验一致，旧 1.2.3.7 已清。
+
+**未实机核验**：金球砸猪灵与不砸的交易次数手感、特殊交易里金苹果/附魔金苹果/
+下界合金碎片的实际出现频率、成就「对不起……你在听吗？」是否只在砸中时发放 ——
+这些只能进游戏看。
 ## 1.2.3.7 —— 红石球/冰球配方改版 × 掉落改「五档 25% 动态概率」（2026-12-07）
 
 ### 一、两套配方

@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  *
  * <h2>佩戴位置</h2>
  * <p>副手，或者 Curios 的 <b>手镯 / 手饰 / 戒指</b> 三个槽位之一（⚠️ 不含腰带）。</p>
- * <p>同时戴多件<b>不叠加</b> —— 判定侧只返回一次 {@link #RETURN_SPEED_BONUS}。</p>
+ * <p>同时戴多件<b>不叠加</b> —— 判定侧只返回一次 {@link #DEFAULT_RETURN_SPEED_BONUS}。</p>
  *
  * <h2>零硬依赖</h2>
  * <p>本类<b>不</b> import 任何 {@code top.theillusivec4.curios.*}。
@@ -34,7 +34,8 @@ import java.util.function.Consumer;
 public class MagneticBraceletItem extends Item {
 
     /** 单件提供的回归速度加成（作者定稿：+0.25） */
-    public static final double RETURN_SPEED_BONUS = 0.25D;
+    /** 默认加成值（真正取值见 {@code Config.magneticBraceletReturnBonus()}，作者 2026-12-07） */
+    public static final double DEFAULT_RETURN_SPEED_BONUS = 0.25D;
 
     public MagneticBraceletItem(Properties properties) {
         super(properties);
@@ -73,10 +74,11 @@ public class MagneticBraceletItem extends Item {
      * <p>⚠️ 这是<b>唯一</b>的对外入口：球实体自己绝不扫描「谁戴了手环」，
      * 只在出手瞬间结算一次（作者明确要求：不做每刻全服扫球）。</p>
      *
-     * @return 佩戴了返回 {@link #RETURN_SPEED_BONUS}，否则 {@code 0.0D}
+     * @return 佩戴了返回 {@link #DEFAULT_RETURN_SPEED_BONUS}，否则 {@code 0.0D}
      */
     public static double returnSpeedBonus(LivingEntity shooter) {
-        return isWornBy(shooter) ? RETURN_SPEED_BONUS : 0.0D;
+        // 运行时读配置 —— 绝不能在 static final 里调 Config
+        return isWornBy(shooter) ? Config.magneticBraceletReturnBonus() : 0.0D;
     }
 
     /** 这一叠东西是不是磁引手环 */
