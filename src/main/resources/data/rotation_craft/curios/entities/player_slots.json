@@ -5,6 +5,9 @@
   "slots": [
     "back",
     "belt",
-    "charm"
+    "charm",
+    "bracelet",
+    "hands",
+    "ring"
   ]
 }

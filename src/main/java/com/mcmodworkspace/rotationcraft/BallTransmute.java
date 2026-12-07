@@ -55,10 +55,10 @@ public final class BallTransmute {
             "table", "altar", "pedestal", "machine"
     };
 
-    private static List<Block> overworldOres;
-    private static List<Block> deepslateOres;
-    private static List<Block> netherOres;
-    private static List<Block> endOres;
+    private static volatile List<Block> overworldOres;
+    private static volatile List<Block> deepslateOres;
+    private static volatile List<Block> netherOres;
+    private static volatile List<Block> endOres;
 
     /**
      * 点金主流程 —— 由 {@code BallProjectile} 命中方块时调用。
@@ -221,4 +221,10 @@ public final class BallTransmute {
         netherOres = null;
         endOres = null;
     }
+
+    /** 数据包重载 / 服务器停止时清运行时缓存（作者 2026-12-07 补） */
+    public static void clearRuntimeCaches() {
+        clearPools();
+    }
+
 }

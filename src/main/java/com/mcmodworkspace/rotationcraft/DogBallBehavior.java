@@ -833,4 +833,10 @@ public final class DogBallBehavior {
         t = Math.max(0.0D, Math.min(1.0D, t));
         return point.distanceTo(a.add(ab.scale(t)));
     }
+
+    /** 数据包重载 / 服务器停止时清运行时缓存（作者 2026-12-07 补） */
+    public static void clearRuntimeCaches() {
+        LAST_INTERCEPT_TICK.clear();
+    }
+
 }

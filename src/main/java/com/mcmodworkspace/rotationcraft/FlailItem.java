@@ -549,7 +549,7 @@ public class FlailItem extends Item {
 
         // ===== 情况 A：锤头不在手里 ⇒ 按住回收（优先级高于蓄力）=====
         // 掷出后 0.5 秒内不触发回收（作者 2026-10-31）—— 刚甩出去就被自己吸回来没有意义。
-        if (head != null && head.tickCount < com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity.RECOVER_LOCK_TICKS) {
+        if (head != null && head.tickCount < Config.flailRecoverLockTicks()) {
             return InteractionResult.CONSUME;
         }
         if (head != null
@@ -733,7 +733,7 @@ public class FlailItem extends Item {
                 //    超过寿命的锤头视为孤儿，不再认它 —— 这样即使实体还赖在世界上，
                 //    物品也能恢复正常形态（实体本身由 FlailHeadEntity.tick 自行超时回收）。
                 head -> head.getOwner() == player && !head.isRemoved()
-                        && head.tickCount < com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity.MAX_HEAD_LIFE);
+                        && head.tickCount < Config.flailMaxHeadLife());
         return heads.isEmpty() ? null : heads.get(0);
     }
 

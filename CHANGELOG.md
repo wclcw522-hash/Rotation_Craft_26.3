@@ -5,6 +5,116 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.13 —— 全面体检：4 项 P0 + 8 项 P1（2026-12-07）
+
+### P0
+
+**1.1 `BallShatterDrops` 往 `ConcurrentHashMap` 存 `null` 必崩**
+`ConcurrentHashMap` 的 value 不允许为 null，而「查过但没配方」原来存的就是 null ——
+原版雪球、末影珍珠这类没有工作台配方的球一碎就抛 NPE（组合球抽中末影珍珠、
+末影珍珠流星锤同理）。改用哨兵 `NONE`，读到它视作「没有配方」。
+
+**1.2 Curios 玩家槽位补齐**
+`player_slots.json` 的 slots 从 `back/belt/charm` 补成
+`back/belt/charm/bracelet/hands/ring` —— 之前只装 Curios 时磁引手环根本放不进去。
+
+**1.3 组合球互斥裁剪在逻辑层被绕过**
+`BallFragments.comboProfileFrom` 里用的是 `comboProfileRaw`，于是
+`BallTraitConflicts.resolve` 的裁剪只在 Tooltip（删除线）生效，
+**逻辑层拿到的还是未裁剪的 profile —— 互斥词条实际全都生效了**。
+改成走 `comboProfile`；展示层继续走 `comboProfileFromRaw`，删除线照旧。
+
+**1.4 `BallPhysicsCore` 补关键运行时状态的 NBT**
+覆写 `addAdditionalSaveData(ValueOutput)` / `readAdditionalSaveData(ValueInput)`
+（父类 `Projectile` 已实现，先 `super` 再追加）。保存并恢复：
+toughness、settled、bounce；`returnToOwner` / `baseReturnSpeed` / `returnSpeedBonus` /
+`homingBack` / `homingTicks` / `multishotSide`；`goldLureUntilTick`。
+
+顺带说明这些字段**原本一个都没存**，退出重进之后：手环/空气动力球设的回归速度没了 →
+球飞出去不回来；`multishotSide` 丢了 → 附属弹被当成真球；`settled` 丢了 →
+已落定的金球重新变「飞行中」，被 `isGoldLureLocked` 判成未落定，猪灵永远捡不起它。
+
+### P1
+
+**2.1 `rollCount` 在 `capExpected` 调低时反向暴涨**
+插值公式的分母原来写的是 `cap - LOW_MAX`，而右端点 B 的真实期望**恒为 1.95**。
+cap 一调低，`t` 就暴涨，期望不降反升 —— 与配置意图完全相反。
+现在：`cap = max(LOW_MAX, min(RIGHT_ANCHOR=1.95, 配置值))`，分母固定
+`1.95 - 0.80 = 1.15`。`Config` 里该项范围也从 `0.80~1.99` 收到 `0.80~1.95`。
+
+**2.2 `PIGLIN_IGNORED` 三个边角坑**
+- **收纳袋**：`BallPickupHandler` 塞袋前先摘标，否则带组件的末影珍珠在袋里堆不到一起。
+- **部分拾取**：`onItemPickupPre` 原来「能装 1 个就摘整堆」—— 玩家背包只剩 1 格、
+  地上 3 个金苹果时，摘完只装进 1 个，**剩下 2 个留在地上却已变普通金苹果**，
+  旁边猪灵立刻抢走。改成算 `fitCount`：能全装就摘标；只能装一部分就自己动手塞入 +
+  `shrink` + `setCanPickup(FALSE)`，地上剩余**仍保留标记**。
+- **漏斗纯净**：`dropTradeItem` 改成只对真会抢的物品打标
+  （`#minecraft:piglin_loved`、球类含末影珍珠、护甲/武器），
+  黑曜石/石英/砂石那些大宗产物不再带组件，漏斗收进去能正常堆叠。
+  另外**所有交易产物改成温和抛向最近的玩家**（无玩家则随机微抛）而不是掉脚边，
+  并给 40 刻拾取延迟；同时刚交易完的猪灵 **3 秒内不捡任何东西**
+  （`PiglinMixin` + `BallMobAI` 都查 `PiglinLure.recentlyTraded`）。
+
+**2.3 忠诚球超时无限抽搐 + `returnGiveUpLimit` 防溢出**
+超时放弃回归时补 `homingTicks = 0`（两处），否则下一个 tick 仍判超限、
+反复「放弃→重新进入→立刻再放弃」；`returnGiveUpLimit` 封顶 6000 刻，
+防止 `magneticBraceletReturnBonus` 调成极小正数时 `600/scale` 整数溢出。
+
+**2.4 金球流星锤的隐形饵漏清 + 双 CDF 缓存**
+`onBallGone` 的 `instanceof BallProjectile` 改成 `BallPhysicsCore` ——
+`FlailHeadEntity` 继承后者但不是前者，原来那判断把流星锤漏掉了。
+`cachedCdf` 拆成 `cachedSpecialCdf` / `cachedHurtCdf` 两槽，
+避免特殊交易与砸中交易交替时每次都要重跑二分搜索。
+
+**2.5 手持其他球的成年猪灵僵站不交易**
+`onMobTick` 里 `!BallAmmo.isBall(hand)` 那条会把「手上有球」的猪灵直接挡在
+捡球分支之外。新增 `tryPickUpGoldBallOnly`：成年猪灵即使拿着球，
+每 `mobPickupTryInterval` 刻也检查脚边 2.5 格内已解锁的金球并触发交易
+（只认金球，不动主手原有物品）。
+
+**2.6 Config 接入漏洞（14 处）**
+- `BallExtraTraits` 召唤蜜蜂先 `setBaseValue(beeHealth)` 再 `setHealth` ——
+  否则把 `traits.bees.health` 调高没用（`setHealth` 会被属性上限夹回）。
+- `Config.blazeCarryMax()` 仿 `thunderMaxBolts` 取 `max(MAX, MIN)`，防配置反写。
+- 6 处绕过 Config 的硬编码改回读配置：`FlailItem` 回收锁与锤头寿命、
+  `BallLens` 活体热量上限、`BallTooltip` 的脉冲时长 / 敛财 / 滋养。
+- `Config` 顶部 Javadoc 的 `COMMON` → `STARTUP`（实际注册用的就是 STARTUP）。
+- `enchant` 段三条语义写反的注释改正（「每级减少的装填时间比例 / 每级降低的伤害比例」）。
+- `ModEnchantments` 伤害倍率加 `Math.max(0.0F, ...)`，配置调大也不会变成负伤害。
+
+**2.7 资源重载原生内存泄漏 + 缓存生命周期**
+- `BallClusterSpecialRenderer.clearCache` 原来只 `release` 了 Graphics 纹理，
+  **`PIXELS` / `COMBO_PIXELS` 两张 `NativeImage` 表从没 close** ——
+  每次资源重载漏几十 MB 堆外内存。现在逐个 `close()` 再 clear；
+  LRU 淘汰时也同步清对应那张。
+- `PiglinLure` / `DogBallBehavior` / `BallClusterDropHandler` / `BallTransmute`
+  补 `clearRuntimeCaches()` 并接进 `BallIntegrationCheck.onServerStopped`；
+  数据包重载时同步 `BallTransmute.clearPools()`。
+- `BallFragments.sourcesCache` 与 `BallTransmute` 四个矿池字段补 `volatile`。
+- `ItemStackBarMixin` 的 `getUseDuration` 注入补上 `LivingEntity` 参数
+  （26.3 签名是 `getUseDuration(LivingEntity)`，原来那注入静默失效）。
+
+**2.8 双语语言文件**
+- `en_us` 补齐 4 个空值（`desc.sense/penetration/pulse/loyalty`）。
+- **`entry.thunder` 与 `desc.thunder` 的错位**：核实后发现**颠倒的是 zh_cn**（不是 en_us），
+  zh 的 entry 写成了说明、desc 只留俏皮话。两边现在都改成
+  「entry = 纯词条名，desc = 说明 + 俏皮话」。
+- 双语补 4 键：`item.rotation_craft.ball_cluster`、`entity.rotation_craft.flail_head`、
+  `entity.rotation_craft.dripstone_shard`、`death.attack.ballReturn`。
+- `cluster.hint_alt` 改成实际行为（Shift+右键是「释放一组到背包」，
+  不是「扔出一组」）；`desc.breaker` 删掉属于【透镜】的「白天晴天烤火」半句。
+- `BallTooltip.nameOf` / `strikethroughTraitName` 兼容英文方括号 `]`
+  （先找 `】`，找不到再找 `]`）—— 英文端径向菜单与删除线之前是失效的。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- 双语 JSON 均通过 `ConvertFrom-Json`，各 253 键（249 + 新增 4）；
+- jar 部署后 MD5 校验一致，旧 1.2.3.12 已清。
+
+**未实机核验**：这批改动面很宽（P0 的 NBT 持久化、组合球互斥、掉落 NPE；
+P1 的漏斗纯净度、部分拾取、渲染内存、英文端 tooltip），
+日志只能证明加载无异常。**NBT 那条要退出重进存档才能验证**。
 ## 1.2.3.12 —— 修金球在空中被猪灵提前截胡（2026-12-07）
 
 ### 根因

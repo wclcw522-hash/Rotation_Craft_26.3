@@ -826,6 +826,33 @@ public final class BallMobAI {
      *
      * <p>捡到的球会直接进主手，之后走同一套蓄力投掷流程，所以捡起来就能扔。</p>
      */
+    /**
+     * <b>只捡金球</b> —— 给「主手已经拿着别的球」的成年猪灵用（作者 2026-12-07）。
+     *
+     * <p>不复用 {@link #tryPickUpBall} 是因为那个方法在找不到金球时会退回去捡普通球，
+     * 那会把猪灵手上的球换掉（等于它扔掉了自己的弹药去捡一颗新的）。
+     * 这里只认金球，找不到就什么都不做。</p>
+     */
+    private static void tryPickUpGoldBallOnly(Mob mob) {
+        List<BallProjectile> near = mob.level().getEntitiesOfClass(
+                BallProjectile.class,
+                mob.getBoundingBox().inflate(PIGLIN_MIN_PICKUP_RADIUS));
+        for (BallProjectile ball : near) {
+            if (!ball.isAlive() || ball.getOwner() == mob) {
+                continue;
+            }
+            if (ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity) {
+                continue;   // 锤头不能被顺手捡走
+            }
+            if (BallBehavior.isGoldShiny(ball.getItem())
+                    && !isGoldLureLocked(ball)
+                    && !isLoyal(ball)) {
+                pickUpBall(mob, ball);
+                return;
+            }
+        }
+    }
+
     private static void tryPickUpBall(Mob mob) {
         if (!(mob instanceof Enemy)) {
             return; // 牛羊之类不参与
@@ -1756,6 +1783,18 @@ public final class BallMobAI {
         if (mob instanceof Phantom phantom) {
             phantomBallTick(phantom, hand);
             return;
+        }
+
+        // ===== 【金光闪闪】成年猪灵：手上有球也照样能捡脚边的金球（作者 2026-12-07 修）=====
+        //
+        // 原来它一旦主手拿着某个普通球，下面那条 `!isBall(hand)` 就直接 return ——
+        // 金球落在旁边也永远走不到捡球分支，表现为「被吸引过来却僵站着不交易」。
+        //
+        // 这里单独给它一条通路：只找金球、捡到就交给 equipBall 的金球分支
+        // （那条分支会在动主手之前 return true 并让球 discard，所以原主手物品不受影响）。
+        if (mob instanceof Piglin piglinHolding && !piglinHolding.isBaby()
+                && mob.tickCount % Config.mobPickupTryInterval() == 0) {
+            tryPickUpGoldBallOnly(mob);
         }
 
         if (!BallAmmo.isBall(hand)) {

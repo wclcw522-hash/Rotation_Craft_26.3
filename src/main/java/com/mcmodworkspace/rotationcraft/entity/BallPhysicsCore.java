@@ -644,6 +644,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     protected static final int RETURN_GIVE_UP_TICKS = 600;
 
+    /** 超时上限的封顶值（刻）—— 防止极小倍率下 600/scale 整数溢出（作者 2026-12-07） */
+    private static final int RETURN_GIVE_UP_MAX_TICKS = 6000;
+
     /**
      * 回归启动前的等待刻数 —— <b>0.5 秒 = 10 刻</b>（作者 2026-11-02：「为回归功能在落地后
      * 添加 0.5s 的等待时间，不要立即回归」）。
@@ -966,6 +969,58 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     /** 这颗金球此刻是否处于吸引窗口内 */
     public boolean isGoldLuring(long now) {
         return this.getGoldLureUntil() > now;
+    }
+
+    // ==================================================================
+    // NBT 持久化（作者 2026-12-07 补）
+    // ==================================================================
+
+    /**
+     * <b>把关键的运行时状态写进存档</b>。
+     *
+     * <p>这些字段原来全都只活在内存里 —— 退出重进之后：</p>
+     * <ul>
+     *   <li>磁引手环 / 空气动力球设的回归速度没了 → 球飞出去不回来；</li>
+     *   <li>{@code multishotSide} 丢了 → 多重射击的附属弹被当成真球，开始正常回归、
+     *       甚至能被别的怪捡起来；</li>
+     *   <li>{@code settled} 丢了 → 已经停在地上的金球重新变「飞行中」，
+     *       被 {@code isGoldLureLocked} 判成未落定，于是猪灵永远捡不起它；</li>
+     *   <li>耐久与弹射值回落到默认 → 穿过末地门 / 换维度之后手感突变。</li>
+     * </ul>
+     *
+     * <p>父类 {@code Projectile} 已经实现了这一对方法，这里调 {@code super} 之后追加自己的。</p>
+     */
+    @Override
+    protected void addAdditionalSaveData(net.minecraft.world.level.storage.ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        output.putInt("rc_toughness", this.getToughness());
+        output.putBoolean("rc_settled", this.isSettled());
+        output.putInt("rc_bounce", this.getBounce());
+        // ---- 回归体系 ----
+        output.putBoolean("rc_return_to_owner", this.returnToOwner);
+        output.putDouble("rc_base_return_speed", this.baseReturnSpeed);
+        output.putDouble("rc_return_speed_bonus", this.returnSpeedBonus);
+        output.putBoolean("rc_homing_back", this.homingBack);
+        output.putInt("rc_homing_ticks", this.homingTicks);
+        output.putBoolean("rc_multishot_side", this.multishotSide);
+        // ---- 金球吸引窗口 ----
+        output.putLong("rc_gold_lure_until", this.goldLureUntilTick);
+    }
+
+    /** 读回 {@link #addAdditionalSaveData} 写下的那些状态（缺字段时用安全默认值） */
+    @Override
+    protected void readAdditionalSaveData(net.minecraft.world.level.storage.ValueInput input) {
+        super.readAdditionalSaveData(input);
+        this.setToughness(input.getIntOr("rc_toughness", this.getToughness()));
+        this.setSettled(input.getBooleanOr("rc_settled", false));
+        this.setBounce(input.getIntOr("rc_bounce", this.getBounce()));
+        this.returnToOwner = input.getBooleanOr("rc_return_to_owner", false);
+        this.baseReturnSpeed = input.getDoubleOr("rc_base_return_speed", 0.0D);
+        this.returnSpeedBonus = input.getDoubleOr("rc_return_speed_bonus", 0.0D);
+        this.homingBack = input.getBooleanOr("rc_homing_back", false);
+        this.homingTicks = input.getIntOr("rc_homing_ticks", 0);
+        this.multishotSide = input.getBooleanOr("rc_multishot_side", false);
+        this.goldLureUntilTick = input.getLongOr("rc_gold_lure_until", 0L);
     }
 
     public long getGoldLureUntil() {
@@ -4961,7 +5016,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (returnScale <= 0.0D || returnScale >= 1.0D) {
             return RETURN_GIVE_UP_TICKS;
         }
-        return (int) Math.round(RETURN_GIVE_UP_TICKS / returnScale);
+        // ⚠️ 必须封顶（作者 2026-12-07 修）：magneticBraceletReturnBonus 若被调成极小正数
+        //    （比如 1e-9），600 / 1e-9 会直接溢出 int —— round 之后变成负数或乱值，
+        //    于是「超时上限」变成一个不可预期的数，球要么立刻放弃、要么永不放弃。
+        //    封 6000 刻（5 分钟）足够任何合理倍率的最大距离需求。
+        return Math.min(RETURN_GIVE_UP_MAX_TICKS, (int) Math.round(RETURN_GIVE_UP_TICKS / returnScale));
     }
 
     /** 标记这是多重射击复制出来的附属弹（落定即碎、碎裂无掉落、也不回家） */
@@ -5166,6 +5225,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             this.returnToOwner = false;
             this.baseReturnSpeed = 0.0D;
             this.returnSpeedBonus = 0.0D;
+            // 同时把计时清零（作者 2026-12-07 修）—— 不清的话下一个 tick 进来 homingTicks
+            // 仍是超限值，会立刻再次「放弃」，表现为每 10 刻抽搐一次。
+            this.homingTicks = 0;
             return false;
         }
         double nextSpeed = Math.min(RETURN_MAX_SPEED,

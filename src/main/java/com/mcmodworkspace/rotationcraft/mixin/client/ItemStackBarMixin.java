@@ -91,7 +91,8 @@ public abstract class ItemStackBarMixin {
     }
 
     @Inject(method = "getUseDuration", at = @At("RETURN"), cancellable = true, require = 0)
-    private void rotationCraft$bowDuration(CallbackInfoReturnable<Integer> cir) {
+    private void rotationCraft$bowDuration(net.minecraft.world.entity.LivingEntity entity,
+                                           CallbackInfoReturnable<Integer> cir) {
         ItemStack self = (ItemStack) (Object) this;
         if (rotationCraft$needsBowAnimation(self)) {
             cir.setReturnValue(com.mcmodworkspace.rotationcraft.BallCharge.USE_DURATION);

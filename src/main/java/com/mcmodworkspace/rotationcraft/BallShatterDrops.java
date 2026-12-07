@@ -66,6 +66,15 @@ public final class BallShatterDrops {
     private static final double LOW_MAX_EXPECTED = 0.80D;
 
     /**
+     * <b>插值右端点的真实期望</b> —— 恒为 1.95（作者 2026-12-07）。
+     *
+     * <p>右端点分布 {@code (0.215, 0.196, 0.205, 0.192, 0.192)} 的期望就是 1.95，
+     * 它是<b>固定锚点</b>，不随 {@code capExpected} 变化。
+     * 配置项只是决定「允不允许走到这么高」，不是移动这个锚点。</p>
+     */
+    private static final double RIGHT_ANCHOR_EXPECTED = 1.95D;
+
+    /**
      * 期望上限：理论上五档最大期望是 4（永远掉 4 件），
      * 但要给 {@code P(0) > P(2) > P(1) > P(3) >= P(4)} 留出严格阶梯，
      * 所以封顶取 {@code 1.95} —— 右端点分布 {@code (0.215, 0.196, 0.205, 0.192, 0.192)}。
@@ -73,6 +82,18 @@ public final class BallShatterDrops {
     // 期望上限默认 1.95 —— 运行时读 Config.shatterCapExpected()（作者 2026-12-07）
 
     /** 产物 Item → 该配方的原料槽位 + 产出数（null 表示查过但没有配方） */
+/**
+     * <b>「查过但没有工作台配方」的哨兵</b>（作者 2026-12-07 修）。
+     *
+     * <p>{@link ConcurrentHashMap} 的 value <b>不允许为 null</b> ——
+     * 原来直接把 {@code null} put 进去，于是原版雪球、末影珍珠这类
+     * 「没有工作台配方的球」一碎裂就抛 {@code NullPointerException}。
+     * 组合球抽中末影珍珠、末影珍珠流星锤同理。</p>
+     *
+     * <p>读到它时 {@code recipeFor} 返回 {@code null}，调用方照旧「安全不掉落」。</p>
+     */
+    private static final RecipeDrops NONE = new RecipeDrops(List.of(), 1);
+
     private static final Map<Item, RecipeDrops> CACHE = new ConcurrentHashMap<>();
 
     private BallShatterDrops() {
@@ -299,7 +320,7 @@ public final class BallShatterDrops {
         }
 
         // 封顶值运行时读配置；下限由 SPEC 保证 0.80，这里再夹一次防除零
-        double cap = Math.max(LOW_MAX_EXPECTED + 1.0E-6D, Config.shatterCapExpected());
+        double cap = Math.max(LOW_MAX_EXPECTED, Math.min(RIGHT_ANCHOR_EXPECTED, Config.shatterCapExpected()));
         double e = Math.min(targetExpected, cap);
         double p0;
         double p1;
@@ -313,7 +334,10 @@ public final class BallShatterDrops {
             p4 = 0.0D;
             p0 = 1.0D - 0.6D * e;
         } else {
-            double t = (e - LOW_MAX_EXPECTED) / (cap - LOW_MAX_EXPECTED);
+            // ⚠️ 分母必须是**固定的** RIGHT_ANCHOR - LOW_MAX，绝不能用 (cap - LOW_MAX)（作者 2026-12-07 修）。
+            //    右端点 B 的真实期望恒为 1.95，cap 只是「允许到达的上限」；
+            //    拿 cap 当分母的话，cap 一调低 t 就暴涨 —— 期望不降反升，与配置意图相反。
+            double t = (e - LOW_MAX_EXPECTED) / (RIGHT_ANCHOR_EXPECTED - LOW_MAX_EXPECTED);
             p0 = (1.0D - t) * 0.52D + t * 0.215D;
             p1 = (1.0D - t) * 0.16D + t * 0.196D;
             p2 = (1.0D - t) * 0.32D + t * 0.205D;
@@ -346,10 +370,15 @@ public final class BallShatterDrops {
     /** 取某个球的配方掉落信息（带缓存） */
     private static RecipeDrops recipeFor(ServerLevel level, Item source) {
         if (CACHE.containsKey(source)) {
-            return CACHE.get(source);   // 可能是 null（查过但没有配方）
+            RecipeDrops cached = CACHE.get(source);
+            return cached == NONE ? null : cached;   // 哨兵 → 视作「没有配方」
         }
         RecipeDrops resolved = scanRecipes(level, source);
-        CACHE.put(source, resolved);
+        // ⚠️ ConcurrentHashMap **不允许 value 为 null**（作者 2026-12-07 修）——
+        //    原来「查过但没配方」直接把 null put 进去，一存就抛 NullPointerException。
+        //    原版雪球、末影珍珠这类没有工作台配方的球一碎就必崩；
+        //    组合球抽中末影珍珠、末影珍珠流星锤同理。改用哨兵 NONE。
+        CACHE.put(source, resolved == null ? NONE : resolved);
         if (resolved == null) {
             RotationCraft.LOGGER.debug("[shatter] {} 没有可用的工作台配方", source);
         } else {

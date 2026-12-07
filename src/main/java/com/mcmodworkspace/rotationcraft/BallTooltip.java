@@ -302,8 +302,8 @@ public final class BallTooltip {
             //    会原样显示成 %1$s / %2$s（作者报的「效果名与时长被百分号取代」就是这个）。
             out.add(Entry.of(
                     Component.translatable("tooltip.rotation_craft.entry.pulse",
-                            effectWithDuration(ModEffects.SHOCK, RedstonePulse.DURATION_BASE, 0),
-                            effectWithDuration(ModEffects.SHOCK, RedstonePulse.DURATION_STRONG, RedstonePulse.AMPLIFIER_STRONG)),
+                            effectWithDuration(ModEffects.SHOCK, Config.pulseDurationBase(), 0),
+                            effectWithDuration(ModEffects.SHOCK, Config.pulseDurationStrong(), RedstonePulse.AMPLIFIER_STRONG)),
                     Kind.TRAIT));
         }
 
@@ -381,7 +381,7 @@ public final class BallTooltip {
             // 同上：带效果名/时长的那句搬到常显行了，参数也跟着搬。
             out.add(Entry.of(
                     Component.translatable("tooltip.rotation_craft.entry.money",
-                            effectWithDuration(ModEffects.MONEY, BallExtraTraits.MONEY_TICKS,
+                            effectWithDuration(ModEffects.MONEY, Config.moneyTicks(),
                                     MoneyEffect.MAX_AMPLIFIER)),
                     Kind.TRAIT,
                     line("tooltip.rotation_craft.desc.money")));
@@ -444,7 +444,7 @@ public final class BallTooltip {
         if (profile.hasNurture()) {
             Component nurtureLine = line("tooltip.rotation_craft.entry.nurture",
                     effectWithDuration(net.minecraft.world.effect.MobEffects.REGENERATION,
-                            BallExtraTraits.NURTURE_TICKS, 0));
+                            Config.nurtureTicks(), 0));
             out.add(Entry.of(
                     isCombo ? nurtureLine : strikethroughTraitName(nurtureLine),
                     Kind.TRAIT));
@@ -461,7 +461,12 @@ public final class BallTooltip {
      */
     public static String nameOf(Component entry) {
         String text = entry.getString();
+        // ⚠️ 中英双语的括号不一样（作者 2026-12-07 修）：中文是【…】，英文是 […]。
+        //    只找 】 的话，英文端返回整个字符串 —— 径向菜单里塞不下、删除线也会划掉整句。
         int end = text.indexOf('】');
+        if (end < 0) {
+            end = text.indexOf(']');   // 英文端兜底
+        }
         return end >= 0 ? text.substring(0, end + 1) : text;
     }
 
@@ -478,7 +483,11 @@ public final class BallTooltip {
      */
     public static Component strikethroughTraitName(Component entry) {
         String text = entry.getString();
+        // 同 nameOf：英文端用 ]（作者 2026-12-07 修）
         int end = text.indexOf('】');
+        if (end < 0) {
+            end = text.indexOf(']');
+        }
         if (end < 0) {
             return entry.copy().withStyle(ChatFormatting.STRIKETHROUGH, ChatFormatting.DARK_GRAY);
         }

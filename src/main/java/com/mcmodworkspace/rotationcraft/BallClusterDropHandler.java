@@ -230,4 +230,10 @@ public final class BallClusterDropHandler {
             remaining -= put;
         }
     }
+
+    /** 数据包重载 / 服务器停止时清运行时缓存（作者 2026-12-07 补） */
+    public static void clearRuntimeCaches() {
+        PENDING.clear();
+    }
+
 }

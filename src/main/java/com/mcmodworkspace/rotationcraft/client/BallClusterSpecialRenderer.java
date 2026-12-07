@@ -99,6 +99,9 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
                 protected boolean removeEldestEntry(java.util.Map.Entry<String, Identifier> eldest) {
                     if (size() > 64) {
                         releaseTexture(eldest.getValue());
+                        // NativeImage 也要一并丢（作者 2026-12-07）——
+                        // 只 release 纹理不同步清像素表的话，那张图会一直挂在 COMBO_PIXELS 里。
+                        releasePixelsById(COMBO_PIXELS, eldest.getValue());
                         return true;
                     }
                     return false;
@@ -122,6 +125,49 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
                 releaseTexture(id);
             }
             COMBO_TEXTURES.clear();
+        }
+        // ⚠️ 这两张 NativeImage 表是**原生内存**（作者 2026-12-07 修）——
+        //    Graphics 纹理 release 只是断开引用，NativeImage 自己得 close，
+        //    否则每次资源重载都会漏掉几十 MB 的堆外内存，重载几次就 OOM。
+        releasePixels(PIXELS);
+        releasePixels(COMBO_PIXELS);
+    }
+
+    /** 逐个 close 后清空一张 NativeImage 表（clearCache 用） */
+    private static void releasePixels(java.util.Map<Identifier, com.mojang.blaze3d.platform.NativeImage> map) {
+        if (map == null || map.isEmpty()) {
+            return;
+        }
+        synchronized (map) {
+            for (com.mojang.blaze3d.platform.NativeImage image : map.values()) {
+                if (image != null) {
+                    try {
+                        image.close();
+                    } catch (Throwable ignored) {
+                        // 已经被别的路径关掉了 —— 忽略即可，不能让它中断整轮清理
+                    }
+                }
+            }
+            map.clear();
+        }
+    }
+
+    /** 按纹理 id 释放单张 NativeImage（LRU 淘汰用） */
+    private static void releasePixelsById(
+            java.util.Map<Identifier, com.mojang.blaze3d.platform.NativeImage> map, Identifier id) {
+        if (map == null || id == null) {
+            return;
+        }
+        com.mojang.blaze3d.platform.NativeImage image;
+        synchronized (map) {
+            image = map.remove(id);
+        }
+        if (image != null) {
+            try {
+                image.close();
+            } catch (Throwable ignored) {
+                // 已关闭 —— 忽略
+            }
         }
     }
 

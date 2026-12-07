@@ -36,7 +36,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  */
 public final class Config {
 
-    /** 整个配置的规格。在 mod 构造器里 {@code modContainer.registerConfig(COMMON, Config.SPEC)}。 */
+    /** 整个配置的规格。在 mod 构造器里 {@code modContainer.registerConfig(STARTUP, Config.SPEC)}。 */
     public static final ModConfigSpec SPEC;
 
     // ==================================================================
@@ -372,7 +372,7 @@ public final class Config {
         SHATTER_RETURN_RATIO = b.comment("普通球破碎时，理想掉落总量占单球合成材料的比例。0 = 关闭掉落")
                 .defineInRange("returnRatio", 0.25D, 0.0D, 2.0D);
         SHATTER_CAP_EXPECTED = b.comment("单次碎裂的期望掉落量封顶值（五档严格阶梯的上限）。调低会让高档掉落更早饱和")
-                .defineInRange("capExpected", 1.95D, 0.80D, 1.99D);
+                .defineInRange("capExpected", 1.95D, 0.80D, 1.95D);
         SHATTER_SNOWBALL_NUGGET_MULTIPLIER = b.comment("雪球类球（核心可映射成矿物粒）的期望倍率")
                 .defineInRange("snowballNuggetMultiplier", 2.0D, 0.0D, 10.0D);
         SHATTER_SNOWBALL_CORE_DIVISOR = b.comment("雪球类球（核心没有对应矿物粒）的期望除数")
@@ -818,11 +818,11 @@ public final class Config {
                 .defineInRange("repeaterPenaltyPerLevel", 0.30D, 0.0D, 10.0D);
         ENCH_VANILLA_CHARGE_SECONDS = b.comment("原版弩的蓄力秒数")
                 .defineInRange("vanillaChargeSeconds", 1.25D, 0.01D, 60.0D);
-        ENCH_QUICK_CHARGE_PER_LEVEL = b.comment("快速装填每级减少的秒数")
+        ENCH_QUICK_CHARGE_PER_LEVEL = b.comment("【快速装填】每级减少的装填时间（秒）。越大越快")
                 .defineInRange("quickChargePerLevel", 0.2D, 0.0D, 10.0D);
-        ENCH_REPEATER_CHARGE_PER_LEVEL = b.comment("连发每级增加的秒数")
+        ENCH_REPEATER_CHARGE_PER_LEVEL = b.comment("【诸葛连弩】每级减少的装填时间比例（0.15 = 每级快 15%）")
                 .defineInRange("repeaterChargePerLevel", 0.15D, 0.0D, 10.0D);
-        ENCH_REPEATER_DAMAGE_PER_LEVEL = b.comment("连发每级增加的伤害比例")
+        ENCH_REPEATER_DAMAGE_PER_LEVEL = b.comment("【诸葛连弩】每级降低的伤害比例（0.10 = 每级少 10% 伤害）。这是代价，不是加成")
                 .defineInRange("repeaterDamagePerLevel", 0.10D, 0.0D, 10.0D);
         b.pop();
 
@@ -988,7 +988,10 @@ public final class Config {
 
     public static float blazeCarryChance() { return BLAZE_CARRY_CHANCE.get().floatValue(); }
     public static int blazeCarryMin() { return BLAZE_CARRY_MIN.get(); }
-    public static int blazeCarryMax() { return BLAZE_CARRY_MAX.get(); }
+    public static int blazeCarryMax() {
+        // 仿 thunderMaxBolts：配置反写（max < min）时也不会让范围变成负的（作者 2026-12-07）
+        return Math.max(BLAZE_CARRY_MAX.get(), BLAZE_CARRY_MIN.get());
+    }
     public static float blazePickupChance() { return BLAZE_PICKUP_CHANCE.get().floatValue(); }
     public static double blazePickupXZ() { return BLAZE_PICKUP_XZ.get(); }
     public static double blazePickupY() { return BLAZE_PICKUP_Y.get(); }

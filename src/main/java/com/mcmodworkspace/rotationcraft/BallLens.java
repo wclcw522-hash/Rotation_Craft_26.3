@@ -142,7 +142,7 @@ public final class BallLens {
             }
             // 【透镜】触发概率（当前 100% 必触发；以后调这个常量即可）
             float heat = living.getData(ModAttachments.PROSPECTING_HEAT.get());
-            float next = Math.min(heat + Config.lensHeatPerStep(), BallHeatHandler.MAX_LIVING_HEAT);
+            float next = Math.min(heat + Config.lensHeatPerStep(), Config.heatLivingMax());
             living.setData(ModAttachments.PROSPECTING_HEAT.get(), next);
             // ⚠️ 必须刷新「最后加热刻」—— 否则既有系统会立刻把它当成「没在被加热」，
             //    按降温处理，等于白加热（玩家热量那条链路靠这个时间戳判断升温还是降温）。

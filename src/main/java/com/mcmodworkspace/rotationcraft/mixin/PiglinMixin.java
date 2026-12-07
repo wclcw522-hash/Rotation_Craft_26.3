@@ -1,6 +1,7 @@
 package com.mcmodworkspace.rotationcraft.mixin;
 
 import com.mcmodworkspace.rotationcraft.ModComponents;
+import com.mcmodworkspace.rotationcraft.PiglinLure;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.monster.piglin.Piglin;
@@ -41,7 +42,15 @@ public abstract class PiglinMixin {
     @Inject(method = "wantsToPickUp", at = @At("HEAD"), cancellable = true, require = 0)
     private void rotationcraft$ignoreSpecialBarterGoldApples(
             ServerLevel level, ItemStack itemStack, CallbackInfoReturnable<Boolean> cir) {
+        // ① 带标记的物品：一律拒捡
         if (itemStack != null && Boolean.TRUE.equals(itemStack.get(ModComponents.PIGLIN_IGNORED.get()))) {
+            cir.setReturnValue(false);
+            return;
+        }
+        // ② 刚交易完的 3 秒内，什么都别弯腰去捡（作者 2026-12-07）——
+        //    否则它自己刚吐出来的战利品一转手就又被拾回来了。
+        net.minecraft.world.entity.Entity self = (net.minecraft.world.entity.Entity) (Object) this;
+        if (PiglinLure.recentlyTraded(self.getUUID(), self.level().getGameTime())) {
             cir.setReturnValue(false);
         }
     }

@@ -71,6 +71,11 @@ public final class BallIntegrationCheck {
         BallPickupHandler.clearRuntimeCaches();
         BallMobAI.clearRuntimeCaches();
         com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore.clearRuntimeCaches();
+        // 作者 2026-12-07 补：这四张表原来没人清，跨局/重载会残留
+        PiglinLure.clearRuntimeCaches();
+        DogBallBehavior.clearRuntimeCaches();
+        BallClusterDropHandler.clearRuntimeCaches();
+        BallTransmute.clearRuntimeCaches();
     }
 
     private BallIntegrationCheck() {
@@ -109,6 +114,9 @@ public final class BallIntegrationCheck {
      */
     public static void onDatapackReload() {
         BallProspecting.clearCache();
+        // 【点金】的矿池是按熔炼配方筛出来的（作者 2026-12-07）——
+        // 数据包改了配方之后旧池就是错的，必须一起丢。
+        BallTransmute.clearPools();
     }
 /** 跑一遍自检并把结果写进日志。在 {@code ServerAboutToStartEvent} 里调用。 */
     public static void run() {

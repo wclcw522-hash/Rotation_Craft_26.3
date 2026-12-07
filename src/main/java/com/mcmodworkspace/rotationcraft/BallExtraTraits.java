@@ -191,7 +191,13 @@ public final class BallExtraTraits {
                     victim.getY() + 1.0D,
                     victim.getZ() + Math.sin(angle) * Config.beeSpawnRadius(),
                     victim.getYRot(), 0.0F);
-            bee.setHealth(Config.beeHealth());          // 属性里已经给了 3 点，这里只是补齐当前血量
+            // ⚠️ 必须先改属性里的 MAX_HEALTH 再 setHealth（作者 2026-12-07 修）——
+            //    原版蜜蜂的属性上限是 10，配置默认 3 恰好没暴露问题；
+            //    一旦把 traits.bees.health 调高（比如 20），setHealth(20) 会被属性上限
+            //    夹回 10 —— 那条配置等于没用。
+            bee.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                    .setBaseValue(Config.beeHealth());
+            bee.setHealth(Config.beeHealth());
             bee.setSummoner(summoner);          // 召唤者 = 球的主人（它绝不打他）
             // 【穿甲】联动：源球带【穿甲】时，蜜蜂咬的这一口也走「真实物理伤害」
             bee.setTruePhysical(truePhysical);

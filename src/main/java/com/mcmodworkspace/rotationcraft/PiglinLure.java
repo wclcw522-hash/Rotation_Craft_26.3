@@ -367,7 +367,11 @@ public final class PiglinLure {
      */
     @SubscribeEvent
     public static void onBallGone(EntityLeaveLevelEvent event) {
-        if (!(event.getEntity() instanceof BallProjectile ball) || ball.level().isClientSide()) {
+        // ⚠️ 用 BallPhysicsCore 而不是 BallProjectile（作者 2026-12-07 修）——
+        //    金球流星锤的锤头是 FlailHeadEntity，它继承 BallPhysicsCore 但**不是** BallProjectile，
+        //    原来那判断会把流星锤漏掉，于是它的隐形金锭饵在锤头收回/消失时没被清。
+        if (!(event.getEntity() instanceof com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore ball)
+                || ball.level().isClientSide()) {
             return;
         }
         PENDING_CLEAR.add(ball.getUUID());
@@ -588,7 +592,9 @@ public final class PiglinLure {
      * {@code IllegalStateException: Cannot get config value before config is loaded}。
      * 所以一律<b>懒计算</b>，第一次真正交易时才读配置。</p>
      */
-    private static volatile CdfCache cachedCdf;
+    private static volatile CdfCache cachedSpecialCdf;
+    /** 砸中猪灵那条的缓存（与特殊交易分开，避免交替调用时反复重算） */
+    private static volatile CdfCache cachedHurtCdf;
 
     /** CDF 缓存：参数 + 对应的概率质量函数 */
     private record CdfCache(int min, int max, double mean, double sigma, double[] pmf) {
@@ -597,9 +603,9 @@ public final class PiglinLure {
     /**
      * 按配置抽这次交易给几次。
      */
-    private static int rollTradeCountByConfig(int min, int max, double mean,
+    private static int rollTradeCountByConfig(boolean hurt, int min, int max, double mean,
                                               double sigma, net.minecraft.util.RandomSource random) {
-        double[] pmf = pmfFor(min, max, mean, sigma);
+        double[] pmf = pmfFor(hurt, min, max, mean, sigma);
         if (pmf.length == 0) {
             return 0;
         }
@@ -615,16 +621,29 @@ public final class PiglinLure {
         return Math.max(1, min) + pmf.length - 1;
     }
 
-    /** 取（或复用）指定参数的 PMF；{@code pmf[i]} 对应「交易 {@code min + i} 次」 */
-    private static double[] pmfFor(int min, int max, double mean, double sigma) {
-        CdfCache cache = cachedCdf;
+    /**
+     * 取（或复用）指定参数的 PMF；{@code pmf[i]} 对应「交易 {@code min + i} 次」。
+     *
+     * <p>⚠️ 特殊交易与砸中交易<b>各用各的缓存槽</b>（作者 2026-12-07 修）——
+     * 两者的参数天生不同（1~20/σ3.2 与 3~9/σ1.35），共用一格的话
+     * 每次交替调用都要重跑一遍二分搜索（100 次迭代 × 若干 exp），纯属浪费。</p>
+     *
+     * @param hurt 这次是「砸中猪灵」那条（true）还是「特殊交易」那条（false）
+     */
+    private static double[] pmfFor(boolean hurt, int min, int max, double mean, double sigma) {
+        CdfCache cache = hurt ? cachedHurtCdf : cachedSpecialCdf;
         if (cache != null && cache.min() == min && cache.max() == max
                 && Double.compare(cache.mean(), mean) == 0
                 && Double.compare(cache.sigma(), sigma) == 0) {
             return cache.pmf();
         }
         double[] pmf = buildDiscreteNormalCdf(min, max, mean, sigma);
-        cachedCdf = new CdfCache(min, max, mean, sigma, pmf);
+        CdfCache fresh = new CdfCache(min, max, mean, sigma, pmf);
+        if (hurt) {
+            cachedHurtCdf = fresh;
+        } else {
+            cachedSpecialCdf = fresh;
+        }
         return pmf;
     }
 
@@ -735,7 +754,7 @@ public final class PiglinLure {
         if (!(piglin.level() instanceof ServerLevel level)) {
             return;
         }
-        int count = rollTradeCountByConfig(
+        int count = rollTradeCountByConfig(false,
                 Config.piglinSpecialTradeMin(),
                 Config.piglinSpecialTradeMax(),
                 Config.piglinSpecialTradeMean(),
@@ -793,7 +812,7 @@ public final class PiglinLure {
         if (!(piglin.level() instanceof ServerLevel level)) {
             return;
         }
-        int count = rollTradeCountByConfig(
+        int count = rollTradeCountByConfig(true,
                 Config.piglinHurtTradeMin(),
                 Config.piglinHurtTradeMax(),
                 Config.piglinHurtTradeMean(),
@@ -837,8 +856,104 @@ public final class PiglinLure {
         if (level == null || piglin == null || stack == null || stack.isEmpty()) {
             return;
         }
-        stack.set(ModComponents.PIGLIN_IGNORED.get(), true);
-        piglin.spawnAtLocation(level, stack, 0.3F);
+
+        // ① 只对「猪灵真的会抢」的物品打标（作者 2026-12-07 细化）
+        //
+        // 早先是「交易吐出来的一律打标」，那会让黑曜石、石英、灵魂沙这些大宗产物
+        // 全都带着一个组件 —— 漏斗收进去以后与普通版本堆不到一起，仓库里满屏都是
+        // 同名却不同堆的物品，反而成了新麻烦。
+        // 现在只挑真正的风险品类，其余的丢出去就是干净的原版物品。
+        if (needsPiglinIgnored(stack)) {
+            stack.set(ModComponents.PIGLIN_IGNORED.get(), true);
+        }
+
+        // ② 记一下「这只猪灵刚交易过」，空手猪灵在这之后 3 秒内不捡脚下的掉落物
+        //    （给玩家留出走到跟前的时间，也避免它自己一弯腰就把刚吐的捡回去）。
+        LAST_TRADE_TICK.put(piglin.getUUID(), level.getGameTime());
+
+        // ③ 温和抛向最近的玩家；没玩家就随机微抛（不能直接掉脚边）
+        //
+        // 用 spawnAtLocation 的话产物就散在猪灵脚下 —— 恰好是它拾取范围的中心。
+        // 抛向玩家既符合「交易给你」的观感，地上也不会堆在它嘴边。
+        net.minecraft.world.entity.player.Player nearest = level.getNearestPlayer(piglin, 16.0D);
+        net.minecraft.world.phys.Vec3 velocity;
+        if (nearest != null) {
+            net.minecraft.world.phys.Vec3 aim = new net.minecraft.world.phys.Vec3(
+                    nearest.getX() - piglin.getX(),
+                    nearest.getY() + 1.0D - (piglin.getY() + 0.6D),
+                    nearest.getZ() - piglin.getZ());
+            double len = aim.length();
+            velocity = len > 1.0E-4D ? aim.scale(0.30D / len) : new net.minecraft.world.phys.Vec3(0.0D, 0.15D, 0.0D);
+        } else {
+            velocity = new net.minecraft.world.phys.Vec3(
+                    (level.getRandom().nextDouble() - 0.5D) * 0.10D,
+                    0.15D,
+                    (level.getRandom().nextDouble() - 0.5D) * 0.10D);
+        }
+        net.minecraft.world.entity.item.ItemEntity entity = new net.minecraft.world.entity.item.ItemEntity(
+                level, piglin.getX(), piglin.getY() + 0.6D, piglin.getZ(), stack);
+        entity.setDeltaMovement(velocity);
+        entity.setPickUpDelay(40);
+        level.addFreshEntity(entity);
+    }
+
+    /**
+     * <b>这件东西需要打「猪灵不理」标记吗</b>（作者 2026-12-07）。
+     *
+     * <p>只挑猪灵真会动手的三类：</p>
+     * <ul>
+     *   <li><b>{@code #minecraft:piglin_loved}</b> —— 金苹果、附魔金苹果、金锭、金装备</li>
+     *   <li><b>球类</b>（{@code #rotation_craft:balls}）—— 末影珍珠既是原版交易产物、
+     *       又在我们自己的球标签里，不拦就会被当球捡走</li>
+     *   <li><b>能穿的护甲 / 能拿的武器</b> —— 比如带灵魂疾行的铁靴，
+     *       猪灵会捡起来自己穿上</li>
+     * </ul>
+     *
+     * <p>黑曜石、灵魂沙、砂砾、黑石、石英、皮革、线、光灵箭、箭、铁粒、下界砖、
+     * 火焰弹、烈焰粉、烈焰棒、下界合金碎片这些在非空手猪灵脚下根本不会被捡，
+     * 不打标 —— 这样漏斗收进去就是干干净净的原版物品，能正常堆叠。</p>
+     */
+    private static boolean needsPiglinIgnored(ItemStack stack) {
+        if (stack.is(net.minecraft.tags.ItemTags.PIGLIN_LOVED)) {
+            return true;
+        }
+        if (BallAmmo.isBall(stack)) {
+            return true;
+        }
+        // ⚠️ 26.3 的 ItemStack 没有 getEquipmentSlot()，改用原版的护甲/武器标签判断。
+        //    （作者清单里写的是 getEquipmentSlot() != MAINHAND，等价的意图是「非手持材料类」，
+        //     这里按「确实能被装到身上」来判，比那个更精确。）
+        return stack.is(net.minecraft.tags.ItemTags.HEAD_ARMOR)
+                || stack.is(net.minecraft.tags.ItemTags.CHEST_ARMOR)
+                || stack.is(net.minecraft.tags.ItemTags.LEG_ARMOR)
+                || stack.is(net.minecraft.tags.ItemTags.FOOT_ARMOR)
+                || stack.is(net.minecraft.tags.ItemTags.SWORDS)
+                || stack.is(net.minecraft.tags.ItemTags.AXES);
+    }
+
+    /** 猪灵最近一次交易的时刻（用于「空手猪灵 3 秒内不捡脚下掉落物」） */
+    private static final Map<UUID, Long> LAST_TRADE_TICK = new ConcurrentHashMap<>();
+
+    /** 交易后的静默刻数：3 秒。这期间它的原版拾取与球类拾取都被压住。 */
+    private static final int TRADE_GRACE_TICKS = 60;
+
+    /**
+     * <b>这只猪灵是不是刚交易过</b>（作者 2026-12-07）。
+     *
+     * <p>由 {@code PiglinMixin} 与 {@code BallMobAI} 查询 —— 刚吐完战利品的猪灵
+     * 不应该立刻弯腰把地上的东西捡回去。</p>
+     */
+    public static boolean recentlyTraded(UUID piglinId, long now) {
+        if (piglinId == null) {
+            return false;
+        }
+        Long tick = LAST_TRADE_TICK.get(piglinId);
+        return tick != null && now - tick < TRADE_GRACE_TICKS;
+    }
+
+    /** 清理交易静默表（数据包重载 / 服务器停止时由 {@code clearRuntimeCaches} 调） */
+    private static void clearTradeGrace() {
+        LAST_TRADE_TICK.clear();
     }
 
     // ==================================================================
@@ -859,7 +974,33 @@ public final class PiglinLure {
      * 于是地上那叠金苹果变成了普通金苹果 —— 旁边的猪灵立刻抢走。
      * 所以这里先自己算一遍「装不装得下」，装得下才摘。</p>
      */
-    @SubscribeEvent
+    /**
+     * <b>估算背包能容纳多少个</b> {@code probe}（作者 2026-12-07 补）。
+     *
+     * <p>注意不能用 {@code getFreeSlot() != -1 || getSlotWithRemainingSpace() != -1} 那种
+     * 「能不能装 1 个」的判据 —— 一旦地上那堆比背包剩余空间多，
+     * 就会出现「装进去一部分、剩下部分却已经被摘标」的情况（见调用点的说明）。</p>
+     */
+    private static int estimateFitCount(net.minecraft.world.entity.player.Inventory inventory,
+                                        ItemStack probe) {
+        if (probe.isEmpty()) {
+            return 0;
+        }
+        int remaining = probe.getCount();
+        int maxStack = probe.getMaxStackSize();
+        int capacity = 0;
+        for (int i = 0; i < inventory.getContainerSize() && capacity < remaining; i++) {
+            ItemStack slot = inventory.getItem(i);
+            if (slot.isEmpty()) {
+                capacity += maxStack;
+            } else if (ItemStack.isSameItemSameComponents(slot, probe)) {
+                capacity += Math.max(0, slot.getMaxStackSize() - slot.getCount());
+            }
+        }
+        return Math.min(capacity, remaining);
+    }
+
+@SubscribeEvent
     public static void onItemPickupPre(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Pre event) {
         if (event.canPickup() == net.minecraft.util.TriState.FALSE) {
             return;   // 别的模组已经否掉了这次拾取
@@ -873,18 +1014,40 @@ public final class PiglinLure {
             return;   // 没打标 —— 不关我们的事
         }
 
-        // 构造「摘掉标记之后」的探测副本，用它判断能不能装下
+        // 构造「摘掉标记之后」的探测副本，用它算背包能容纳多少
         ItemStack cleanProbe = stack.copy();
         cleanProbe.remove(ModComponents.PIGLIN_IGNORED.get());
         net.minecraft.world.entity.player.Inventory inventory = event.getPlayer().getInventory();
-        boolean canFit = inventory.getFreeSlot() != -1
-                || inventory.getSlotWithRemainingSpace(cleanProbe) != -1;
-        if (!canFit) {
-            return;   // 背包满了 —— 留着标记保护地上的金苹果，别让猪灵抢
+        int fitCount = estimateFitCount(inventory, cleanProbe);
+        if (fitCount <= 0) {
+            return;   // 一件都装不下 —— 留着标记保护地上的那堆，别让猪灵抢
         }
-
-        // 装得下 → 摘标记。之后它就是普通金苹果，入包会并进已有的那堆
-        stack.remove(ModComponents.PIGLIN_IGNORED.get());
+        if (fitCount >= stack.getCount()) {
+            // 整堆都能装下 → 直接摘标，入包时并进已有的普通堆
+            stack.remove(ModComponents.PIGLIN_IGNORED.get());
+            return;
+        }
+        // ===== 只能装一部分（作者 2026-12-07 修）=====
+        //
+        // 原来只要「能装 1 个」就把整堆的标记摘掉 —— 结果是：
+        // 玩家背包剩 1 格、地上 3 个金苹果，摘完之后原版只装进 1 个，
+        // 剩下 2 个留在地上**已经变成普通金苹果**，旁边的猪灵立刻抢走。
+        //
+        // 现在改成自己动手：把 fitCount 个摘标副本直接塞进背包、
+        // 从地上那堆里扣掉对应数量，然后否掉这次原版拾取。
+        // 地上剩余的部分**仍然带着标记**，猪灵碰不到。
+        ItemStack moved = cleanProbe.copy();
+        moved.setCount(fitCount);
+        ItemStack toAdd = moved.copy();
+        if (!inventory.add(toAdd)) {
+            return;   // 理论上不会失败（刚才算过），失败就什么都不动
+        }
+        int movedCount = fitCount - toAdd.getCount();
+        if (movedCount > 0) {
+            stack.shrink(movedCount);
+        }
+        event.setCanPickup(net.minecraft.util.TriState.FALSE);
+        return;
     }
 
     /**
@@ -914,4 +1077,13 @@ public final class PiglinLure {
         forgetAnger(piglin);
         piglin.setItemSlot(EquipmentSlot.MAINHAND, piglin.getMainHandItem());
     }
+
+    /** 数据包重载 / 服务器停止时清运行时缓存（作者 2026-12-07 补） */
+    public static void clearRuntimeCaches() {
+        BAIT_IDS.clear();
+        PENDING_CLEAR.clear();
+        LURED_UNTIL.clear();
+        clearTradeGrace();
+    }
+
 }

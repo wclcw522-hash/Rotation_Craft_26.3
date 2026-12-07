@@ -163,6 +163,9 @@ public class BallProjectile extends BallPhysicsCore {
         // 主人已不在（下线 / 换维度 / 已死），或回归超时 ——
         // 必须把「恼鬼三件套」和记账状态一起还原，否则球会一直穿墙飘着
         this.homingBack = false;
+        // 计时清零（作者 2026-12-07 修）：不清的话下一个 tick 仍判超限，
+        // 会反复「放弃 → 重新进入 → 立刻再放弃」，看着就是原地抽搐。
+        this.homingTicks = 0;
         this.homingDelayTicks = 0;   // 放弃回归 → 下次落定重新等 0.5 秒
         this.noPhysics = false;
         this.setNoGravity(false);

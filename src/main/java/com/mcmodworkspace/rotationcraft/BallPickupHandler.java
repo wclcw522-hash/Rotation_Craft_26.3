@@ -152,6 +152,11 @@ public final class BallPickupHandler {
 
         // 手里的袋子优先（手里拎着袋子就是「我要收球」的意思），
         // 然后才是身上其它位置的袋子。挨个试到的第一个能装下的就收。
+        // ⚠️ 进收纳袋之前必须摘掉「猪灵不理」标记（作者 2026-12-07 修）——
+        //    否则交易吐出来的末影珍珠带着组件进袋，跟袋里原有的那堆堆不到一起，
+        //    玩家会看到「同一个物品占好几格」。
+        stack.remove(ModComponents.PIGLIN_IGNORED.get());
+
         ItemStack handPouch = BallPouchHelper.pouchInHand(player);
         if (!handPouch.isEmpty() && BallPouchItem.insert(handPouch, stack)) {
             finishPickup(event, itemEntity, stack);

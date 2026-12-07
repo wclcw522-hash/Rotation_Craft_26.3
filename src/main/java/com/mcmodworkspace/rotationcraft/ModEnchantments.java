@@ -323,7 +323,9 @@ public final class ModEnchantments {
      */
     public static float repeaterDamageFactor(int enchantLevel) {
         int clamped = Math.max(0, Math.min(enchantLevel, Config.enchRepeaterMaxLevel()));
-        return 1.0F - Config.enchRepeaterDamagePerLevel() * clamped;
+        // ⚠️ 夹到 0 以上（作者 2026-12-07 修）：配置若被调得很大（每级 > 1.0），
+        //    1 - level*x 会变成负数 —— 那不是「减伤」而是「负伤害」，等于给它加血。
+        return Math.max(0.0F, 1.0F - Config.enchRepeaterDamagePerLevel() * clamped);
     }
 
     /**

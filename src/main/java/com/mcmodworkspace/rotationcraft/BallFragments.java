@@ -113,7 +113,7 @@ public final class BallFragments {
      * 而类加载可能早于注册 —— 那样会直接静态初始化失败。所以这里惰性求值，
      * 第一次真正用到时（那时注册早就完成了）才去取。</p>
      */
-    private static List<Item> sourcesCache;
+    private static volatile List<Item> sourcesCache;
 
     public static List<Item> sources() {
         if (sourcesCache == null) {
@@ -1148,7 +1148,11 @@ public final class BallFragments {
         if (COMBO_CACHE.size() >= COMBO_CACHE_CAPACITY) {
             COMBO_CACHE.clear();
         }
-        BallProfile computed = comboProfileRaw(indexes);
+        // ⚠️ 必须走 comboProfile（含 BallTraitConflicts.resolve 裁剪）而不是 Raw（作者 2026-12-07 修）——
+        //    原来这里用 Raw，于是「互斥裁剪」只在展示层（Tooltip 删除线）生效，
+        //    逻辑层拿到的还是未裁剪的 profile —— 互斥词条实际全都生效了。
+        //    展示层继续走 comboProfileFromRaw，删除线照旧显示。
+        BallProfile computed = comboProfile(indexes);
         COMBO_CACHE.putIfAbsent(cacheKey, computed);
         return computed;
     }
