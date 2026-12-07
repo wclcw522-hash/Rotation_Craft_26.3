@@ -2,12 +2,13 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
-    "#": "minecraft:ice"
+    "S": "minecraft:snowball",
+    "B": "minecraft:blue_ice"
   },
   "pattern": [
-    " # ",
-    "# #",
-    " # "
+    " S ",
+    "SBS",
+    " S "
   ],
   "result": {
     "count": 4,

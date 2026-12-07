@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
-    "#": "minecraft:redstone_block"
+    "#": "minecraft:redstone"
   },
-  "pattern": [ " # ", "# #", " # " ],
-  "result": { "count": 4, "id": "rotation_craft:redstone_ball" },
+  "pattern": [ " # ", "###", " # " ],
+  "result": { "count": 1, "id": "rotation_craft:redstone_ball" },
   "show_notification": false
 }
