@@ -1,0 +1,7 @@
+{
+  "__comment": "成就【子弹我都抓得住！】图标：史蒂夫方块手开缝捏接 + 左侧黄铜子弹 + 撞击接住动效。",
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotation_craft:item/advancement/catch_creeper_bullet"
+  }
+}

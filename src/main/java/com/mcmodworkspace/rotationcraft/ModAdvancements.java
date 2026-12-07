@@ -60,6 +60,9 @@ public final class ModAdvancements {
     /** 【一杆清台】同一颗球落地前弹射击中 3 次生物 */
     public static final String CLEAN_SWEEP = "clean_sweep";
 
+    /** 【子弹我都抓得住！】玩家空手接住一颗由苦力怕发射并经过爆炸加速的球 */
+    public static final String CATCH_CREEPER_BULLET = "catch_creeper_bullet";
+
     /**
      * 给玩家解锁一个成就。
      *

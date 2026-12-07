@@ -718,6 +718,19 @@ public final class CreeperBallBehavior {
 
             double before = ball.getDeltaMovement().length();
             ball.setDeltaMovement(direction.x * strength, vy, direction.z * strength);
+
+            // ===== 标记「这颗球被苦力怕的爆炸加速过」（作者 2026-12-07）=====
+            //
+            // 三个条件缺一不可：
+            //  · 不是流星锤锤头（它不是「子弹」，被炸飞也不该算徒手接弹）；
+            //  · owner 就是这只苦力怕（**排除玩家扔在地上被爆炸波及的球** ——
+            //    不然玩家自己丢一颗、点燃苦力怕、接住，就能白拿那条挑战成就）；
+            //  · strength > 0（离爆心太远、力度衰减到 0 的不算「加速」）。
+            if (!(ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity)
+                    && ball.getOwner() == source
+                    && strength > 0.0D) {
+                ball.markCreeperBlastBoosted();
+            }
             double after = ball.getDeltaMovement().length();
 
             // 诊断：速度这块到底有没有被限制，看这两行就知道了。

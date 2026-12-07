@@ -1,0 +1,7 @@
+{
+  "__comment": "成就【子弹我都抓得住！】图标的 26.3 items/ 入口。",
+  "model": {
+    "type": "minecraft:model",
+    "model": "rotation_craft:item/advancement/catch_creeper_bullet"
+  }
+}

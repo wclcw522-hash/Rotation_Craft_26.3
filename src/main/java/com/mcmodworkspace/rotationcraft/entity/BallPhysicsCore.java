@@ -963,6 +963,26 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     private long goldLureUntilTick = 0L;
 
+    /**
+     * <b>这颗球是否被苦力怕的爆炸推过</b>（作者 2026-12-07，【子弹我都抓得住！】用）。
+     *
+     * <p>只有同时满足「苦力怕炸的那一下」「球是它自己发射的」才会置位 ——
+     * 玩家扔在地上被苦力怕爆炸波及的球**不算**，否则那条挑战成就就白送了。</p>
+     *
+     * <p>一旦进入静止态就清零（见 {@code setSettled}），避免球停稳后再被外力推起来蹭成就。</p>
+     */
+    private boolean creeperBlastBoosted;
+
+
+    /** 标记「这颗球被苦力怕的爆炸加速过」（由 {@code CreeperBallBehavior.pushNearbyBalls} 调） */
+    public void markCreeperBlastBoosted() {
+        this.creeperBlastBoosted = true;
+    }
+
+    /** 这颗球是否被苦力怕的爆炸加速过 */
+    public boolean isCreeperBlastBoosted() {
+        return this.creeperBlastBoosted;
+    }
     /** 【金光闪闪】的窗口时长：5 秒 */
     public static final int GOLD_LURE_WINDOW_TICKS = 100;
 
@@ -1005,6 +1025,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         output.putBoolean("rc_multishot_side", this.multishotSide);
         // ---- 金球吸引窗口 ----
         output.putLong("rc_gold_lure_until", this.goldLureUntilTick);
+        // ---- 苦力怕爆炸加速标记（【子弹我都抓得住！】成就用）----
+        output.putBoolean("rc_creeper_blast_boosted", this.creeperBlastBoosted);
     }
 
     /** 读回 {@link #addAdditionalSaveData} 写下的那些状态（缺字段时用安全默认值） */
@@ -1021,6 +1043,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.homingTicks = input.getIntOr("rc_homing_ticks", 0);
         this.multishotSide = input.getBooleanOr("rc_multishot_side", false);
         this.goldLureUntilTick = input.getLongOr("rc_gold_lure_until", 0L);
+        this.creeperBlastBoosted = input.getBooleanOr("rc_creeper_blast_boosted", false);
     }
 
     public long getGoldLureUntil() {
@@ -1172,6 +1195,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 【一杆清台】一旦进入静止态，「落地前」这一趟就结束了（作者 2026-12-05 指定）。
         if (settled) {
             this.airborneBounceEntityHits = 0;
+            // 「苦力怕爆炸加速」标记一旦落定就失效（作者 2026-12-07）——
+            // 否则球停稳之后被活塞/爆炸再推起来，还能蹭到「徒手接子弹」的成就。
+            this.creeperBlastBoosted = false;
         }
         this.entityData.set(SETTLED, settled);
     }
@@ -2748,6 +2774,16 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (this.level() instanceof ServerLevel serverLevel) {
             player.hurtServer(serverLevel, this.damageSources().thrown(this, this.getOwner()),
                     this.damage * CATCH_DAMAGE_RATIO);
+        }
+
+        // ===== 【子弹我都抓得住！】空手接住「苦力怕爆炸加速球」（作者 2026-12-07）=====
+        //
+        // 位置很关键：必须在 hurtServer 结算完之后、consumeDurability("接球") 之前。
+        //  · 放在 hurtServer 之后 —— 被这一下砸死的玩家不算「接住」；
+        //  · 放在 consumeDurability 之前 —— 低耐久球接住瞬间碎在手里也算数，
+        //    球的破碎不该抹掉「你确实徒手把子弹捏住了」这件事。
+        if (this.creeperBlastBoosted && player.isAlive()) {
+            ModAdvancements.award(player, ModAdvancements.CATCH_CREEPER_BULLET);
         }
         this.level().playSound(null, this.getX(), this.getY(), this.getZ(),
                 SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL, 0.6F, 1.4F);

@@ -245,6 +245,8 @@
   "advancements.rotation_craft.flail_craft.description": "Melee, probably",
   "advancements.rotation_craft.money_drop.title": "Jackpot",
   "advancements.rotation_craft.money_drop.description": "Money, money, money",
+  "advancements.rotation_craft.catch_creeper_bullet.title": "I Can Even Catch Bullets!",
+  "advancements.rotation_craft.catch_creeper_bullet.description": "Not Hax, Pure Skill!",
   "item.rotation_craft.magnetic_bracelet": "Magnetic Bracelet",
   "tooltip.rotation_craft.magnetic_bracelet.desc": "While worn, thrown balls fly back to you (+25% return speed).",
   "tooltip.rotation_craft.magnetic_bracelet.slot": "Hold in the offhand, or equip in a bracelet / hands / ring curio slot.",

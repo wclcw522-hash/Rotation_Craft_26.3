@@ -1,0 +1,17 @@
+{
+  "__comment": "挑战成就【子弹我都抓得住！】—— 玩家空手接住一颗由苦力怕发射并经过爆炸加速的球。前置为【重炮手】。",
+  "parent": "rotation_craft:heavy_gunner",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.catch_creeper_bullet.title" },
+    "description": { "translate": "advancements.rotation_craft.catch_creeper_bullet.description" },
+    "icon": {
+      "id": "rotation_craft:wooden_ball",
+      "components": { "minecraft:item_model": "rotation_craft:advancement/catch_creeper_bullet" }
+    },
+    "frame": "challenge"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}
