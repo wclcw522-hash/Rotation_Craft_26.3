@@ -495,6 +495,14 @@ public final class BallMobAI {
         return Config.mobPickupChance() * Config.mobPickupTryInterval();
     }
 
+    /**
+     * <b>猪灵的取球半径下限</b>（格）—— 2.5 = 吸引到达距离（2 格）+ 半格余量。
+     *
+     * <p>见 {@code tryPickUpBall} 里那段说明：默认 {@code mobPickupRadius} 只有 1.5，
+     * 猪灵站到达标距离时够不到球，于是「被吸引却不捡」。</p>
+     */
+    private static final double PIGLIN_MIN_PICKUP_RADIUS = 2.5D;
+
     // ===== 怪物投掷的「抛物线抬升」 =====
     //
     // ⚠️ 这三个数就是「弹道往上抬多少」的全部来源，**要调只调这里**。
@@ -861,7 +869,15 @@ public final class BallMobAI {
                     center.y + Config.blazePickupY() / 2.0D,
                     center.z + Config.blazePickupXZ() / 2.0D);
         } else {
-            pickupBox = mob.getBoundingBox().inflate(Config.mobPickupRadius());
+            // 【金光闪闪】猪灵要走到离球 2 格（PiglinLure.LURE_CLOSE_ENOUGH）才「到达」，
+            // 而默认捡球半径只有 1.5 格 —— 它站在 2 格处根本够不到脚边的金球，
+            // 于是「被吸引过来却迟迟不捡」甚至空手离开（作者 2026-12-07 报的）。
+            // 所以猪灵的取球范围至少给到 2.5 格：比 2 格多留半格余量，
+            // 免得它贴着边界来回蹭。其余怪仍按配置值。
+            double pickupRadius = (mob instanceof Piglin)
+                    ? Math.max(Config.mobPickupRadius(), PIGLIN_MIN_PICKUP_RADIUS)
+                    : Config.mobPickupRadius();
+            pickupBox = mob.getBoundingBox().inflate(pickupRadius);
         }
         for (Entity e : mob.level().getEntitiesOfClass(Entity.class, pickupBox)) {
             if (e instanceof BallProjectile ball && ball.isAlive()) {
@@ -883,6 +899,30 @@ public final class BallMobAI {
             }
         }
         if (!near.isEmpty()) {
+            // ===== 【金光闪闪】猪灵优先：金球 100% 捡起（作者 2026-12-07 指定）=====
+            //
+            // 原来的写法是「只看 near.get(0)，然后掷 pickupChance」—— 两个毛病：
+            //   · near.get(0) 可能是旁边一颗普通球，猪灵就先去捡那颗，金球放着不管；
+            //   · 就算抽中的是金球，还要过一道概率，于是「被吸引过来」和「真的捡走」
+            //     之间隔着一层运气，实测就是「猪灵围着金球转圈却不捡」。
+            //
+            // 作者要求：猪灵一旦被金球吸引到跟前，就<b>必定</b>把金球捡起来（触发交易）。
+            // 所以这里先专门找一颗「可以捡」的金球 —— 未锁定（不在吸引窗口里）、
+            // 非忠诚（忠诚球是主人的，不能顺走）—— 找到就直接捡，跳过概率判定。
+            //
+            // 幼年猪灵排除在外：它们不交易，捡了也只是拿着玩（原版行为也是不捡金制品）。
+            if (mob instanceof Piglin piglin && !piglin.isBaby()) {
+                for (BallProjectile gold : near) {
+                    if (BallBehavior.isGoldShiny(gold.getItem())
+                            && !isGoldLureLocked(gold)
+                            && !isLoyal(gold)) {
+                        pickUpBall(mob, gold);
+                        return;
+                    }
+                }
+            }
+
+            // ===== 其余情况：保持原逻辑 =====
             // 【金光闪闪】作者 2026-10-08 指定：金球在「碰撞后 5 秒」的吸引窗口内
             // **不能被捡起** —— 那段窗口是留给玩家看清「猪灵被吸引过来」的，
             // 球一落地就被捡走的话，这个效果根本看不见。
@@ -1046,6 +1086,28 @@ public final class BallMobAI {
             return pillagerPocketAdd(pillager, stack);
         }
 
+
+        // ===== 【金光闪闪】猪灵捡到金球：当场交易，然后**把球销毁**（作者 2026-12-07）=====
+        //
+        // ⚠️ <b>这一条必须放在「收起来 + 换上主手」之前</b>，两个原因：
+        //   · 金球被捡起来只是为了「触发交易」这一次动作，猪灵根本不需要把它拿在手里 ——
+        //     交易完让它继续攥着一颗球，看着就像它还没办完事；
+        //   · 提前返回 true 之后，调用方 {@code pickUpBall} 会立刻 {@code ball.discard()}，
+        //     而这时我们还没动过主手，它原本的武器（金剑之类）原样留着，不用先收再放。
+        //
+        // 猪灵蛮兵不是 {@code Piglin}（是 {@code PiglinBrute}），自然被排除：它只会拿着球，不办事。
+        // 幼年猪灵也不交易 —— 它们捡球是原版「玩耍」行为，保持原样。
+        if (BallBehavior.isGoldShiny(stack)
+                && mob instanceof Piglin piglin
+                && !piglin.isBaby()
+                && source != null
+                && source.traitFired(BallProjectile.TRAIT_GOLD_SHINY)) {
+            boolean special = !Boolean.TRUE.equals(
+                    piglin.getExistingDataOrNull(ModAttachments.GOLD_BALL_HURT.get()));
+            PiglinLure.onPiglinPickedUpGoldBall(piglin, source);
+            RotationCraft.LOGGER.info("[ball] 猪灵拾起金球并完成交易（特殊={}），金球已销毁", special);
+            return true;   // pickUpBall() 收到 true 就会 ball.discard()，猪灵保持原主手武器
+        }
         // 作者 2026-10-11 指定：手上原本拿着的东西**收起来**，不是丢在地上 ——
         // 等这颗球扔出去之后再原样拿出（见 {@link #restoreStashedMainHand}）。
         // 丢在地上会被别的怪或玩家捡走，那等于把它的弓 / 金剑弄丢了。
@@ -1061,18 +1123,6 @@ public final class BallMobAI {
         mob.setData(ModAttachments.BALL_CHARGE_END.get(), 0);
         mob.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), -1);
 
-        // 【金光闪闪】：猪灵捡到金球当场交易 ——
-        // 没被这颗球打过就是「特殊交易」，一口气给好几次产物（详见 PiglinLure）。
-        // 猪灵蛮兵不算 Piglin，这里自然被排除在外：它们只会拿着球，不办事。
-        if (BallBehavior.isGoldShiny(stack) && mob instanceof Piglin piglin) {
-            // 【金光闪闪】本趟是否生效 —— 由那颗球在第一个 tick 掷定
-            if (source != null && source.traitFired(BallProjectile.TRAIT_GOLD_SHINY)) {
-                boolean special = !Boolean.TRUE.equals(
-                        piglin.getExistingDataOrNull(ModAttachments.GOLD_BALL_HURT.get()));
-                PiglinLure.onPiglinPickedUpGoldBall(piglin, source);
-                RotationCraft.LOGGER.info("[ball] 猪灵拾起金球并完成交易（特殊={}）", special);
-            }
-        }
         return true;
     }
 

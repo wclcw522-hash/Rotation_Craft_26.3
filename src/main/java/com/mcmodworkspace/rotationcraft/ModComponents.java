@@ -256,6 +256,25 @@ public final class ModComponents {
                     .persistent(Codec.INT)
                     .networkSynchronized(ByteBufCodecs.VAR_INT));
 
+    /**
+     * <b>「猪灵不理」标记</b>（作者 2026-12-07 指定）。
+     *
+     * <p>特殊交易产出的<b>金苹果 / 附魔金苹果</b>会打上它 ——
+     * 不打的话猪灵会把这些战利品当普通金制品抢走，玩家等于白交易。</p>
+     *
+     * <h2>谁读它</h2>
+     * <ul>
+     *   <li>{@code PiglinMixin} 拦 {@code Piglin.wantsToPickUp} —— 带标记就返回 false，
+     *       于是<b>任何</b>成年/幼年猪灵既不会被吸引、也捡不走</li>
+     *   <li>{@code PiglinLure} 监听 {@code ItemEntityPickupEvent.Pre}，
+     *       玩家<b>确实能装进背包</b>时才把标记摘掉（防止背包满时蹭一下洗掉保护）</li>
+     * </ul>
+     */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> PIGLIN_IGNORED =
+            COMPONENTS.registerComponentType("piglin_ignored", builder -> builder
+                    .persistent(Codec.BOOL)
+                    .networkSynchronized(ByteBufCodecs.BOOL));
+
     public static void register(IEventBus modEventBus) {
         COMPONENTS.register(modEventBus);
     }

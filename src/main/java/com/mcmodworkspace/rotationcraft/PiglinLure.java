@@ -766,10 +766,16 @@ public final class PiglinLure {
                             new ItemStack(Items.BLAZE_ROD, 1 + level.getRandom().nextInt(2)), 0.3F);
                 }
             } else if (pick < wCommon + wGolden) {
-                piglin.spawnAtLocation(level,
-                        new ItemStack(Items.GOLDEN_APPLE, 1 + level.getRandom().nextInt(3)), 0.3F);
+                // ⚠️ 这两档必须打「猪灵不理」标记（作者 2026-12-07）——
+                //    金苹果在猪灵眼里属于 #minecraft:piglin_loved，不打的话
+                //    刚丢出来就被旁边的猪灵抢走，玩家一分钱捞不着。
+                ItemStack golden = new ItemStack(Items.GOLDEN_APPLE, 1 + level.getRandom().nextInt(3));
+                golden.set(ModComponents.PIGLIN_IGNORED.get(), true);
+                piglin.spawnAtLocation(level, golden, 0.3F);
             } else if (pick < wCommon + wGolden + wEnchanted) {
-                piglin.spawnAtLocation(level, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE), 0.3F);
+                ItemStack enchanted = new ItemStack(Items.ENCHANTED_GOLDEN_APPLE);
+                enchanted.set(ModComponents.PIGLIN_IGNORED.get(), true);
+                piglin.spawnAtLocation(level, enchanted, 0.3F);
             } else {
                 piglin.spawnAtLocation(level, new ItemStack(Items.NETHERITE_SCRAP), 0.3F);
             }
@@ -807,6 +813,75 @@ public final class PiglinLure {
     private static void playAdmireSound(ServerLevel level, AbstractPiglin piglin) {
         level.playSound(null, piglin.getX(), piglin.getY(), piglin.getZ(),
                 SoundEvents.PIGLIN_ADMIRING_ITEM, SoundSource.NEUTRAL, 1.0F, 1.0F);
+    }
+
+    // ==================================================================
+    // 特殊交易金苹果的「猪灵不理」标记摘除（作者 2026-12-07）
+    // ==================================================================
+
+    /**
+     * 玩家<b>确实能把它装进背包</b>时，才摘掉 {@code piglin_ignored} 标记。
+     *
+     * <h2>为什么要在 Pre 阶段就摘</h2>
+     * <p>摘掉的瞬间这一叠就变回「普通金苹果」，于是原版的入包合并逻辑
+     * 会把它并进玩家已有的普通金苹果堆 —— 玩家拿到的就是干干净净的原版物品，
+     * 不会出现「两叠金苹果因为组件不同而堆不到一起」。</p>
+     *
+     * <h2>为什么必须先确认装得下</h2>
+     * <p>直觉的写法是「碰到就摘」，但那有个坑：玩家背包满的时候，
+     * 原版照样会 fire 这个事件（他确实碰到了），摘完之后<b>装不进去</b>，
+     * 于是地上那叠金苹果变成了普通金苹果 —— 旁边的猪灵立刻抢走。
+     * 所以这里先自己算一遍「装不装得下」，装得下才摘。</p>
+     */
+    @SubscribeEvent
+    public static void onItemPickupPre(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Pre event) {
+        if (event.canPickup() == net.minecraft.util.TriState.FALSE) {
+            return;   // 别的模组已经否掉了这次拾取
+        }
+        net.minecraft.world.entity.item.ItemEntity itemEntity = event.getItemEntity();
+        if (itemEntity.hasPickUpDelay()) {
+            return;   // 还在拾取冷却里，这次根本不会进包
+        }
+        ItemStack stack = itemEntity.getItem();
+        if (stack.isEmpty() || !Boolean.TRUE.equals(stack.get(ModComponents.PIGLIN_IGNORED.get()))) {
+            return;   // 没打标 —— 不关我们的事
+        }
+
+        // 构造「摘掉标记之后」的探测副本，用它判断能不能装下
+        ItemStack cleanProbe = stack.copy();
+        cleanProbe.remove(ModComponents.PIGLIN_IGNORED.get());
+        net.minecraft.world.entity.player.Inventory inventory = event.getPlayer().getInventory();
+        boolean canFit = inventory.getFreeSlot() != -1
+                || inventory.getSlotWithRemainingSpace(cleanProbe) != -1;
+        if (!canFit) {
+            return;   // 背包满了 —— 留着标记保护地上的金苹果，别让猪灵抢
+        }
+
+        // 装得下 → 摘标记。之后它就是普通金苹果，入包会并进已有的那堆
+        stack.remove(ModComponents.PIGLIN_IGNORED.get());
+    }
+
+    /**
+     * 兜底：入包之后若还有残留标记，清掉。
+     *
+     * <p>正常情况下 {@link #onItemPickupPre} 已经摘干净了。
+     * 这里再清一次是因为「背包满 + 部分入包」这类边界下
+     * 有可能漏一两件，而带标记的金苹果在玩家包里是纯纯的负担：
+     * 它跟普通金苹果堆不到一起，还占一格。</p>
+     */
+    @SubscribeEvent
+    public static void onItemPickupPost(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post event) {
+        ItemStack original = event.getOriginalStack();
+        if (original.isEmpty() || !Boolean.TRUE.equals(original.get(ModComponents.PIGLIN_IGNORED.get()))) {
+            return;
+        }
+        net.minecraft.world.entity.player.Inventory inventory = event.getPlayer().getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack slot = inventory.getItem(i);
+            if (!slot.isEmpty() && Boolean.TRUE.equals(slot.get(ModComponents.PIGLIN_IGNORED.get()))) {
+                slot.remove(ModComponents.PIGLIN_IGNORED.get());
+            }
+        }
     }
     /** 金球被猪灵拿在手上时，它算「拿着喜爱之物」—— 别让它继续战斗 */
     public static void holdGoldBallPeacefully(Piglin piglin) {
