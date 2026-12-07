@@ -801,7 +801,13 @@ public final class BallMobAI {
         if (!BallBehavior.isGoldShiny(ball.getItem())) {
             return false;
         }
-        return ball.isGoldLuring(ball.level().getGameTime());
+        long until = ball.getGoldLureUntil();
+        // ① until == 0L 且尚未落定：金球刚扔出还在空中飞、尚未首次碰撞，禁止提前隔空捡走。
+        //    （允许 !isSettled() 兜底：若玩家重进存档导致内存中 until 归 0，
+        //     已经落定在地上的金球仍可被捡起 —— 否则那颗球就永远没人捡了。）
+        // ② until > now：正在「碰撞后 5 秒」的吸引窗口里，同样禁止捡走。
+        //    那段窗口是留给玩家看清猪灵被吸引过来的，球一落地就被捡的话效果根本看不见。
+        return (until == 0L && !ball.isSettled()) || until > ball.level().getGameTime();
     }
 
     /**
