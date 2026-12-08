@@ -7,6 +7,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -15,11 +16,12 @@ import java.util.List;
 /**
  * 【透镜】—— 钻石球的专属词条（作者 2026-10-10 指定的规格）。
  *
- * <h2>触发条件（三个同时满足）</h2>
+ * <h2>触发条件（<b>四个</b>同时满足）</h2>
  * <ul>
  *   <li>钻石球是<b>实体状态</b>（由调用方保证）</li>
  *   <li><b>白天</b> —— {@code level.isBrightOutside()}</li>
  *   <li><b>晴天</b> —— 不下雨也不打雷</li>
+*   <li><b>露天</b> —— 正上方没有<b>完整且不透光</b>的方块遮挡（作者 2026-12-20 补）
  * </ul>
  *
  * <h2>作用</h2>
@@ -85,6 +87,13 @@ public final class BallLens {
         }
 
         BlockPos center = BlockPos.containing(ballPos);
+        // 条件④ 露天：正上方没有完整且不透光的方块遮挡（作者 2026-12-20 补）
+        //
+        // 为什么必须补：原实现只看 isBrightOutside() + 没下雨，于是**地洞里、屋里**的钻石球照样在烤方块 ——
+        // 可透镜是「聚焦阳光」，遮住了就什么也聚不到。
+        if (!hasDirectSunlight(level, center)) {
+            return;
+        }
         ProspectingHeatData data = ProspectingHeatData.get(level);
         long now = level.getGameTime();
 
@@ -148,6 +157,42 @@ public final class BallLens {
             //    按降温处理，等于白加热（玩家热量那条链路靠这个时间戳判断升温还是降温）。
             living.setData(ModAttachments.LAST_HEATED_TICK.get(), living.tickCount);
         }
+    }
+
+    /**
+     * <b>正上方有没有「完整且不透光」的方块挡住阳光</b>（作者 2026-12-20）。
+     *
+     * <h2>口径</h2>
+     * <p>只有<b>同时满足</b>「非空气 + 碰撞箱是完整方块 + 不透光」才算遮挡 ——
+     * 所以玻璃 / 染色玻璃 / 栏杆 / 台阶 / 栅栏这些<b>透光或非完整</b>的方块挡不住阳光，
+     * 而石头 / 木板 / 泥土 / 遮光玻璃会正确遮挡。</p>
+     *
+     * <h2>为什么从 center.getY() 起扫</h2>
+     * <p>落地静止的球，脚底正好在「地表方块 y + 1」那一格空气里。
+     * 从 {@code center.getY()} 往上扫既不会把它<b>踩着的</b>方块误当成遮挡，
+     * 也能正确处理「球陷进实心方块里」这种异常位置（那时它自己就在遮挡物内，应当被挡住）。</p>
+     *
+     * <h2>零开销短路</h2>
+     * <p>{@code WORLD_SURFACE} 返回的是「最高非空气方块的 y + 1」。
+     * 球一旦高于地表（飞在空中），{@code center.getY() >= topY} 立刻成立 ——
+     * 直接返回 true，一个循环都不进。只有贴地或被埋住时才会真的逐格扫。</p>
+     */
+    private static boolean hasDirectSunlight(ServerLevel level, BlockPos center) {
+        int topY = level.getHeight(Heightmap.Types.WORLD_SURFACE, center.getX(), center.getZ());
+        if (center.getY() >= topY) {
+            return true;   // 球在地表之上，头顶没有东西（零循环）
+        }
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int y = center.getY(); y < topY; y++) {
+            cursor.set(center.getX(), y, center.getZ());
+            BlockState state = level.getBlockState(cursor);
+            if (!state.isAir()
+                    && state.isCollisionShapeFullBlock(level, cursor)
+                    && !state.propagatesSkylightDown()) {
+                return false;   // 完整且不透光 → 挡住了
+            }
+        }
+        return true;
     }
 
     /**

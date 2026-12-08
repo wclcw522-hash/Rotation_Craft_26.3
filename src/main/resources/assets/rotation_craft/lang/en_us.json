@@ -140,7 +140,7 @@
   "item.rotation_craft.diamond_ball": "Diamond Ball",
   "tooltip.rotation_craft.entry.breaker": "[Demolisher %1$s] Breaks %1$s blocks in front of its path.",
   "tooltip.rotation_craft.desc.breaker": "Shatters every block in its path - each one slows it down and chips its durability.",
-  "tooltip.rotation_craft.entry.lens": "[Lens] Under clear daylight, blocks and creatures directly below are continuously heated",
+  "tooltip.rotation_craft.entry.lens": "[Lens] Under clear, open daylight, blocks and creatures directly below are continuously heated",
   "tooltip.rotation_craft.entry.wisdom_inactive": "[Wisdom %1$s - inactive]",
   "tooltip.rotation_craft.entry.penetration_inactive": "[Penetration %1$s - inactive]",
   "tooltip.rotation_craft.entry.penetration": "[Penetration %1$s] Passes through up to %1$s more targets after hitting",

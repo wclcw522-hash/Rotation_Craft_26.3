@@ -140,7 +140,7 @@
   "item.rotation_craft.diamond_ball": "钻石球",
   "tooltip.rotation_craft.entry.breaker": "【破坏王%1$s】破坏运动路线上前方的方块%1$s次。",
   "tooltip.rotation_craft.desc.breaker": "撞碎一切挡路的方块——每碎一块就慢一分、钝一分。",
-  "tooltip.rotation_craft.entry.lens": "【透镜】白天晴天时，正下方的方块与生物会被持续加热",
+  "tooltip.rotation_craft.entry.lens": "【透镜】白天、晴天且露天时，正下方的方块与生物会被持续加热",
   "tooltip.rotation_craft.entry.wisdom_inactive": "【智慧%1$s·未激活】",
   "tooltip.rotation_craft.entry.penetration_inactive": "【穿透%1$s·未激活】",
   "tooltip.rotation_craft.entry.penetration": "【穿透%1$s】命中后可以连续打穿 %1$s 个目标",
