@@ -474,7 +474,7 @@ public final class Config {
 
         b.comment("【电击x】").push("shock");
         SHOCK_CHAIN_RADIUS = b.comment("【电击x】弹射闪电链的索敌半径（格）")
-                .defineInRange("chainRadius", 3.5D, 0.5D, 64.0D);
+                .defineInRange("chainRadius", 10.0D, 0.5D, 64.0D);
         SHOCK_CHAIN_DAMAGE_DECAY = b.comment("【电击x】每次弹射的伤害衰减倍率（基于对上一目标的造成伤害）")
                 .defineInRange("damageDecay", 0.5D, 0.0D, 2.0D);
         b.pop();
