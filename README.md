@@ -42,7 +42,7 @@
 | [**狗与球**](docs/狗与球.md) | 驯服狼的主动捡球、三档血量规则与弹射物实时拦截 |
 | [**药水效果**](docs/药水效果.md) | 本模组注册的效果：不灭、熔融物烧伤、震荡、腰缠万贯 |
 | [**成就**](docs/成就.md) | 本模组 **23 个**新增进度与达成条件 |
-| [**配置项**](docs/配置项.md) | **全部 217 项**可调参数的默认值、范围与作用 |
+| [**配置项**](docs/配置项.md) | **全部 219 项**可调参数的默认值、范围与作用 |
 | [**GitHub Wiki**](https://github.com/wclcw522-hash/Rotation_Craft_26.3/wiki) | 全部 **11 页**详细资料在线版与机制速查总览 |
 
 > 想快速了解这个模组有什么，看上面的「简介」就够了；
@@ -54,7 +54,7 @@
 2. 把 `` `[旋转工艺] Rotation_Craft-<版本>.jar` `` 丢进 `.minecraft/mods/`
 3. 需要 **Java 25**
 
-**可选联动**（缺失时优雅降级，不会崩）：**JEI**（展示配方）、**AppleSkin**（食物提示）、**Curios**（收纳袋挂 `belt`/`back`/`charm`、**磁引手环**挂 `bracelet`/`hands`/`ring`）、**Inventory Profiles Next**（一键整理接力）。
+**可选联动**（缺失时优雅降级，不会崩）：**JEI**（展示配方）、**AppleSkin**（食物提示）、**Curios**（收纳袋挂 `belt`/`back`/`charm`、**磁引手环**挂 `bracelet`/`hands`/`ring`）、**Inventory Profiles Next**（一键整理接力）、**Jade（玉）**（实时热量信息框）。
 
 ## 兼容性
 

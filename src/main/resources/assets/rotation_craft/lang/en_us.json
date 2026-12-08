@@ -145,7 +145,7 @@
   "tooltip.rotation_craft.entry.penetration_inactive": "[Penetration %1$s - inactive]",
   "tooltip.rotation_craft.entry.penetration": "[Penetration %1$s] Passes through up to %1$s more targets after hitting",
   "tooltip.rotation_craft.desc.penetration": "[Penetration %1$s]",
-  "tooltip.rotation_craft.desc.lens": "Never leave it in the mountains...",
+  "tooltip.rotation_craft.desc.lens": "Immune to fire damage while in entity form; Never leave it in the mountains...",
   "tooltip.rotation_craft.entry.illuminate": "[Illuminate] Illuminates creatures below its path.",
   "tooltip.rotation_craft.desc.illuminate": "Creatures below are lit in their faction color: blue friendly, yellow neutral, red hostile - even invisible or phased ones",
   "tooltip.rotation_craft.entry.pulse": "[Pulse] Releases a shockwave on impact, applying %1$s to nearby creatures wearing metal gear; heavily armoured targets instead get %2$s",
@@ -159,7 +159,7 @@
   "tooltip.rotation_craft.entry.kindness": "[Kindness]",
   "tooltip.rotation_craft.desc.kindness": "Never harms friendly or neutral creatures.",
   "tooltip.rotation_craft.entry.conduction": "[Conductive] Stay away from creepers.",
-  "tooltip.rotation_craft.desc.conduction": "Works just like a lightning rod.",
+  "tooltip.rotation_craft.desc.conduction": "Immune to lightning damage while in entity form; Works just like a lightning rod.",
   "tooltip.rotation_craft.entry.thunder": "[Thunder %1$s]",
   "tooltip.rotation_craft.desc.thunder": "Once heat is full, releases lightning. Live wire, zero to lightning!",
   "tooltip.rotation_craft.entry.shock": "[Shock] Deals lightning damage.",
@@ -254,5 +254,10 @@
   "item.rotation_craft.ball_cluster": "Ball Cluster",
   "entity.rotation_craft.flail_head": "Flail Head",
   "entity.rotation_craft.dripstone_shard": "Dripstone Shard",
-  "death.attack.ballReturn": "%1$s was struck down by a returning ball"
+  "death.attack.ballReturn": "%1$s was struck down by a returning ball",
+  "config.jade.plugin_rotation_craft.block_heat": "Rotation Craft · Block Heat",
+  "config.jade.plugin_rotation_craft.entity_heat": "Rotation Craft · Mob Heat",
+  "config.jade.plugin_rotation_craft.ball_heat": "Rotation Craft · Ball Heat",
+  "jade.rotation_craft.heat_bar": "Heat: %1$s / %2$s",
+  "jade.rotation_craft.heat_value": "Heat: %1$s"
 }

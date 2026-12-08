@@ -55,6 +55,8 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue TIDAL_SPEED_MULTIPLIER;
     private static final ModConfigSpec.DoubleValue WATER_INERTIA;
     private static final ModConfigSpec.IntValue DROP_LOCK_TICKS;
+    private static final ModConfigSpec.IntValue BALL_HIDDEN_MAX_HP;
+    private static final ModConfigSpec.DoubleValue BALL_HIT_PUSH_STRENGTH;
 
     // 球破碎掉落（BallShatterDrops）
     private static final ModConfigSpec.DoubleValue SHATTER_RETURN_RATIO;
@@ -367,6 +369,10 @@ public final class Config {
                 .defineInRange("waterInertia", 0.8D, 0.0D, 1.0D);
         DROP_LOCK_TICKS = b.comment("主人丢出后多久内不会被自己捡回（刻）。默认 40 = 原版丢弃物品的 setPickUpDelay(40)，按球种独立计时")
                 .defineInRange("dropLockTicks", 40, 0, 20000);
+        BALL_HIDDEN_MAX_HP = b.comment("实体状态球（不含流星锤头）的隐藏血量")
+                .defineInRange("hiddenMaxHp", 5, 1, 100);
+        BALL_HIT_PUSH_STRENGTH = b.comment("实体状态球被左键或武器攻击时获得的微小推力")
+                .defineInRange("hitPushStrength", 0.20D, 0.0D, 4.0D);
 
         b.comment("球破碎掉落（按合成表反查原料）").push("shatter");
         SHATTER_RETURN_RATIO = b.comment("普通球破碎时，理想掉落总量占单球合成材料的比例。0 = 关闭掉落")
@@ -911,6 +917,8 @@ public final class Config {
     public static float tidalSpeedMultiplier() { return TIDAL_SPEED_MULTIPLIER.get().floatValue(); }
     public static float waterInertia() { return WATER_INERTIA.get().floatValue(); }
     public static int dropLockTicks() { return DROP_LOCK_TICKS.get(); }
+    public static int ballHiddenMaxHp() { return BALL_HIDDEN_MAX_HP.get(); }
+    public static double ballHitPushStrength() { return BALL_HIT_PUSH_STRENGTH.get(); }
 
     public static double rollNormalFriction() { return ROLL_NORMAL_FRICTION.get(); }
     public static double rollBaseLoss() { return ROLL_BASE_LOSS.get(); }

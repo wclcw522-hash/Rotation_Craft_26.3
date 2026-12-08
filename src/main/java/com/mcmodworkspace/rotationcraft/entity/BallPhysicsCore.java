@@ -74,6 +74,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -857,6 +858,31 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private float heat;
 
     /**
+     * <b>实体状态球的隐藏血量</b>（作者 2026-12-08）。
+     *
+     * <p>玩家左键 / 武器打它一次扣 1 点，扣完变回掉落物（不是碎裂！）。
+     * {@code -1} = 还没初始化，第一次读或第一次受击时取 {@code Config.ballHiddenMaxHp()}。</p>
+     *
+     * <p>⚠️ <b>只存在实体里，绝不进 ItemStack 组件</b> —— 球一旦以任何形式脱离实体状态
+     * （捡起、吸进收纳袋、狗叼走、怪捡走、回归入包），下次扔出来的新实体天然是满血。</p>
+     *
+     * <p>⚠️ <b>流星锤头不用这套</b>（见各处的 {@code instanceof FlailHeadEntity} 排除）。</p>
+     */
+    private int hiddenHp = -1;
+
+    /**
+     * 隐藏血量的受击冷却（刻）。每次真正扣血后置 {@code 5}（0.25 秒）。
+     *
+     * <p>没有它的话，站在火里 / 岩浆里每刻都吃一段伤害，5 点血会在 5 刻内（0.25 秒）
+     * 直接扣光 —— 而作者要的是「能连敲、但不会被火一瞬烧没」。
+     * 5 刻那个间隔正好保住左键连敲的流畅手感。</p>
+     */
+    private int hiddenHpHurtCooldown = 0;
+
+    /** 隐藏血量两次受击之间的最小间隔（刻）—— 0.25 秒，见 {@link #hiddenHpHurtCooldown} */
+    private static final int HIDDEN_HP_HURT_GAP = 5;
+
+    /**
      * 上一次打过诊断日志的热量档位（每跨过一个 {@link #HEAT_DIAG_STEP} 就打一条）。
      *
      * <p>热量是<b>实体内部字段</b>：没进 NBT、也没同步给客户端，所以游戏外只能靠日志看。
@@ -1027,6 +1053,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         output.putLong("rc_gold_lure_until", this.goldLureUntilTick);
         // ---- 苦力怕爆炸加速标记（【子弹我都抓得住！】成就用）----
         output.putBoolean("rc_creeper_blast_boosted", this.creeperBlastBoosted);
+        // ---- 隐藏血量（作者 2026-12-08：不进 ItemStack，只进实体 NBT，防区块重载回满）----
+        output.putInt("HiddenHp", this.hiddenHp);
     }
 
     /** 读回 {@link #addAdditionalSaveData} 写下的那些状态（缺字段时用安全默认值） */
@@ -1044,6 +1072,30 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.multishotSide = input.getBooleanOr("rc_multishot_side", false);
         this.goldLureUntilTick = input.getLongOr("rc_gold_lure_until", 0L);
         this.creeperBlastBoosted = input.getBooleanOr("rc_creeper_blast_boosted", false);
+        this.hiddenHp = input.getIntOr("HiddenHp", -1);   // -1 = 没存过，交给懒初始化
+    }
+
+    /** <b>这颗球当前的热量</b> —— 只读，给 Jade 显示进度条用（作者 2026-12-08） */
+    /**
+     * <b>这颗球的热量上限</b> —— 取【融化】【熔融】【引雷】三条阈值里<b>最小</b>的那个 {@code >0} 值。
+     *
+     * <p>给 Jade 画进度条用（作者 2026-12-08）：三条都是「攒到它就会发生点什么」，
+     * 所以进度条该以最先触发的那条为满格。三条全是 0（没这些词条）时返回 {@code 0}，
+     * 调用方据此只显示数值、不画条。</p>
+     */
+    public float heatThresholdLimit() {
+        var p = this.profile();
+        int min = 0;
+        for (int v : new int[]{p.meltThreshold(), p.moltenThreshold(), p.thunderThreshold()}) {
+            if (v > 0 && (min == 0 || v < min)) {
+                min = v;
+            }
+        }
+        return min;
+    }
+
+    public float getHeat() {
+        return this.heat;
     }
 
     public long getGoldLureUntil() {
@@ -1856,6 +1908,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     @Override
     public void tick() {
+        // 隐藏血量的受击冷却（作者 2026-12-08）—— 这里只管递减，真正的判定在 hurtServer 里
+        if (this.hiddenHpHurtCooldown > 0) {
+            this.hiddenHpHurtCooldown--;
+        }
         // ===== 【粘附】吸附期驱动（作者 2026-12-05）=====
         //
         // 放在一切常规运动物理之前：吸附中的球不做重力、不做弹道，
@@ -2209,7 +2265,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 && this.level() instanceof ServerLevel illuminateLevel) {
             // 【照明】本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定
             if (this.traitFired(TRAIT_ILLUMINATE)) {
-                BallIlluminate.tick(illuminateLevel, this.position());
+                BallIlluminate.tick(illuminateLevel, this.position(), this.getOwner());
             }
         }
         if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_LENS)
@@ -4042,7 +4098,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             this.heat += 20.0F;   // 【感应】强制叠一次热量（与飞行时的等效量级）
         }
         if (prof.hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE)) {
-            BallIlluminate.tick(level, this.position());
+            BallIlluminate.tick(level, this.position(), this.getOwner());
         }
         if (prof.hasFlag(BallBehavior.BallProfile.FLAG_LENS)) {
             BallLens.tick(level, this.position());
@@ -4724,7 +4780,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             return !(this.getOwner() instanceof Player);
         }
         // 否则「目标刚死、还没重新索敌」的中立怪会被误判成红光档（作者 2026-12-08）。
-        return entity instanceof Mob mob && mob.getTarget() != null && mob.getTarget().isAlive();
+        // 只判 getTarget() 会让【智慧】去锁「正在帮玩家打僵尸的铁傀儡」和「帮主人咬怪的驯服狼」。
+        return this.level() instanceof ServerLevel sl
+                && BallIlluminate.isHostileToOwner(sl, entity, this.getOwner());
     }
 
     /**
@@ -5715,5 +5773,156 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             return null;
         }
         return sources.get(pick);
+    }
+
+    // ===== 隐藏血量 + 【导电】免雷 / 【透镜】免火（作者 2026-12-08）=====
+
+    /**
+     * <b>【导电】此刻是否"激活"</b> —— 只有激活的导电球才免疫雷电。
+     *
+     * <p>与 {@code BallConduction} 同口径：{@code tickCount == 0} 时词条还没掷骰，
+     * 按激活处理（避免出手第一刻被雷劈时反而挨伤）。</p>
+     */
+    private boolean hasActiveConduction() {
+        return this.profile().conduction()
+                && (this.tickCount == 0 || this.traitFired(TRAIT_CONDUCTION));
+    }
+
+    /**
+     * <b>【透镜】此刻是否"激活"</b> —— 只有激活的透镜球才免疫火焰。
+     *
+     * <p>客户端也走这条（客户端不跑掷骰，但 {@code profile} 本身够用）。</p>
+     */
+    private boolean hasActiveLens() {
+        return this.profile().hasFlag(BallBehavior.BallProfile.FLAG_LENS)
+                && (this.level().isClientSide() || this.tickCount == 0 || this.traitFired(TRAIT_LENS));
+    }
+
+    /**
+     * 客户端侧的受击反馈。
+     *
+     * <p>原版 {@code Entity.hurtClient} 默认返回 false，于是左键打球在客户端**完全没有反馈**
+     * （没有红闪、没有音效）。这里对非锤头球放行，让它按原版那套走。</p>
+     */
+    @Override
+    public boolean hurtClient(net.minecraft.world.damagesource.DamageSource source) {
+        if (this instanceof FlailHeadEntity) {
+            return super.hurtClient(source);
+        }
+        return !this.isInvulnerableToBase(source);
+    }
+
+    /**
+     * 服务端受击 —— <b>实体状态球的隐藏血量就在这里扣</b>。
+     *
+     * <p>规矩（作者 2026-12-08 指定）：</p>
+     * <ul>
+     *   <li><b>不看伤害多少，单次严格只扣 1 点</b> —— 拿钻石剑砍和空手敲，对球来说一样；</li>
+     *   <li>受击后有 {@value #HIDDEN_HP_HURT_GAP} 刻冷却，所以站在火里不会一秒烧没；</li>
+     *   <li><b>不可恢复</b>：活着的时候绝不回血；</li>
+     *   <li>扣到 0 → <b>变回掉落物</b>，<b>不碎裂</b>（不触发 {@code BallShatterDrops}）、<b>不变形</b>。</li>
+     * </ul>
+     *
+     * <p>⚠️ <b>流星锤头完全不参与</b>：它的耐久走自己那套，被砍不该掉血。</p>
+     */
+    @Override
+    public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        if (this instanceof FlailHeadEntity) {
+            return false;
+        }
+        if (!this.isAlive() || this.isRemoved() || this.isInvulnerableToBase(source) || amount <= 0.0F) {
+            return false;
+        }
+
+        // ---- 【导电】免疫雷电（作者 2026-12-08）----
+        // 闪电对球本来就会造成 5 点伤害 + 8 秒着火，导电球显然不该被雷劈伤。
+        // 注意：被雷劈时那次「扣 1 点球耐久」是 BallConduction.onEntityJoin 干的，照常生效。
+        if (this.hasActiveConduction()
+                && (source.is(DamageTypeTags.IS_LIGHTNING)
+                        || source.is(net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT))) {
+            return false;
+        }
+        // ---- 【透镜】免疫火焰（作者 2026-12-08）----
+        if (this.hasActiveLens() && source.is(DamageTypeTags.IS_FIRE)) {
+            return false;
+        }
+
+        if (this.hiddenHpHurtCooldown > 0) {
+            return false;
+        }
+        if (this.hiddenHp < 0) {
+            this.hiddenHp = Config.ballHiddenMaxHp();
+        }
+
+        // ---- 扣血：**无论伤害大小，一次只扣 1 点** ----
+        this.hiddenHp = Math.max(0, this.hiddenHp - 1);
+        this.hiddenHpHurtCooldown = HIDDEN_HP_HURT_GAP;
+        this.markHurt();
+
+        // ---- 左键 / 武器攻击的微小推力 ----
+        Entity attacker = source.getEntity();
+        if (attacker != null && this.hiddenHp > 0) {
+            Vec3 push = this.hitPushDirection(attacker);
+            double strength = Config.ballHitPushStrength();
+            this.setDeltaMovement(
+                    this.getDeltaMovement().x + push.x * strength,
+                    this.getDeltaMovement().y + 0.08D,
+                    this.getDeltaMovement().z + push.z * strength);
+            if (this.isSettled()) {
+                this.setSettled(false);   // 静止的球被打一下就滚起来
+            }
+            this.level().playSound(null, this.getX(), this.getY(), this.getZ(),
+                    SoundEvents.WOOD_HIT, SoundSource.NEUTRAL, 0.4F, 1.8F);
+        }
+
+        // ---- 血量归零：变回掉落物（不是碎裂！）----
+        if (this.hiddenHp <= 0) {
+            ItemStack drop = this.getItem().copyWithCount(1);
+            // 保留真实剩余耐久 —— 否则「打成掉落物再捡起来」等于白刷满耐久
+            BallItem.applyToughness(drop, this.getToughness());
+            this.spawnAtLocation(level, drop, 0.1F);
+            // ⚠️ 走 discard 而不是碎裂路径：**不触发 BallShatterDrops、不触发【变形】**
+            this.discard();
+        }
+        return true;
+    }
+
+    /**
+     * 攻击者 → 球心的<b>水平</b>单位向量；两者几乎重合时退回攻击者的视线水平方向。
+     *
+     * <p>为什么不能用「球心 → 攻击者」：那样球会被**推向攻击者**，看起来像被吸过去。</p>
+     */
+    private Vec3 hitPushDirection(Entity attacker) {
+        Vec3 away = new Vec3(this.getX() - attacker.getX(), 0.0D, this.getZ() - attacker.getZ());
+        if (away.lengthSqr() < 1.0E-4D) {
+            Vec3 look = attacker.getLookAngle();
+            away = new Vec3(look.x, 0.0D, look.z);
+            if (away.lengthSqr() < 1.0E-4D) {
+                return Vec3.ZERO;
+            }
+        }
+        return away.normalize();
+    }
+
+    /**
+     * 【透镜】的火焰免疫 —— 覆写它之后，球在火 / 岩浆 / 烫脚方块里既不受伤也不显示着火动画。
+     */
+    @Override
+    public boolean fireImmune() {
+        return this.hasActiveLens() || super.fireImmune();
+    }
+
+    /**
+     * 被闪电劈中 —— 【导电】激活的球直接免掉。
+     *
+     * <p>原版 {@code Entity.thunderHit} 会给 5 点伤害 + 8 秒着火。导电球是「避雷针」，
+     * 被劈本来就该只是把雷引过来，不该自己挨伤。</p>
+     */
+    @Override
+    public void thunderHit(ServerLevel level, net.minecraft.world.entity.LightningBolt lightning) {
+        if (this.hasActiveConduction()) {
+            return;
+        }
+        super.thunderHit(level, lightning);
     }
 }

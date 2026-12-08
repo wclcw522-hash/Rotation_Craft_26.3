@@ -12,6 +12,21 @@ import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.entity.animal.golem.SnowGolem;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.allay.Allay;
+import net.minecraft.world.entity.animal.dolphin.Dolphin;
+import net.minecraft.world.entity.animal.equine.Llama;
+import net.minecraft.world.entity.animal.fish.AbstractFish;
+import net.minecraft.world.entity.animal.fish.Pufferfish;
+import net.minecraft.world.entity.animal.fox.Fox;
+import net.minecraft.world.entity.animal.goat.Goat;
+import net.minecraft.world.entity.animal.nautilus.AbstractNautilus;
+import net.minecraft.world.entity.animal.panda.Panda;
+import net.minecraft.world.entity.animal.squid.Squid;
+import net.minecraft.world.entity.ambient.AmbientCreature;
+import javax.annotation.Nullable;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -108,7 +123,7 @@ public final class BallIlluminate {
      * @param level   服务端世界
      * @param ballPos 球心（棱锥的顶点）
      */
-    public static void tick(ServerLevel level, Vec3 ballPos) {
+    public static void tick(ServerLevel level, Vec3 ballPos, @Nullable Entity owner) {
         double groundY = findGroundY(level, ballPos);
         if (Double.isNaN(groundY)) {
             return;   // 下面没有可站的地面（悬空在虚空上）
@@ -145,12 +160,12 @@ public final class BallIlluminate {
             //
             // 只在**颜色变化时**才写 —— 这是个 .sync 附件，每刻无条件写会把同步包刷爆。
             // 中立怪被打之后 factionColor 会从黄变红，那一瞬间就会同步改色。
-            int color = factionColor(target);
+        int color = factionColor(level, target, owner);
             if (target.getData(ModAttachments.ILLUMINATE_COLOR.get()) != color) {
                 target.setData(ModAttachments.ILLUMINATE_COLOR.get(), color);
             }
 
-            emitFactionParticles(level, target);
+            emitFactionParticles(level, target, owner);
         }
     }
 
@@ -201,8 +216,8 @@ public final class BallIlluminate {
     }
 
     /** 按阵营给生物裹一层对应颜色的粒子 */
-    private static void emitFactionParticles(ServerLevel level, LivingEntity target) {
-        int color = factionColor(target);
+    private static void emitFactionParticles(ServerLevel level, LivingEntity target, @Nullable Entity owner) {
+        int color = factionColor(level, target, owner);
         AABB box = target.getBoundingBox();
         var random = target.getRandom();
         for (int i = 0; i < PARTICLES_PER_ENTITY; i++) {
@@ -214,38 +229,146 @@ public final class BallIlluminate {
     }
 
     /**
-     * 阵营 → 颜色。
+     * 阵营 → 颜色（作者 2026-12-08 重写）。
      *
-     * <p>判据（作者指定三类，这里给出具体怎么归）：</p>
+     * <h2>为什么必须带 owner</h2>
+     * <p>「中立」这件事**不是生物自身的属性，而是它和你当前的关系**：</p>
      * <ul>
-     *   <li><b>红</b>：实现了 {@link Enemy} 的敌对生物，或任何<b>当前有攻击目标</b>的生物
-     *       （后者就是「有仇恨的中立生物」，比如被打过的猪）</li>
-     *   <li><b>蓝</b>：村民及其变体、铜傀儡、雪傀儡、已驯服的宠物、玩家</li>
-     *   <li><b>黄</b>：其余（猪、牛、羊、流浪商人、无仇恨铁傀儡这类中立）</li>
+     *   <li>铁傀儡被僵尸打了会去揍僵尸 —— 对你是蓝的，对僵尸是红的；</li>
+     *   <li>没惹怒的末影人、僵尸猪灵、河豚是中立的；</li>
+     *   <li>猪、牛、羊这些纯无害动物从来没想伤害谁。</li>
      * </ul>
+     * <p>旧实现只判「实现了 {@link Enemy}」+「有攻击目标」，于是
+     * <b>锁着僵尸的铁傀儡、帮主人咬怪的驯服狼全被刷成红光</b> —— 那是错的。</p>
+     *
+     * <h2>五级判定顺序（顺序本身就很重要）</h2>
+     * <ol>
+     *   <li><b>中立型</b>（{@link NeutralMob}、河豚、羊驼、山羊、熊猫、狐狸、海豚、鹦鹉螺）：
+     *       对掷出者有攻击意图 → 红；否则 → <b>黄</b>。
+     *       <b>必须先判</b>，否则铁傀儡（实现了 {@code NeutralMob} 但可能同时被别的机制算成 Enemy）
+     *       和打怪的铁傀儡会误红。</li>
+     *   <li><b>原生敌对</b>（{@link Enemy}）→ 红。</li>
+     *   <li><b>其它生物对掷出者有明确攻击意图</b>（第三方模组的中立怪在打你）→ 红。</li>
+     *   <li><b>友好</b>（{@link #isFriendly}）→ 蓝。</li>
+     *   <li>其余未分类 → 黄（兜底）。</li>
+     * </ol>
      */
-    public static int factionColor(LivingEntity entity) {
+    public static int factionColor(ServerLevel level, LivingEntity entity, @Nullable Entity owner) {
+        // ① 中立型：只有真在打你才红，否则稳稳黄光
+        if (isNeutralMob(entity) && !isFriendly(entity)) {
+            return isHostileToOwner(level, entity, owner) ? COLOR_HOSTILE : COLOR_NEUTRAL;
+        }
+        // ② 原生敌对
         if (entity instanceof Enemy) {
             return COLOR_HOSTILE;
         }
-        if (entity instanceof Mob mob && mob.getTarget() != null && mob.getTarget().isAlive()) {
+        // ③ 其它非 Enemy 生物，只要确实在攻击掷出者
+        if (isHostileToOwner(level, entity, owner)) {
             return COLOR_HOSTILE;
         }
+        // ④ 友好
         if (isFriendly(entity)) {
             return COLOR_FRIENDLY;
         }
+        // ⑤ 兜底
         return COLOR_NEUTRAL;
     }
 
-    /** 友好生物 —— 原版没有统一接口，按「会不会主动帮玩家 / 是不是自己人」列出来（铜傀儡归为友好，铁傀儡归为中立） */
-    public static boolean isFriendly(LivingEntity entity) {
-        if (entity instanceof AbstractVillager || entity instanceof CopperGolem || entity instanceof SnowGolem) {
+    /**
+     * <b>这只生物是不是「中立型」</b> —— 平时不主动惹人、但被惹了会还手（作者 2026-12-08）。
+     *
+     * <p>{@link NeutralMob} 覆盖铁傀儡、未驯服狼、蜜蜂、北极熊、末影人、僵尸猪灵 ——
+     * 注意<b>已驯服的 {@link TamableAnimal} 不算中立</b>，它属于友好分支。</p>
+     *
+     * <p>剩下这些原版没有统一接口，但行为上确实是「不惹就不打、惹了就还手」：
+     * 河豚（戳它会中毒）、羊驼与商人羊驼（吐口水）、山羊（顶人）、熊猫（会反击）、
+     * 狐狸、海豚、鹦鹉螺。</p>
+     */
+    public static boolean isNeutralMob(LivingEntity entity) {
+        if (entity instanceof NeutralMob) {
             return true;
         }
         if (entity instanceof TamableAnimal tamable && tamable.isTame()) {
+            return false;   // 已驯服的宠物归友好，不当中立
+        }
+        return entity instanceof Pufferfish
+                || entity instanceof Llama
+                || entity instanceof Goat
+                || entity instanceof Panda
+                || entity instanceof Fox
+                || entity instanceof Dolphin
+                || entity instanceof AbstractNautilus;
+    }
+
+    /**
+     * <b>这只生物此刻是否对掷出者有明确的攻击意图</b>（作者 2026-12-08）。
+     *
+     * <p>三条判据任一成立即可：</p>
+     * <ol>
+     *   <li>{@code getTarget()} 就是掷出者；</li>
+     *   <li>{@link NeutralMob#isAngryAt} —— 原生覆盖铁傀儡、狼、蜜蜂、北极熊、末影人、僵尸猪灵；</li>
+     *   <li>走 {@code Brain} AI 的生物（猪灵、山羊等）把掷出者记在 {@code ATTACK_TARGET} 记忆里。</li>
+     * </ol>
+     *
+     * <p>⚠️ 掷出者不是 {@link LivingEntity}（比如发射器发射的球）时一律返回 {@code false} ——
+     * 没有「谁」可言，谈不上敌意。</p>
+     */
+    public static boolean isHostileToOwner(ServerLevel level, LivingEntity entity, @Nullable Entity owner) {
+        if (!(entity instanceof Mob mob) || !(owner instanceof LivingEntity ownerLiving)) {
+            return false;
+        }
+        LivingEntity target = mob.getTarget();
+        if (target != null && target.isAlive() && target.getUUID().equals(ownerLiving.getUUID())) {
             return true;
         }
-        return entity instanceof Player;
+        if (mob instanceof NeutralMob neutral && neutral.isAngryAt(ownerLiving, level)) {
+            return true;
+        }
+        var brain = mob.getBrain();
+        if (brain != null && brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) {
+            var memTarget = brain.getMemory(MemoryModuleType.ATTACK_TARGET);
+            if (memTarget.isPresent() && memTarget.get().isAlive()
+                    && memTarget.get().getUUID().equals(ownerLiving.getUUID())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 友好生物 —— 原版没有统一接口，按「会不会主动帮玩家 / 是不是自己人」列出来
+     * （铜傀儡归为友好，铁傀儡归为中立 —— 见 {@link #isNeutralMob}）。
+     *
+     * <p>作者 2026-12-08 补充：<b>无害鱼类（非河豚）、鱿鱼、蝙蝠、以及其余被动动物</b>
+     * 都该是蓝光友好 —— 它们从设计上就不可能伤害谁。
+     * 会反击的那些（羊驼、山羊、熊猫、狐狸、海豚等）已经在 {@link #isNeutralMob} 里被截住，
+     * 所以这里剩下的 {@link Animal} 都是纯无害的（猪、牛、羊、鸡、兔、马、海龟、青蛙、
+     * 美西螈、嗅探兽、炽足兽、骆驼……）。</p>
+     */
+    public static boolean isFriendly(LivingEntity entity) {
+        if (entity instanceof Player) {
+            return true;
+        }
+        if (entity instanceof AbstractVillager || entity instanceof CopperGolem || entity instanceof SnowGolem) {
+            return true;
+        }
+        if (entity instanceof Allay) {
+            return true;
+        }
+        if (entity instanceof TamableAnimal tamable) {
+            return tamable.isTame();
+        }
+        // 无害鱼类：鳕鱼 / 鲑鱼 / 热带鱼（河豚已在 isNeutralMob 里归中立）
+        if (entity instanceof AbstractFish && !(entity instanceof Pufferfish)) {
+            return true;
+        }
+        if (entity instanceof Squid) {
+            return true;   // 鱿鱼 / 发光鱿鱼
+        }
+        if (entity instanceof AmbientCreature) {
+            return true;   // 蝙蝠
+        }
+        return entity instanceof Animal;
     }
 
     /**

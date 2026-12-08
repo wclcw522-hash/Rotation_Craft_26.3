@@ -292,6 +292,22 @@ public final class BallHeatHandler {
      * <p>判定看方块注册名里有没有 {@code raw}（原版的粗铁块 / 粗铜块 / 粗金块都是
      * {@code raw_iron_block} 之类），模组按惯例命名的粗矿块同样适用。</p>
      */
+    /**
+     * <b>这个方块的热量上限</b> —— 给 Jade 显示进度条用（作者 2026-12-08）。
+     *
+     * <p>与 {@code onServerTick} 里那两条结算分支保持同一口径：</p>
+     * <ul>
+     *   <li>可破坏的金属矿 / 粗矿块 → {@code heatBreakThreshold × thresholdMultiplier}</li>
+     *   <li>其它方块 → 固定 {@code heatBlockMax} 封顶、永不破坏</li>
+     * </ul>
+     */
+    public static float blockHeatLimit(ServerLevel level, BlockState state) {
+        if (BallProspecting.isBreakableOre(level, state)) {
+            return Config.heatBreakThreshold() * thresholdMultiplier(state);
+        }
+        return Config.heatBlockMax();
+    }
+
     private static float thresholdMultiplier(BlockState state) {
         String path = state.getBlock().builtInRegistryHolder().key().identifier().getPath();
         return path.contains("raw") ? Config.heatRawBlockMultiplier() : 1.0F;
