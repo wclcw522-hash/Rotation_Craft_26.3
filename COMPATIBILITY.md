@@ -46,6 +46,21 @@
 
 技术上按依赖特性分流，确保缺失时不引发类加载崩溃：**JEI / Curios** 走 `compileOnly`（仅开发环境 `localRuntime` 加载）+ `ModList.isLoaded()` 运行时守卫（其中 Curios 的类引用均隔离在独立类中懒加载）；**IPN** 走纯反射探测；**AppleSkin** 仅挂 `localRuntime` 测试环境不写死依赖；未启用的 **Artifacts** 预留接口通过字符串 id 与存在性校验兜底。
 
+### 运行时扩展接口：`BallBreakerTier`【破坏王】挖掘力
+
+第三方模组可以在 `FMLCommonSetupEvent` 里注册**高于原版下界合金**的挖掘等级，本模组零改代码即可识别：
+
+```java
+BallBreakerTier.registerBallPickaxeTier(myBall, 5);           // 某颗球 → 5 级
+BallBreakerTier.registerBallTierResolver(item -> tier);      // 按标签 / 材质动态算
+BallBreakerTier.registerTierRule(5, state -> allowed);        // 自定义可破判据
+BallBreakerTier.registerTierIncorrectTag(5, myIncorrectTag);  // 用「挖不动」标签
+BallBreakerTier.registerTierMaterial(5, myToolMaterial);      // 用 ToolMaterial
+```
+
+等级不设上限（原版用到 4）。只注册球等级而没注册同级规则时会自动向下回退到
+不超过它的最高已注册等级，不会崩。
+
 
 ## 已知未完成项
 
