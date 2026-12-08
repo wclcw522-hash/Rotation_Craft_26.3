@@ -115,6 +115,39 @@ public final class BallFragments {
      */
     private static volatile List<Item> sourcesCache;
 
+    /**
+     * <b>这颗「球」实际由哪些球材质组成</b>（作者 2026-12-08）。
+     *
+     * <p>完整球就是它自己；组合球要拆开看它由哪几颗拼成 ——
+     * 【破坏王】的挖掘力就是按这个列表取「最高等级」算的，
+     * 否则含钻石的组合球会被当成「没有镐材质」。</p>
+     *
+     * @param stack 球物品栈（组合球 / 完整球 / 流星锤里取出的内嵌球都适用）
+     * @return 组件球物品列表；不是球时返回只含自身的那一项
+     */
+    public static List<Item> componentBallsOf(net.minecraft.world.item.ItemStack stack) {
+        if (stack.isEmpty()) {
+            return List.of();
+        }
+        if (stack.is(ModItems.COMBO_BALL.get())) {
+            String raw = stack.getOrDefault(ModComponents.COMBO_SOURCES.get(), "");
+            if (raw.isEmpty()) {
+                return List.of();
+            }
+            List<Integer> indexes = parseIndexes(raw);
+            List<Item> all = sources();
+            List<Item> out = new java.util.ArrayList<>(indexes.size());
+            for (int idx : indexes) {
+                // 存档里可能残留越界下标（老版本切掉的球），别让它把整颗球算崩
+                if (idx >= 0 && idx < all.size()) {
+                    out.add(all.get(idx));
+                }
+            }
+            return out;
+        }
+        return List.of(stack.getItem());
+    }
+
     public static List<Item> sources() {
         if (sourcesCache == null) {
             sourcesCache = List.of(

@@ -11,6 +11,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.entity.monster.Enemy;
 import com.mcmodworkspace.rotationcraft.BallBehavior;
+import com.mcmodworkspace.rotationcraft.BallBreakerTier;
 import com.mcmodworkspace.rotationcraft.BallDamageTypes;
 import com.mcmodworkspace.rotationcraft.BallExtraTraits;
 import com.mcmodworkspace.rotationcraft.BallIlluminate;
@@ -3638,13 +3639,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (state.isAir()) {
             return false;
         }
-        // 硬度 < 0 = 原版定义的「不可破坏」（基岩等），球不该越过这条线
-        if (state.getDestroySpeed(level, pos) < 0.0F) {
-            return false;
-        }
-        // 【破坏王】的挖掘能力**等同钻石工具**（镐 / 斧 / 锹，作者 2026-10-10 指定）：
-        // 只有「三种钻石工具之一能挖」且「不要求下界合金等级」的方块才砸得动。
-        if (!canBreakLikeDiamond(state)) {
+        // 【破坏王】的挖掘力 = **组件里最高镐材质等级 − 1**（作者 2026-12-08）。
+        // 完整钻石球 / 含钻石组合球 = 铁镐级；木球金球 = 空手级；基岩之类的硬度 < 0
+        // 由 BallBreakerTier.canBreak 内部兜住，这里不再重复判。
+        // 第三方模组可通过 BallBreakerTier 注册高于下界合金的等级，零改代码接入。
+        if (!BallBreakerTier.canBreak(level, pos, state, this.getItem())) {
             return false;
         }
         if (!level.destroyBlock(pos, true)) {
@@ -3716,30 +3715,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
         BlockPos pos = hit.getBlockPos();
         return level.getBlockState(pos).isAir() ? null : pos;
-    }
-
-    /**
-     * 【破坏王】的挖掘能力判定 —— <b>等同钻石工具（镐 / 斧 / 锹）</b>（作者 2026-10-10 指定）。
-     *
-     * <p>判据全走原版标签，不硬编码方块：</p>
-     * <ul>
-     *   <li>{@code MINEABLE_WITH_*} —— 三种钻石工具之一挖得动的那种方块</li>
-     *   <li>{@code INCORRECT_FOR_DIAMOND_TOOL} —— 原版定义的「钻石工具挖不动」，挖不了的就不砸</li>
-     * </ul>
-     *
-     * <p>⚠️ 26.2 里**没有** {@code NEEDS_NETHERITE_TOOL} 这个常量（只有 NEEDS_STONE / IRON /
-     * DIAMOND + 一组 INCORRECT_FOR_*）。要表达「钻石级的挖掘能力」就用
-     * {@code INCORRECT_FOR_DIAMOND_TOOL} 取反 —— 这正是原版自己判定工具够不够格的方式。</p>
-     */
-    private static boolean canBreakLikeDiamond(BlockState state) {
-        boolean rightTool = state.is(BlockTags.MINEABLE_WITH_PICKAXE)
-                || state.is(BlockTags.MINEABLE_WITH_AXE)
-                || state.is(BlockTags.MINEABLE_WITH_SHOVEL);
-        if (!rightTool) {
-            return false;
-        }
-        // 「钻石工具挖不动」的方块（黑曜石、远古残骸那类）砸不动；其余都可以
-        return !state.is(BlockTags.INCORRECT_FOR_DIAMOND_TOOL);
     }
 
     /**
@@ -4082,7 +4057,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                         net.minecraft.world.phys.Vec3.ZERO, owner, this.piercesArmor());
             }
             if (prof.hasBreaker()) {
-                level.destroyBlock(this.stickBlockPos, false, owner);
+                // 【粘附】+【破坏王】走**同一套**挖掘力规则（作者 2026-12-08）：
+                // 原先是无条件强拆 —— 那意味着粘在基岩上也能把基岩拆掉。
+                if (BallBreakerTier.canBreak(level, this.stickBlockPos,
+                        level.getBlockState(this.stickBlockPos), this.getItem())) {
+                    level.destroyBlock(this.stickBlockPos, false, owner);
+                }
             }
             if (prof.transmuteChance() > BallBehavior.NOT_TRANSMUTE) {
                 BallTransmute.transmute(level, new BlockHitResult(this.stickAnchorPos,

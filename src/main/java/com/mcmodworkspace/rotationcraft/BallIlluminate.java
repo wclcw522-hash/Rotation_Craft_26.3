@@ -124,28 +124,56 @@ public final class BallIlluminate {
      * @param ballPos 球心（棱锥的顶点）
      */
     public static void tick(ServerLevel level, Vec3 ballPos, @Nullable Entity owner) {
-        double groundY = findGroundY(level, ballPos);
-        if (Double.isNaN(groundY)) {
-            return;   // 下面没有可站的地面（悬空在虚空上）
-        }
-        double height = ballPos.y - groundY;
-        if (height < MIN_HEIGHT) {
-            return;   // 球几乎贴地了，锥体退化成一条线，没意义
-        }
-        double halfDiagonal = height * SPREAD;
+        // #### 判定区 = 三个部分的并集（作者 2026-12-08 加了第三部分）####
+        //
+        //   ① 倒扣正四棱锥（球心 → 地面）
+        //   ② 地面以下 PRISM_DEPTH 格的正四棱柱（横截面同锥底）
+        //   ③ **以球心为中心、半径 illuminateSphereRadius 的球体**
+        //
+        // ⚠️⚠️ 第 ③ 部分的存在意味着：**绝对不能**在「没有地面」或「球几乎贴地」时直接 return。
+        //      旧的实现遇到 groundY 是 NaN（悬在虚空上）或 height < MIN_HEIGHT（贴地/落地静止）
+        //      就直接返回了 —— 那会让球体那一半完全失效。贴地的球一样该照亮身边 5 格。
+        double sphereRadius = Config.illuminateSphereRadius();
+        double sphereRadiusSqr = sphereRadius * sphereRadius;
 
-        // 用锥体外接立方体粗筛，再做精确的锥内判定
-        double reach = Math.max(halfDiagonal, 1.0D);
-        AABB box = new AABB(
-                ballPos.x - reach, groundY - PRISM_DEPTH - 1.0D, ballPos.z - reach,
-                ballPos.x + reach, ballPos.y + 1.0D, ballPos.z + reach);
+        double groundY = findGroundY(level, ballPos);
+        double height = Double.isNaN(groundY) ? 0.0D : (ballPos.y - groundY);
+        boolean hasCone = !Double.isNaN(groundY) && height >= MIN_HEIGHT;
+        double halfDiagonal = hasCone ? height * SPREAD : 0.0D;
+
+        if (!hasCone && sphereRadius <= 0.0D) {
+            return;   // 既没有锥体、球体半径也被关掉了 —— 那才真的没事可做
+        }
+
+        // ---- 粗筛 AABB：球体包围盒 ∪（有锥时的）锥+棱柱包围盒 ----
+        double minX = ballPos.x - sphereRadius;
+        double minY = ballPos.y - sphereRadius;
+        double minZ = ballPos.z - sphereRadius;
+        // ⚠️ maxY 必须含**球上方** sphereRadius —— 写成 ballPos.y + 1.0 会把上半球切掉
+        double maxX = ballPos.x + sphereRadius;
+        double maxY = ballPos.y + sphereRadius;
+        double maxZ = ballPos.z + sphereRadius;
+        if (hasCone) {
+            double reach = Math.max(halfDiagonal, 1.0D);
+            minX = Math.min(minX, ballPos.x - reach);
+            minY = Math.min(minY, groundY - PRISM_DEPTH - 1.0D);
+            minZ = Math.min(minZ, ballPos.z - reach);
+            maxX = Math.max(maxX, ballPos.x + reach);
+            maxY = Math.max(maxY, ballPos.y + 1.0D);
+            maxZ = Math.max(maxZ, ballPos.z + reach);
+        }
+        AABB box = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
 
         List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class, box);
         for (LivingEntity target : nearby) {
             if (!target.isAlive()) {
                 continue;
             }
-            if (!insideRegion(ballPos, groundY, halfDiagonal, target)) {
+            // 两区域取并集 —— **落在任一区域内就照亮**
+            boolean inSphere = sphereRadius > 0.0D
+                    && target.getBoundingBox().distanceToSqr(ballPos) <= sphereRadiusSqr;
+            boolean inConeOrPrism = hasCone && insideRegion(ballPos, groundY, halfDiagonal, target);
+            if (!inSphere && !inConeOrPrism) {
                 continue;
             }
 
@@ -155,12 +183,11 @@ public final class BallIlluminate {
             target.addEffect(new MobEffectInstance(
                     MobEffects.GLOWING, GLOW_TICKS, 0, false, false, false));
 
-
             // ===== 阵营染色：让客户端把那圈描边画成蓝 / 黄 / 红（作者 2026-12-08）=====
             //
             // 只在**颜色变化时**才写 —— 这是个 .sync 附件，每刻无条件写会把同步包刷爆。
             // 中立怪被打之后 factionColor 会从黄变红，那一瞬间就会同步改色。
-        int color = factionColor(level, target, owner);
+            int color = factionColor(level, target, owner);
             if (target.getData(ModAttachments.ILLUMINATE_COLOR.get()) != color) {
                 target.setData(ModAttachments.ILLUMINATE_COLOR.get(), color);
             }

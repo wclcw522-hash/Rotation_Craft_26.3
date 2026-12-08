@@ -107,6 +107,7 @@ public final class Config {
     private static final ModConfigSpec.IntValue NURTURE_TICKS;
     private static final ModConfigSpec.IntValue SEAL_PLAYER_TICKS;
     private static final ModConfigSpec.IntValue SEAL_MOB_TICKS;
+    private static final ModConfigSpec.DoubleValue ILLUMINATE_SPHERE_RADIUS;
 
     // 【尖刺】
     private static final ModConfigSpec.IntValue SPIKE_COUNT;
@@ -463,6 +464,8 @@ public final class Config {
                 .defineInRange("sealPlayerTicks", 60, 0, 200000);
         SEAL_MOB_TICKS = b.comment("【封印】对生物的持续时间（刻）")
                 .defineInRange("sealMobTicks", 200, 0, 200000);
+        ILLUMINATE_SPHERE_RADIUS = b.comment("【照明】以球心为中心的球体照明半径（格）")
+                .defineInRange("illuminateSphereRadius", 5.0D, 0.0D, 64.0D);
         b.pop();
 
         b.comment("【尖刺】").push("spike");
@@ -955,6 +958,7 @@ public final class Config {
     public static int nurtureTicks() { return NURTURE_TICKS.get(); }
     public static int sealPlayerTicks() { return SEAL_PLAYER_TICKS.get(); }
     public static int sealMobTicks() { return SEAL_MOB_TICKS.get(); }
+    public static double illuminateSphereRadius() { return ILLUMINATE_SPHERE_RADIUS.get(); }
 
     public static int spikeCount() { return SPIKE_COUNT.get(); }
     public static double spikeAngleDeg() { return SPIKE_ANGLE_DEG.get(); }
