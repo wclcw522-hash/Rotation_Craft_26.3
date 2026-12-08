@@ -32,9 +32,10 @@ import net.minecraft.world.level.Level;
  * {@link BallProjectile#setLaunchMultiplier} 那条射程换算，极速直接叠在初速度上。
  * 两者是<b>相乘</b>的，同时附上会叠得更远。</p>
  *
- * <p>⚠️ 两者都<b>只放大射程</b>，不放大伤害：命中伤害是
- * {@code 基础伤害 × (击中速度 / 实际出手速度)}，而这两个倍率会一起进
- * {@link BallProjectile#shoot} 记下的实际出手速度 —— 出手瞬间比值恒为 1。</p>
+ * <p>⚠️ 两者都<b>同时放大伤害</b>（作者 2026-12-08 改口径）：命中伤害是
+ * {@code 基础伤害 × (击中速度 / 基础物理速度)}，分母是<b>基础物理速度</b>
+ * （{@code profile.physicalVelocity()}），<b>不含</b>蓄力与附魔倍率 ——
+ * 所以它们抬高速度就直接放大伤害，不再是「只放大射程」。</p>
  */
 public final class ModEnchantments {
 

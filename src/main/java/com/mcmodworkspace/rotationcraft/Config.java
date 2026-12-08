@@ -108,6 +108,7 @@ public final class Config {
     private static final ModConfigSpec.IntValue SEAL_PLAYER_TICKS;
     private static final ModConfigSpec.IntValue SEAL_MOB_TICKS;
     private static final ModConfigSpec.DoubleValue ILLUMINATE_SPHERE_RADIUS;
+    private static final ModConfigSpec.IntValue ILLUMINATE_GLOW_TICKS;
 
     // 【尖刺】
     private static final ModConfigSpec.IntValue SPIKE_COUNT;
@@ -241,7 +242,6 @@ public final class Config {
     // ==================================================================
     // crossbow —— 弩与弹药
     // ==================================================================
-    private static final ModConfigSpec.DoubleValue AMMO_DAMAGE_MULTIPLIER;
     private static final ModConfigSpec.DoubleValue ENDER_PEARL_AMMO_DAMAGE;
 
     // ==================================================================
@@ -466,6 +466,8 @@ public final class Config {
                 .defineInRange("sealMobTicks", 200, 0, 200000);
         ILLUMINATE_SPHERE_RADIUS = b.comment("【照明】以球心为中心的球体照明半径（格）")
                 .defineInRange("illuminateSphereRadius", 5.0D, 0.0D, 64.0D);
+        ILLUMINATE_GLOW_TICKS = b.comment("【照明】照亮后赋予发光效果的持续时间（刻）")
+                .defineInRange("illuminateGlowTicks", 80, 1, 200000);
         b.pop();
 
         b.comment("【尖刺】").push("spike");
@@ -707,8 +709,6 @@ public final class Config {
 
         // ------------------------------------------------------ crossbow
         b.comment("弩与弹药").push("crossbow");
-        AMMO_DAMAGE_MULTIPLIER = b.comment("球当弹药时的伤害倍率")
-                .defineInRange("ammoDamageMultiplier", 2.0D, 0.0D, 64.0D);
         ENDER_PEARL_AMMO_DAMAGE = b.comment("末影珍珠当弹药时的伤害")
                 .defineInRange("enderPearlAmmoDamage", 5.0D, 0.0D, 1000.0D);
         b.pop();
@@ -959,6 +959,7 @@ public final class Config {
     public static int sealPlayerTicks() { return SEAL_PLAYER_TICKS.get(); }
     public static int sealMobTicks() { return SEAL_MOB_TICKS.get(); }
     public static double illuminateSphereRadius() { return ILLUMINATE_SPHERE_RADIUS.get(); }
+    public static int illuminateGlowTicks() { return ILLUMINATE_GLOW_TICKS.get(); }
 
     public static int spikeCount() { return SPIKE_COUNT.get(); }
     public static double spikeAngleDeg() { return SPIKE_ANGLE_DEG.get(); }
@@ -1076,7 +1077,6 @@ public final class Config {
     public static int flailRecoverLockTicks() { return FLAIL_RECOVER_LOCK_TICKS.get(); }
 
     // ---------- crossbow ----------
-    public static float ammoDamageMultiplier() { return AMMO_DAMAGE_MULTIPLIER.get().floatValue(); }
     public static float enderPearlAmmoDamage() { return ENDER_PEARL_AMMO_DAMAGE.get().floatValue(); }
 
     // ---------- heat ----------

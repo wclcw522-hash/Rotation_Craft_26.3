@@ -769,13 +769,15 @@ public class FlailHeadEntity extends BallProjectile {
         //
         //   作者实测：「满蓄力打怪只有四五点伤害，偶尔能打出来 11 血」。
         //
-        //   根因：`impactDamage()` 算的是 `damage × (击中瞬间速度 / 出手速度)`。
+        //   根因：`impactDamage()` 算的是 `damage × (击中瞬间速度 / 基础物理速度)`。
         //   球那样设计是因为弹道球飞得越远越慢、伤害自然该掉；但**锤头是近战武器** ——
         //   满蓄力甩出去打中谁，伤害就该是满的，不该因为飞了十几格（重力 + 阻力衰减）
         //   就砍到 40%。
         //
-        //   这里让 FLYING / RETURNING 阶段的「等效速度」恒等于**出手速度**：
-        //   ratio = launchSpeed / launchSpeed = 1 ⇒ 伤害恒为基础伤害（铁球 = 11）。
+        //   这里让 FLYING / RETURNING 阶段的「等效速度」恒等于**本锤头自己的出手速度**：
+        //   飞行途中不再随阻力衰减 ⇒ 伤害不会一路掉。
+        //   （作者 2026-12-08 更新口径：分母改成 `profile.physicalVelocity()` 之后，
+        //     蓄力抬高的是锤头自己的出手速度，ratio 会 > 1 —— 满蓄力更疼，这正是要的效果。）
         if (this.launchSpeed > 1.0E-4D) {
             return this.launchSpeed;
         }

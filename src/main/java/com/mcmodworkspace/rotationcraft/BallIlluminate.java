@@ -61,7 +61,7 @@ import java.util.List;
  *
  * <h2>效果：区域内的生物被染色发光</h2>
  * <ul>
- *   <li>每在区内待 <b>1 tick</b>，就叠 <b>2 秒</b>的发光（持续待在区内＝一直亮着）</li>
+     *   <li>每在区内待 <b>1 tick</b>，就叠 <b>4 秒</b>的发光（持续待在区内＝一直亮着；时长可配置）</li>
  *   <li>颜色按阵营区分：<b>友好 → 蓝</b>、<b>中立 → 黄</b>、<b>敌对 / 有仇恨 → 红</b></li>
  *   <li><b>对隐身与穿墙的目标同样有效</b> —— 全程不做视线检测，
  *       只按坐标判是否在锥内，所以躲墙后面、喝了隐身药水都照得出来</li>
@@ -102,8 +102,6 @@ public final class BallIlluminate {
      */
     private static final double PRISM_DEPTH = 60.0D;
 
-    /** 每次叠多少刻的发光（作者 2026-10-13 指定翻倍：2 秒） */
-    private static final int GLOW_TICKS = 40;
 
     /** 友好阵营的颜色（蓝） */
     public static final int COLOR_FRIENDLY = 0x4A90FF;
@@ -178,10 +176,10 @@ public final class BallIlluminate {
             }
 
             // 【照明】触发概率（当前 100% 必触发；以后调这个常量即可）
-            // 叠 2 秒发光（作者 2026-10-13 指定翻倍）。每 tick 都会走到：
-            // 等价于「只要还在区内就一直亮着，离开后 2 秒熄灭」。
+            // 叠发光（默认 4 秒 = 80 刻，可配置）。每 tick 都会走到：
+            // 等价于「只要还在区内就一直亮着，离开后 4 秒熄灭」。
             target.addEffect(new MobEffectInstance(
-                    MobEffects.GLOWING, GLOW_TICKS, 0, false, false, false));
+                    MobEffects.GLOWING, Config.illuminateGlowTicks(), 0, false, false, false));
 
             // ===== 阵营染色：让客户端把那圈描边画成蓝 / 黄 / 红（作者 2026-12-08）=====
             //

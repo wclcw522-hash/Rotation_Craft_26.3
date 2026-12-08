@@ -928,15 +928,17 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * **不要上限**（参考原版箭矢的直算思路）。所以这里就是最朴素的
      * {@code damage × (击中速度 / 出手速度)}，没有 clamp。</p>
      *
-     * <p>基准必须用「**实际出手速度**」（{@link #launchSpeed}，在 {@link #shoot} 里记的），
-     * 不能用 {@code profile.physicalVelocity()} —— 后者不含蓄力与附魔，
-     * 拿它当除数会让蓄力被算两次。</p>
+     * <p>基准改用「<b>基础物理速度</b>」{@code profile.physicalVelocity()}（作者 2026-12-08）——
+     * 也就是这颗球面板上【初速度】换算成格/刻的值（{@code launchSpeed × 0.15}），
+     * 与分子 {@code effectiveSpeed()} 同量纲，也与 {@code heatEfficiency()} 口径一致。</p>
+     *
+     * <p>所以手扔蓄力、弩的 3.15 高初速、【强弩】【极速】、幻翼俯冲加速 ——
+     * <b>全部统一通过 {@code 击中速度 / 基础物理速度} 自然结算</b>，
+     * 各发射路径不再需要额外的伤害预乘（那些预乘会和这里重复计算）。</p>
      */
     private float impactDamage() {
-        // 基准 = 实际出手速度。理论上不会缺；万一是没走 shoot 的路径就退回这颗球的正常出手速度。
-        double base = this.launchSpeed > 1.0E-4D
-                ? this.launchSpeed
-                : this.profile().physicalVelocity();
+        // 基准 = 这颗球的基础物理速度（panel 初速度 → 格/刻），与 effectiveSpeed() 同量纲
+        double base = this.profile().physicalVelocity();
         if (base <= 1.0E-4D) {
             return this.damage;
         }
@@ -958,18 +960,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // ⚠️ 已改回 debug —— 每命中一次打一条，会刷屏。
         //    而这条正好能把「基础伤害 / 出手速度 / 击中速度」三个量一次摊开。
         //    查清后改回 debug（原来就是 debug —— 每命中一次打一条，会刷屏）。
-        RotationCraft.LOGGER.debug("[ball] 命中伤害 {} = 基础 {} × 速度比 {}（击中速度 {} / 出手速度 {}）",
+        RotationCraft.LOGGER.debug("[ball] 命中伤害 {} = 基础 {} × 速度比 {}（击中速度 {} / 基础速度 {}）",
                 result, this.damage, ratio, hitSpeed, base);
         return result;
     }
 
-    /**
-     * 出手速度 —— 由 {@link #shoot} 自动记下，命中时当除数用。
-     *
-     * <p>默认 0 表示「还没记录过」，{@link #impactDamage()} 会退回按
-     * {@code profile.physicalVelocity()} 算。</p>
-     */
-    private double launchSpeed;
 
     private float damage = 3.0F;
 
@@ -1159,11 +1154,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         super.shoot(x, y, z, velocity * this.launchMultiplier, inaccuracy);
         // 记下「出手速度」—— 命中伤害要按「击中速度 / 出手速度」算（作者 2026-10-07 指定）。
         //
-        // 放在 shoot() 里而不是各个投掷点，是因为**玩家手扔、怪物投掷、弩发射全部走这里**：
-        // 一处记录就全覆盖，也不会漏掉附魔倍率（launchMultiplier 刚刚才乘进去）。
-        // 基准必须用「实际出手速度」而不是 profile.physicalVelocity()——
-        // 后者不含蓄力/附魔，拿它当除数会让蓄力被算两次。
-        this.launchSpeed = this.getDeltaMovement().length();
     }
 
     public int getPierceLevel() {

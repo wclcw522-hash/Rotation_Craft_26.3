@@ -22,11 +22,10 @@ import net.minecraft.world.level.Level;
  * <p>只认标签 {@code #rotation_craft:balls}，所以任何进标签的物品都能当弩弹药，无需改代码。</p>
  *
  * <p><b>伤害公式（弹药路径）</b>：<br>
- * {@code 命中伤害 = 初始伤害 × 2 × (击中速度 / 实际出手速度)}<br>
- * 除数是<b>实际出手速度</b> —— {@link BallProjectile#shoot} 里记下的 {@code launchSpeed}，
- * 已经含了强弩 / 极速的倍率，<b>不是</b>弩射普通箭的初速
- * {@code CROSSBOW_BASE_VELOCITY}。附魔倍率同时出现在分子（出手初速）与分母里，
- * 出手瞬间比值恒为 1 —— 所以<b>强弩只放大射程，不放大伤害</b>。</p>
+ * {@code 命中伤害 = 基础伤害 × 诸葛连弩倍率 × (击中速度 / 基础物理速度)}<br>
+ * 分母是<b>基础物理速度</b>（{@code profile.physicalVelocity()}，面板【初速度】换算成格/刻），
+ * <b>不含</b>蓄力与附魔倍率。所以弩的 3.15 初速、【强弩】【极速】——
+ * 全都是<b>抬高速度直接放大伤害</b>（作者 2026-12-08 改口径），不再是「只放大射程」。</p>
  */
 public final class BallAmmo {
 
@@ -36,14 +35,12 @@ public final class BallAmmo {
     /**
      * 弩射普通箭的初速 —— 原版 {@code CrossbowItem} 对非烟花弹药使用的 power 值（3.15）。
      *
-     * <p>⚠️ 它<b>不是</b>伤害公式里的除数：那条公式除的是<b>实际出手速度</b>
-     * （{@code launchSpeed}，含蓄力与附魔倍率）。本文件目前没有任何引用点，
+     * <p>⚠️ 它<b>不是</b>伤害公式里的除数：那条公式除的是<b>基础物理速度</b>
+     * （{@code profile.physicalVelocity()}）。本文件目前没有任何引用点，
      * 仅作数值记录保留。</p>
      */
     public static final float CROSSBOW_BASE_VELOCITY = 3.15F;
 
-    /** 弹药路径的伤害倍率（作者指定：×2） */
-    public static final float AMMO_DAMAGE_MULTIPLIER = 2.0F;
 
     /** 是否为本模组认可的「球」类弹药 */
     public static boolean isBall(ItemStack stack) {
@@ -376,11 +373,10 @@ public final class BallAmmo {
             weight = ModEnchantments.lightnessWeight(weight);
         }
 
-        // 弹药路径伤害：初始伤害 × 2，命中时再由 impactDamage() 乘 (击中速度 / 实际出手速度)。
-        // 强弩 / 极速抬高的是「出手速度」本身，分子分母同时变大而约掉 —— 只放大射程，不放大伤害。
-        // 【诸葛连弩】作者 2026-10-12 指定：每级降低 10% 最终伤害（3 级 = -30%）。
-        // 放在这里就是「最终伤害」——球之后按 impactDamage() 再乘速度比，基数已是削过的。
-        ball.setDamage(profile.damage() * Config.ammoDamageMultiplier()
+        // 伤害 = 基础伤害 × 【诸葛连弩】倍率 —— **不再乘 ×2**（作者 2026-12-08）。
+        // 速度增伤统一由 impactDamage() 按「击中速度 / 基础物理速度」结算，
+        // 弩的 3.15 初速与【强弩】【极速】都是抬高速度直接放大伤害。
+        ball.setDamage(profile.damage()
                 * ModEnchantments.repeaterDamageFactor(
                         ModEnchantments.repeaterCrossbowLevel(level, weapon)));
         ball.setWeight(weight);

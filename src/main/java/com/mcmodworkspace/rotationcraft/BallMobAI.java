@@ -1713,8 +1713,8 @@ public final class BallMobAI {
         ball.setToughness(BallItem.remainingToughness(ammo, BallBehavior.profileFor(ammo).toughness()));
         ball.setBounce(BallBehavior.profileFor(ammo).bounce());
         ball.setFromCrossbow(true);
-        // 弩弹药的伤害按同一套规则：基础伤害 × 2
-        ball.setDamage(BallBehavior.profileFor(ammo).damage() * BallAmmo.AMMO_DAMAGE_MULTIPLIER);
+        // 弩弹药的伤害：基础伤害即可 —— 速度增伤由 impactDamage() 按「击中速度 / 基础物理速度」结算
+        ball.setDamage(BallBehavior.profileFor(ammo).damage());
 
         level.addFreshEntity(ball);
         event.setCanceled(true); // 原版那支箭不要了
@@ -2003,8 +2003,8 @@ public final class BallMobAI {
         //    （见 AIM_LIFT_BASE / AIM_LIFT_PER_BLOCK / AIM_LIFT_MAX），只留一丝弧线。
         double lift = Math.min(Config.aimLiftMax(), Config.aimLiftBase() + horizontal * Config.aimLiftPerBlock());
         ball.shoot(dx, dy + horizontal * lift, dz, velocity, profile.inaccuracy());
-        // 伤害同样按「最终速度 / 无蓄力速度」缩放 —— 与玩家投掷一字不差
-        ball.setDamage(profile.damage() * (velocity / baseVelocity));
+        // 伤害只取基础值 —— 蓄力抬高的速度会在命中时由 impactDamage() 自然结算一次
+        ball.setDamage(profile.damage());
 
         level.addFreshEntity(ball);
         stack.shrink(1);
@@ -2129,10 +2129,9 @@ public final class BallMobAI {
                                 + phantom.getDeltaMovement().length() * Config.phantomSpeedBonus();
                         double boosted = thrown.getDeltaMovement().length() * factor;
                         thrown.setDeltaMovement(dir.normalize().scale(boosted));
-                        // ⚠️ **伤害也要跟着涨**：throwBall 里那句
-                        //    `setDamage(profile.damage() * (velocity / baseVelocity))`
-                        //    是按**加成之前**的速度算的 —— 不补这一下，速度白加、伤害还是原样。
-                        thrown.setDamage(thrown.getDamage() * (float) factor);
+                        // 伤害不用补：投掷时只设基础值，
+                        // factor 已经乘进球速，命中时 impactDamage() 会自动吃到这一份
+                        // （作者 2026-12-08 改口径：伤害统一由速度比结算，不再各处预乘）
                     }
                 }
                 // ⚠️ 扔完进**撤退阶段**、不是直接回普通 ——

@@ -5,6 +5,61 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.19 —— 【照明】发光 4 秒可配置 + 速度增伤统一口径（2026-12-08）
+
+### 一、【照明】发光时长 2 秒 → 4 秒（可配置）
+
+新配置项 `traits.misc_traits.illuminateGlowTicks`（默认 **`80` 刻 = 4 秒**，范围 `1 ~ 200000`）。
+硬编码常量 `GLOW_TICKS = 40` 已删，改为读配置。
+
+### 二、速度增伤统一走「击中速度 ÷ 基础物理速度」
+
+**分母从「实际出手速度」改成「基础物理速度」** `profile.physicalVelocity()`
+（面板【初速度】换算成格/刻，= `launchSpeed × 0.15`）。这与分子 `effectiveSpeed()` 同量纲，
+也和 `heatEfficiency()` 口径一致。
+
+**这一改动让各发射路径不再需要自己预乘伤害** —— 蓄力、弩的 3.15 高初速、
+【强弩】【极速】、幻翼俯冲加速，全都通过 `击中速度 / 基础物理速度` **自然结算一次**：
+
+| 路径 | 原来 | 现在 |
+|---|---|---|
+| 玩家手扔蓄力 | `damage × (velocity / baseVelocity)` 预乘 | 只设 `profile.damage()` |
+| 弩弹药 | `damage × 2.0 × 连弩倍率` | `damage × 连弩倍率` |
+| 掠夺者弩 | `damage × AMMO_DAMAGE_MULTIPLIER` | `damage` |
+| 怪物手扔 | `damage × (velocity / baseVelocity)` | `damage` |
+| 幻翼俯冲 | `setDamage(getDamage() × factor)` | 删掉（factor 已乘进球速） |
+
+**如果不删这些预乘，蓄力/俯冲会被算两次。**
+
+同步清理：
+
+- `BallPhysicsCore.launchSpeed` 字段与 `shoot()` 里的赋值已删（**`FlailHeadEntity.launchSpeed` 保留** ——
+  流星锤在 `FLYING / RETURNING` 阶段仍要靠它锁定 `effectiveSpeed()` 不随阻力衰减）；
+- `Config.crossbow.ammoDamageMultiplier` 与 `BallAmmo.AMMO_DAMAGE_MULTIPLIER` 已删（死配置 / 死常量）；
+- `ModEnchantments` 类头那句「强弩与极速只放大射程、不放大伤害」已改正 ——
+  现在它们**抬高速度直接放大伤害**；
+- `FlailHeadEntity.effectiveSpeed()` 注释更新（逻辑不变，但「ratio 恒为 1」那句话在分母改了之后已过时）。
+
+**流星锤的行为变化值得说明**：分母变成基础物理速度后，满蓄力甩出去的锤头
+`ratio` 会 **> 1** —— 满蓄力更疼。这正是「蓄力应该通过速度自然结算」想要的效果，
+不再是原来那句「伤害恒为基础伤害」。
+
+### 三、文档与配置
+
+- 配置项 **219 → 220**（加 `illuminateGlowTicks`、删 `ammoDamageMultiplier`）；
+- 调用计数同步更新。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- `defineInRange` 实际计数 **220**；
+- 全工程 `AMMO_DAMAGE_MULTIPLIER` / `ammoDamageMultiplier` 残留 **0**；
+- `FlailHeadEntity.launchSpeed` 保留 ✓；
+- 11 篇 wiki 与 `GitHub/docs` 逐字节 0 差异；全部 `.md` 控制字符 0；
+- jar 部署后 MD5 校验一致，旧 1.2.3.18 已清。
+
+**未实机核验**：手扔不同蓄力等级伤害是否合理递进、弩射球伤害是否与手扔拉平、
+幻翼俯冲投弹是否仍然更疼、流星锤满蓄力是否明显更疼 —— 都要进游戏打靶看。
 ## 1.2.3.18 —— 【破坏王】开放式镐材质挖掘力 + 【照明】半径 5 格球体（2026-12-08）
 
 ### 一、【破坏王】：组件里最高镐材质等级 − 1
