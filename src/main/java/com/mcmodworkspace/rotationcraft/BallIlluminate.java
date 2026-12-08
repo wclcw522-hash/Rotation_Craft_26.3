@@ -64,6 +64,7 @@ import java.util.List;
  * </ul>
  * <p>观感上就是「被照到的东西全身发光，还罩着一层对应颜色的光点」。</p>
  */
+@net.neoforged.fml.common.EventBusSubscriber(modid = RotationCraft.MOD_ID)
 public final class BallIlluminate {
 
     private BallIlluminate() {
@@ -90,13 +91,13 @@ public final class BallIlluminate {
     private static final int GLOW_TICKS = 40;
 
     /** 友好阵营的颜色（蓝） */
-    private static final int COLOR_FRIENDLY = 0x4A90FF;
+    public static final int COLOR_FRIENDLY = 0x4A90FF;
 
     /** 中立阵营的颜色（黄） */
-    private static final int COLOR_NEUTRAL = 0xFFD93B;
+    public static final int COLOR_NEUTRAL = 0xFFD93B;
 
     /** 敌对 / 有仇恨阵营的颜色（红） */
-    private static final int COLOR_HOSTILE = 0xFF3B3B;
+    public static final int COLOR_HOSTILE = 0xFF3B3B;
 
     /** 每只生物每 tick 撒多少颗染色粒子 */
     private static final int PARTICLES_PER_ENTITY = 2;
@@ -138,6 +139,16 @@ public final class BallIlluminate {
             // 等价于「只要还在区内就一直亮着，离开后 2 秒熄灭」。
             target.addEffect(new MobEffectInstance(
                     MobEffects.GLOWING, GLOW_TICKS, 0, false, false, false));
+
+
+            // ===== 阵营染色：让客户端把那圈描边画成蓝 / 黄 / 红（作者 2026-12-08）=====
+            //
+            // 只在**颜色变化时**才写 —— 这是个 .sync 附件，每刻无条件写会把同步包刷爆。
+            // 中立怪被打之后 factionColor 会从黄变红，那一瞬间就会同步改色。
+            int color = factionColor(target);
+            if (target.getData(ModAttachments.ILLUMINATE_COLOR.get()) != color) {
+                target.setData(ModAttachments.ILLUMINATE_COLOR.get(), color);
+            }
 
             emitFactionParticles(level, target);
         }
@@ -255,5 +266,48 @@ public final class BallIlluminate {
             return Double.NaN;
         }
         return hit.getLocation().y;
+    }
+
+    // ===== 发光结束 → 染色归零（作者 2026-12-08）=====
+    //
+    // 若不归零，这只生物之后**因为别的原因**发光（光灵箭、【尖啸】、别的模组）时，
+    // 会继续沿用【照明】留下的颜色 —— 那就成了「不是【照明】却顶着【照明】的颜色」。
+
+    /** 发光效果到期：把染色清掉 */
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onEffectExpired(net.neoforged.neoforge.event.entity.living.MobEffectEvent.Expired event) {
+        clearIfGlowing(event.getEntity(), event.getEffectInstance());
+    }
+
+    /** 发光效果被主动移除：同样清掉 */
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onEffectRemoved(net.neoforged.neoforge.event.entity.living.MobEffectEvent.Remove event) {
+        clearIfGlowing(event.getEntity(), event.getEffectInstance());
+    }
+
+    private static void clearIfGlowing(LivingEntity living, MobEffectInstance instance) {
+        if (instance == null || !instance.getEffect().equals(MobEffects.GLOWING)) {
+            return;
+        }
+        if (living.getData(ModAttachments.ILLUMINATE_COLOR.get()) != 0) {
+            living.setData(ModAttachments.ILLUMINATE_COLOR.get(), 0);
+        }
+    }
+
+    /**
+     * 兜底：每刻检查「带着染色但已经不发光了」。
+     *
+     * <p>三个效果事件覆盖不到的情形（比如 {@code addEffect} 被同一刻覆盖、
+     * 或者别的模组直接改 NBT）就靠这条扫干净。逻辑极轻：只在 cur != 0 时才查一次 {@code hasEffect}。</p>
+     */
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onEntityTickPost(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof LivingEntity living) || living.level().isClientSide()) {
+            return;
+        }
+        int cur = living.getData(ModAttachments.ILLUMINATE_COLOR.get());
+        if (cur != 0 && !living.hasEffect(MobEffects.GLOWING)) {
+            living.setData(ModAttachments.ILLUMINATE_COLOR.get(), 0);
+        }
     }
 }

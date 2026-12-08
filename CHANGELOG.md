@@ -5,6 +5,132 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.16 —— 真三色【照明】发光轮廓 + 【智慧】三档优先锁红光及两处 Bug（2026-12-08）
+
+### 一、【照明】从「只有白圈」变成真正的三色轮廓
+
+以前【照明】只靠一层**同色粒子**区分阵营 —— 那圈发光描边本身永远是白的，
+因为原版 `GLOWING` 效果**只有一种描边颜色**（取的是队伍色，没队伍就是白）。
+
+想让描边分色，只有两条路：
+
+- 给实体加计分板队伍并染色 —— **会改存档里的计分板数据**，和别的用队伍的模组抢，玩家自己加队伍就失效；
+- 在客户端「取描边色」的那一刻把颜色换掉 —— **只改渲染，不碰任何数据**。
+
+选了第二条。
+
+**实现**：
+
+- `ModAttachments` 新增 `ILLUMINATE_COLOR`（`.sync(ByteBufCodecs.VAR_INT)`，**刻意不加 `.serialize`** ——
+  纯运行时状态，零存档污染）；
+- `BallIlluminate` 在给目标挂 `GLOWING`(40 刻) 的同时算 `factionColor()` 写进去，
+  **只在颜色变化时才写**（这是个 `.sync` 附件，每刻无条件写会把同步包刷爆）；
+  中立怪被打之后从黄变红，那一瞬间就会同步改色；
+- 新增客户端 `EntityGlowingColorMixin`，注入 `Entity.getTeamColor()I` 的 `RETURN`，
+  着色条件是「`instanceof LivingEntity` + `isCurrentlyGlowing()` + 颜色非 0」。
+
+**注入点是核对过字节码才定的**，不是猜的 —— `javap -c EntityRenderer` 里能看到：
+
+```
+774: invokevirtual  Minecraft.shouldEntityAppearGlowing(Entity)Z
+786: invokevirtual  Entity.getTeamColor()I          ← 就在这里取色
+796: putfield       EntityRenderState.outlineColor:I
+```
+
+所以只改 `getTeamColor()` 的返回值，写进 `outlineColor` 的就是阵营色，
+不用碰 `EntityRenderer` 也不用碰 `EntityRenderState`。带 `require = 0`：
+原版哪天不用这个取色，就安静退回白色，不会让游戏起不来。
+
+**发光结束会归零**：`MobEffectEvent.Expired` / `Remove`（GLOWING）+ `EntityTickEvent.Post` 兜底 ——
+否则这只生物之后因为别的原因发光（光灵箭、【尖啸】、别的模组）时会沿用【照明】的颜色。
+
+### 二、【智慧】严格三档优先级
+
+原来发光目标只是一个「距离权重」（`glowWeight` 默认 0.5，10 格算 5 格）——
+远一点的白光还是抢不过近处的普通目标，更别说红光。
+
+现在改成**严格三档**：
+
+| 档位 | 目标 |
+|---|---|
+| **2** | 【照明】标成**敌对 / 有仇恨**的红光 |
+| **1** | 其它发光目标（光灵箭、【尖啸】、别的模组的发光） |
+| **0** | 普通不发光目标 |
+
+**档位严格优先于距离**：远处一只红光也会压过近处一堆白光。同档才按真实距离比，
+同档同距时原生 `Enemy` 优先（比「有仇恨的中立怪」更值得打）。
+
+`tryWisdomLock()` 与 `steerWisdom()` 两处同步改口径 —— 前者管飞行锁定，后者管【尖啸】的轨迹修正。
+
+**统一发光判据**：原来只判 `hasGlowingTag()`，而【照明】走的是 `addEffect`，
+刚挂上那一瞬间 tag 还是 false —— 会漏判一整轮。新增 `isWisdomGlowing()`
+同时认 `hasGlowingTag()` 与 `hasEffect(GLOWING)`。
+
+**`isWisdomTarget()` 补了一条 `mob.getTarget().isAlive()`** ——
+与 `BallIlluminate.factionColor` 口径统一，避免「目标刚死、还没重新索敌」的中立怪
+被当成红光档。
+
+**转火**：已锁普通目标时，仍然按 `wisdomRelockInterval`（10 刻）周期全量重扫，
+范围内一出现红光/白光就直接转火，**转火不额外扣 `wisdomUsesLeft`**。
+
+### 三、两个 Bug
+
+**Bug 1：发光特攻会白吞次数。**
+
+原逻辑里「清零 `wisdomUsesLeft` + 写 `wisdomHitMultiplier`」这一段在 `onHitEntity` **开头**，
+排在**所有早退门之前**。于是：
+
+- 锁着发光怪，但这一下被**狗拦下来**了 → 次数清成 0，伤害没结算；
+- 被**怪物接住**了 → 同上；
+- 撞到**同阵营**被【善良】弹开 → 同上；
+- 甚至**打歪**没碰到 → 不会触发（这一条本来是对的）。
+
+结果就是「球明明只差一次就能秒掉那只发光怪，可次数莫名其妙没了」。
+
+现在这整段**下移**到 `if (level instanceof ServerLevel)` 里、`float dealt = this.impactDamage();`
+之前 —— 排在狗拦截、怪接球、【善良】弹开三道门**之后**。
+只有真正要结算伤害的那一瞬才消耗全部剩余次数并倍伤。
+
+**Bug 2：第一次出手就锁到发光目标时，无重力追踪开不起来。**
+
+`boolean tracked = this.wisdomUsesLeft < this.profile().wisdom();` ——
+这条判据的意思是「已经命中过至少一次」。但首次出手就锁到发光目标时，
+`wisdomUsesLeft` 还是满的（没被扣过），于是 `tracked` 恒为 false，
+无重力追踪根本进不去。
+
+改成 `this.wisdomTargetGlowing || this.wisdomUsesLeft < this.profile().wisdom();`
+—— 仍受 `WISDOM_GLOW_CHASE_MAX_TICKS`（400 刻）硬上限约束，不会无限悬空。
+
+### 四、清理失效配置
+
+`traits.wisdom.glowWeight` 在严格三档下**不再参与任何排序**，已连同 getter 一起删掉
+（`Config` 里那份 + `BallPhysicsCore.WISDOM_GLOW_WEIGHT` 常量）。
+
+配置项 **218 → 217**，调用 **340 → 337**。
+
+### 五、【不灭】新图标
+
+`textures/mob_effect/immortal.png` 换成 18×18 定稿：偏上的原版 8×8 骷髅头正视图 +
+向头外延伸的金叉 + 下方 1px 纤细金色立体圆环（前缘压在叉号前），周围点缀金色粒子。
+
+### 六、文档
+
+- `球与词条.md`：【照明】补三色描边（非侵入、不动计分板）；【智慧】补三档优先级 + 转火 + 特攻只在实际命中时消耗；
+- `药水效果.md`：【不灭】图标描述换成新图；
+- `配置项.md` / `Home.md` / `README.md`：删 `glowWeight`、217 项 / 337 处调用；
+- `COMPATIBILITY.md`：Mixin 总数 13 → **14**（新增客户端 `EntityGlowingColorMixin`，仅 `RETURN` 改色带 `require = 0`），客户端 Mixin 5 → **6**。
+
+### 验证
+
+- `BUILD SUCCESSFUL`，零编译错误；
+- `defineInRange` 实际计数 **217**；`Config.xxx()` 显式调用 **337** 处（41 个文件）；
+- `mixins.json` 实际 `client` 7 项（其中带 `client.` 前缀 6 项），合计 **14**；
+- `immortal.png` 两处 MD5 一致、18×18；
+- 11 篇 wiki 与 `GitHub/docs` 逐字节 0 差异；全部 `.md` 控制字符 0；
+- jar 部署后 MD5 校验一致，旧 1.2.3.15 已清。
+
+**未实机核验**：发光轮廓到底是不是蓝/黄/红三色（这只能在客户端肉眼看）、
+【智慧】锁红光是否真的优先、以及被狗拦下时次数是否保住 —— 都要进游戏打一遍。
 ## 1.2.3.15 —— 【引雷】改为落点 1 格范围伤害 + 同刻多雷取单道最高值（2026-12-08）
 
 ### 一、范围伤害

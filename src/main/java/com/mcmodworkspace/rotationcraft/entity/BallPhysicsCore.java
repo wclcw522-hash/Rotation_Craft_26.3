@@ -2146,7 +2146,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                     }
                 }
             }
-            boolean tracked = this.wisdomUsesLeft < this.profile().wisdom();   // 已经命中过至少一次
+            //    只判「命中过至少一次」的话无重力追踪开不起来 —— 所以把「正锁着发光目标」也算进去。
+            //    仍受下面 WISDOM_GLOW_CHASE_MAX_TICKS（400 刻）硬上限约束，不会无限悬空。
+            boolean tracked = this.wisdomTargetGlowing
+                    || this.wisdomUsesLeft < this.profile().wisdom();   // 命中过至少一次
             // ⚠️⚠️ **「还在空追」也要有个头**（作者 2026-10-16 报的「悬在空中的球」成因之一）。
             //
             //    原来这里只判 `tracked && usesLeft > 0` —— 于是【智慧】球只要**命中过一次**、
@@ -2933,26 +2936,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    之后打普通目标也照样乘 N（这是很容易漏的一处）。
         this.wisdomHitMultiplier = 1.0F;
 
-        // ===== 【智慧】命中发光目标：一次性消耗全部剩余次数，伤害乘以次数（作者 2026-11-27）=====
-        //
-        // 规格原文：「当锁定目标发光时，必中……并且一次性消耗所有的剩余追踪次数，
-        //          并将最终伤害乘以剩余追踪次数」。
-        //
-        // ⚠️ 顺序**必须**是「先读 → 再清零 → 再写倍率」。
-        //    写成 wisdomUsesLeft = 0; mult = wisdomUsesLeft; 的话倍率会读成 0，伤害直接归零。
-        // ⚠️ 只在**真的还有次数**时生效，避免重复命中时反复叠乘（第一击已经把次数清成 0，
-        //    之后 wisdomUsesLeft > 0 不再成立，倍率也就停在那一次的值）。
-        if (this.profile().wisdom() > 0
-                && entity.hasGlowingTag()
-                && this.wisdomUsesLeft > 0) {
-            int remaining = this.wisdomUsesLeft;          // ① 先读准
-            this.wisdomUsesLeft = 0;                      // ② 再清零
-            this.wisdomHitMultiplier = Math.max(1, remaining);   // ③ 最后写倍率（至少 1 倍）
-            this.wisdomTargetGlowing = false;             // 这一趟的「必中」到此结束
-            RotationCraft.LOGGER.debug("[ball][智慧] 命中发光目标：消耗全部 {} 次剩余追踪，伤害 ×{}",
-                    remaining, this.wisdomHitMultiplier);
-        }
-
         // ===== 狗拦截（作者 2026-11-19 指定）=====
         //
         // 狗会主动把自身插到「球 → 主人」的飞行路线上并跳起来挡。这里就是它被挡到的那一刻：
@@ -3017,6 +3000,29 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (this.level() instanceof ServerLevel serverLevel) {
             // 命中伤害走 impactDamage()：基础伤害再按「实际速度 / 投掷基准速度」加成，
             // 所以被爆炸打飞的球会比手扔的疼（作者指定）
+            // ===== 【智慧】命中发光目标：一次性消耗全部剩余次数，伤害乘以次数（作者 2026-11-27）=====
+            //
+            // ⚠️ **必须放在这里**（作者 2026-12-08 修的 Bug）：
+            //    这一段原来在 {@code onHitEntity} 开头、所有早退门之**前** —— 于是
+            //    「锁着发光怪但被狗拦下 / 被怪接住 / 撞到同阵营被【善良】弹开」这几种情况
+            //    会把全部剩余次数白白清成 0、倍率也写好了，可**伤害一次都没结算**。
+            //    现在排在狗拦截、怪接球、【善良】弹开三道门**之后**，
+            //    只有真正要结算伤害的这一颗才算数。
+            //
+            // ⚠️ 顺序**必须**是「先读 → 再清零 → 再写倍率」。
+            //    写成 wisdomUsesLeft = 0; mult = wisdomUsesLeft; 倍率会读成 0，伤害直接归零。
+            if (this.profile().wisdom() > 0
+                    && entity instanceof LivingEntity glowingVictim
+                    && isWisdomGlowing(glowingVictim)
+                    && this.wisdomUsesLeft > 0) {
+                int remaining = this.wisdomUsesLeft;          // ① 先读准
+                this.wisdomUsesLeft = 0;                      // ② 再清零
+                this.wisdomHitMultiplier = Math.max(1, remaining);   // ③ 最后写倍率（至少 1 倍）
+                this.wisdomTargetGlowing = false;             // 这一趟的「必中」到此结束
+                RotationCraft.LOGGER.debug("[ball][智慧] 命中发光目标：消耗全部 {} 次剩余追踪，伤害 ×{}",
+                        remaining, this.wisdomHitMultiplier);
+            }
+
             float dealt = this.impactDamage();
             boolean hurt = entity.hurtServer(serverLevel, this.damageFromOwner(), dealt);
 
@@ -4283,7 +4289,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             return null;
         }
         LivingEntity best = null;
-        double bestDistance = Config.wisdomRadius();
+        // 严格三档优先级（与 tryWisdomLock 同口径，作者 2026-12-08）
+        int bestTier = -1;
+        double bestDistance = Double.MAX_VALUE;
+        double wisdomRange = Config.wisdomRadius();
         AABB box = new AABB(point, point).inflate(Config.wisdomRadius());
         for (LivingEntity candidate : steerLevel.getEntitiesOfClass(LivingEntity.class, box)) {
             if (candidate == this.getOwner() || candidate == this.getVehicle()) {
@@ -4293,11 +4302,18 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 continue;
             }
             double distance = point.distanceTo(candidate.position());
-            // 发光加权（同 tryWisdomLock，作者 2026-11-27）
-            if (candidate.hasGlowingTag()) {
-                distance *= Config.wisdomGlowWeight();
+            // 硬半径：超出 wisdomRadius 的一律不参与（档位优先也不能突破射程）
+            if (distance > wisdomRange) {
+                continue;
             }
-            if (distance < bestDistance) {
+            int tier = wisdomTargetTier(candidate);
+            boolean better = tier > bestTier
+                    || (tier == bestTier && (distance < bestDistance
+                            || (distance == bestDistance
+                                    && candidate instanceof Enemy
+                                    && !(best instanceof Enemy))));
+            if (better) {
+                bestTier = tier;
                 bestDistance = distance;
                 best = candidate;
             }
@@ -4358,13 +4374,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 发光目标「必中」硬上限：连续追踪超过这么多刻就强制放弃（防咬住不放，作者 2026-11-27） */
     private static final int WISDOM_GLOW_CHASE_MAX_TICKS = 400;
-    /**
-     * 【智慧】选目标时「发光者」的距离权重（作者 2026-11-27：「带发光效果的生物权重更高」）。
-     *
-     * <p>有效距离 = 真实距离 × 这个系数。0.5 表示「发光怪的 10 格算 5 格」——
-     * 同等距离下它必然胜出，远一倍以内也仍可能被选中，但不会压过太近的不发光目标。</p>
-     */
-    private static final double WISDOM_GLOW_WEIGHT = 0.5D;
 
     /** 对发光目标已追踪的刻数（只在锁的是发光目标时累加） */
     private int wisdomGlowChaseTicks = 0;
@@ -4481,7 +4490,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
 
         LivingEntity best = null;
-        double bestDistance = Config.wisdomRadius();
+        // ===== 严格三档优先级（作者 2026-12-08）=====
+        //
+        // 档位从高到低：红光敌对(2) > 其它发光(1) > 普通(0)。
+        // **档位优先于距离** —— 远处一只红光也会压过近处一堆不发光的目标；
+        // 同档内才按真实距离比，同档同距时原生 Enemy 优先（比「有仇恨的中立怪」更值得打）。
+        int bestTier = -1;
+        double bestDistance = Double.MAX_VALUE;
         // AABB 只是粗筛（立方体）。真正的「10 格内」由下面那句
         // `distance < bestDistance` 保证 —— bestDistance 的初值就是 WISDOM_RADIUS，
         // 所以超出半径的候选即使进了循环也选不中。这里保持原写法，
@@ -4507,13 +4522,15 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 continue;
             }
             double distance = this.position().distanceTo(candidate.position());
-            // 【智慧】发光加权（作者 2026-11-27）：带发光效果的目标「权重更高」。
-            // 做法是把它的**有效距离打折** —— 仍然按距离排序，但发光者在同等距离下更优先，
-            // 远一些也可能压过不发光的近目标。不写成「绝对优先」是因为作者要的是权重、不是硬门槛。
-            if (candidate.hasGlowingTag()) {
-                distance *= Config.wisdomGlowWeight();
-            }
-            if (distance < bestDistance) {
+            // 档位严格优先；同档才比距离；同档同距时原生 Enemy 优先
+            int tier = wisdomTargetTier(candidate);
+            boolean better = tier > bestTier
+                    || (tier == bestTier && (distance < bestDistance
+                            || (distance == bestDistance
+                                    && candidate instanceof Enemy
+                                    && !(best instanceof Enemy))));
+            if (better) {
+                bestTier = tier;
                 bestDistance = distance;
                 best = candidate;
             }
@@ -4610,7 +4627,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 【智慧N】每次成功锁定扣一次 —— 扣到 0 就不再追踪
         // （作者 2026-10-09：数值代表可追踪次数，消耗完就不再锁定）
         // ===== 发光目标的两条特殊待遇（作者 2026-11-27）=====
-        boolean glowing = target.hasGlowingTag();
+        boolean glowing = isWisdomGlowing(target);
         this.wisdomTargetGlowing = glowing;
         if (glowing) {
             // ⚠️ 只在**换成另一个目标**时重置计时 —— 同一个目标反复重锁必须保持累计，
@@ -4706,7 +4723,45 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             // 玩家掷出的球不锁玩家；怪物掷出的球照常锁
             return !(this.getOwner() instanceof Player);
         }
-        return entity instanceof Mob mob && mob.getTarget() != null;
+        // 否则「目标刚死、还没重新索敌」的中立怪会被误判成红光档（作者 2026-12-08）。
+        return entity instanceof Mob mob && mob.getTarget() != null && mob.getTarget().isAlive();
+    }
+
+    /**
+     * <b>这只生物的「发光」是否属于【智慧】认的发光</b>（作者 2026-12-08）。
+     *
+     * <p>两种来源都算：</p>
+     * <ul>
+     *   <li>{@code hasGlowingTag()} —— 光灵箭、命令给的发光标记；</li>
+     *   <li>{@code hasEffect(GLOWING)} —— 本模组【照明】刚挂上的那 40 刻。</li>
+     * </ul>
+     * <p>⚠️ 只判 {@code hasGlowingTag()} 是不够的：【照明】走的是 {@code addEffect}，
+     * 刚挂上的那一瞬间 tag 还是 false —— 那就会漏判一整轮。</p>
+     */
+    private static boolean isWisdomGlowing(LivingEntity entity) {
+        return entity.hasGlowingTag() || entity.hasEffect(net.minecraft.world.effect.MobEffects.GLOWING);
+    }
+
+    /**
+     * <b>【智慧】的选目标档位</b>（作者 2026-12-08 定的严格三档）。
+     *
+     * <ul>
+     *   <li>{@code 2} —— 最高档：【照明】标成**敌对 / 有仇恨**的红光目标；</li>
+     *   <li>{@code 1} —— 次高档：其它发光目标（光灵箭、【尖啸】、别的模组给的发光）；</li>
+     *   <li>{@code 0} —— 普通不发光目标。</li>
+     * </ul>
+     *
+     * <p>档位<b>严格优先</b>于距离：远处一只红光也会压过近处一堆白光。</p>
+     */
+    private static int wisdomTargetTier(LivingEntity entity) {
+        if (!isWisdomGlowing(entity)) {
+            return 0;
+        }
+        if (entity.getData(com.mcmodworkspace.rotationcraft.ModAttachments.ILLUMINATE_COLOR.get())
+                == com.mcmodworkspace.rotationcraft.BallIlluminate.COLOR_HOSTILE) {
+            return 2;
+        }
+        return 1;
     }
 
     /** 从球心到目标胸口有没有方块挡着 */

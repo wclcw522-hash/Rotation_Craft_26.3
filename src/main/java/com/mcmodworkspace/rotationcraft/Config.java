@@ -82,7 +82,6 @@ public final class Config {
     private static final ModConfigSpec.IntValue WISDOM_RELOCK_INTERVAL;
     private static final ModConfigSpec.IntValue WISDOM_GIVEUP_TICKS;
     private static final ModConfigSpec.IntValue WISDOM_HIT_GRACE_TICKS;
-    private static final ModConfigSpec.DoubleValue WISDOM_GLOW_WEIGHT;
     private static final ModConfigSpec.IntValue WISDOM_GLOW_CHASE_MAX_TICKS;
 
     // 【滚雪球】
@@ -416,8 +415,6 @@ public final class Config {
                 .defineInRange("giveUpTicks", 100, 1, 200000);
         WISDOM_HIT_GRACE_TICKS = b.comment("命中后「暂不判静止」的宽限（刻）")
                 .defineInRange("hitGraceTicks", 10, 0, 200);
-        WISDOM_GLOW_WEIGHT = b.comment("发光目标的距离权重（越小越优先）。0.5 = 10 格算 5 格")
-                .defineInRange("glowWeight", 0.5D, 0.01D, 1.0D);
         WISDOM_GLOW_CHASE_MAX_TICKS = b.comment("对发光目标连续追踪的硬上限（刻），防止咬住不放")
                 .defineInRange("glowChaseMaxTicks", 400, 20, 200000);
         b.pop();
@@ -930,7 +927,6 @@ public final class Config {
     public static int wisdomRelockInterval() { return WISDOM_RELOCK_INTERVAL.get(); }
     public static int wisdomGiveUpTicks() { return WISDOM_GIVEUP_TICKS.get(); }
     public static int wisdomHitGraceTicks() { return WISDOM_HIT_GRACE_TICKS.get(); }
-    public static double wisdomGlowWeight() { return WISDOM_GLOW_WEIGHT.get(); }
     public static int wisdomGlowChaseMaxTicks() { return WISDOM_GLOW_CHASE_MAX_TICKS.get(); }
 
     public static double snowballOrbitRadius() { return SNOWBALL_ORBIT_RADIUS.get(); }

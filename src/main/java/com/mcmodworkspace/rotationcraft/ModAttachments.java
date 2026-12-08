@@ -295,6 +295,25 @@ public final class ModAttachments {
                     .serialize(ItemStack.OPTIONAL_CODEC.fieldOf("pillager_pocket_ball"))
                     .build());
 
+    /**
+     * <b>【照明】给这只生物的发光描边颜色</b>（作者 2026-12-08）。
+     *
+     * <p>`0` = 没有【照明】染色（原版白光 / 不发光）；非 `0` = 24 位 RGB。
+     * 客户端 {@code EntityGlowingColorMixin} 会在原版取描边色的那一刻把它读出来用掉。</p>
+     *
+     * <p>⚠️ <b>刻意不加 `.serialize(...)`</b> —— 这是纯运行时状态：
+     * 存档里存着「上次是红光」毫无意义（重进世界时发光早就没了），
+     * 反而会让老存档多出一堆无用字段。零存档污染。</p>
+     *
+     * <p>必须 `.sync(...)`：颜色要在客户端渲染时才用得上，
+     * 而 `getTeamColor()` 是在客户端线程里被调的。</p>
+     */
+    public static final Supplier<AttachmentType<Integer>> ILLUMINATE_COLOR = ATTACHMENTS.register(
+            "illuminate_color",
+            () -> AttachmentType.builder(() -> 0)
+                    .sync(ByteBufCodecs.VAR_INT)
+                    .build());
+
     public static void register(IEventBus modEventBus) {
         ATTACHMENTS.register(modEventBus);
     }

@@ -12,7 +12,7 @@
     "PiglinMixin"
   ],
   "client": [
-    "LocalPlayerMixin", "client.WolfRenderStateMixin", "client.WolfRendererMixin", "client.WolfModelMixin", "client.AdvancementToastMixin", "client.ItemStackBarMixin"
+    "LocalPlayerMixin", "client.WolfRenderStateMixin", "client.WolfRendererMixin", "client.WolfModelMixin", "client.AdvancementToastMixin", "client.ItemStackBarMixin", "client.EntityGlowingColorMixin"
   ],
   "injectors": {
     "defaultRequire": 1
