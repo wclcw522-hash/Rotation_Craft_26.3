@@ -282,6 +282,38 @@ public final class BallShatterDrops {
     }
 
     /**
+     * <b>把目标期望换算成五档概率</b>（作者 2026-12-20 从 {@link #rollCount} 抽出，便于单测零随机误差验证）。
+     *
+     * <p>纯数学、无随机、不读随机源 —— 同一输入永远得到同一组概率。</p>
+     *
+     * <ul>
+     *   <li>期望 {@code <= 0.80}：只用 0/1/2 三档（{@code p1 = 0.2e}、{@code p2 = 0.4e}）</li>
+     *   <li>期望 {@code > 0.80}：在 A(0.80) = (0.52, 0.16, 0.32, 0, 0) 与
+     *       B(1.95) = (0.215, 0.196, 0.205, 0.192, 0.192) 之间线性插值</li>
+     * </ul>
+     *
+     * <p>⚠️ 插值分母是<b>固定的</b> {@code RIGHT_ANCHOR - LOW_MAX}，不能用 {@code cap - LOW_MAX}
+     * —— 见 {@link #rollCount} 里那段踩坑说明。</p>
+     *
+     * @return {@code {p0, p1, p2, p3, p4}}，和为 1
+     */
+    static double[] probabilitiesFor(double targetExpected) {
+        double cap = Math.max(LOW_MAX_EXPECTED, Math.min(RIGHT_ANCHOR_EXPECTED, Config.shatterCapExpected()));
+        double e = Math.min(targetExpected, cap);
+        if (e <= LOW_MAX_EXPECTED) {
+            return new double[]{1.0D - 0.6D * e, 0.2D * e, 0.4D * e, 0.0D, 0.0D};
+        }
+        double t = (e - LOW_MAX_EXPECTED) / (RIGHT_ANCHOR_EXPECTED - LOW_MAX_EXPECTED);
+        return new double[]{
+                (1.0D - t) * 0.52D + t * 0.215D,
+                (1.0D - t) * 0.16D + t * 0.196D,
+                (1.0D - t) * 0.32D + t * 0.205D,
+                t * 0.192D,
+                t * 0.192D
+        };
+    }
+
+    /**
      * <b>五档动态概率抽样</b> —— 返回「这次想掉几件」（{@code 0..4}）。
      *
      * <h2>为什么不能只写死 30%/20%/50%</h2>
@@ -319,31 +351,13 @@ public final class BallShatterDrops {
             return random.nextFloat() < Math.min(1.0D, targetExpected) ? 1 : 0;
         }
 
-        // 封顶值运行时读配置；下限由 SPEC 保证 0.80，这里再夹一次防除零
-        double cap = Math.max(LOW_MAX_EXPECTED, Math.min(RIGHT_ANCHOR_EXPECTED, Config.shatterCapExpected()));
-        double e = Math.min(targetExpected, cap);
-        double p0;
-        double p1;
-        double p2;
-        double p3;
-        double p4;
-        if (e <= LOW_MAX_EXPECTED) {
-            p1 = 0.2D * e;
-            p2 = 0.4D * e;
-            p3 = 0.0D;
-            p4 = 0.0D;
-            p0 = 1.0D - 0.6D * e;
-        } else {
-            // ⚠️ 分母必须是**固定的** RIGHT_ANCHOR - LOW_MAX，绝不能用 (cap - LOW_MAX)（作者 2026-12-07 修）。
-            //    右端点 B 的真实期望恒为 1.95，cap 只是「允许到达的上限」；
-            //    拿 cap 当分母的话，cap 一调低 t 就暴涨 —— 期望不降反升，与配置意图相反。
-            double t = (e - LOW_MAX_EXPECTED) / (RIGHT_ANCHOR_EXPECTED - LOW_MAX_EXPECTED);
-            p0 = (1.0D - t) * 0.52D + t * 0.215D;
-            p1 = (1.0D - t) * 0.16D + t * 0.196D;
-            p2 = (1.0D - t) * 0.32D + t * 0.205D;
-            p3 = t * 0.192D;
-            p4 = t * 0.192D;
-        }
+        // 五档概率由 probabilitiesFor 统一算（纯数学、无随机 —— 便于单测零误差验证）
+        double[] p = probabilitiesFor(targetExpected);
+        double p0 = p[0];
+        double p1 = p[1];
+        double p2 = p[2];
+        double p3 = p[3];
+        double p4 = p[4];
 
         // ---- 轮盘抽样 ----
         double r = random.nextDouble();

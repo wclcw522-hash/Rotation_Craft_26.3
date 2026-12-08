@@ -122,7 +122,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.INT);
 
     /** 判定为静止的速度平方阈值（约 0.03 格/刻） */
-    private static final double SETTLE_SPEED_SQR = 0.0009D;
+    static final double SETTLE_SPEED_SQR = 0.0009D;
 
     // ===== 特性类词条的「触发概率闸门」（作者 2026-10-13 统一口径）=====
     //
@@ -449,7 +449,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>作者真正要的是「<b>别因为反弹让球老是往下掉</b>」—— 那是砸完之后又走了
      * {@code bounceOff()} 导致的，见 {@code onHit} 的方块分支。</p>
      */
-    private static final double BREAKER_SPEED_RETAIN = 0.85D;
 
     /**
      * 【破坏王】已经砸掉的方块数。
@@ -460,7 +459,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>另外，速度衰减到静止阈值以下时也会提前收手 —— 免得下一 tick 速度
      * 刚好微微回升时又来砸一块。</p>
      */
-    private int breakerUsed;
+    int breakerUsed;
 
     /** 静止后存活时长：2 分钟 = 2400 刻 */
     private static final int SETTLED_LIFETIME_TICKS = 2400;
@@ -545,22 +544,22 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private static final double SETTLE_DROP_SPEED = 0.08D;
 
     /** 【空气动力球】回归的起始速度（格/刻）—— 参考忠诚附魔：起步不快，然后加速 */
-    private static final double RETURN_BASE_SPEED = 0.6D;
+    static final double RETURN_BASE_SPEED = 0.6D;
 
     /** 【空气动力球】回归每刻的加速度 */
-    private static final double RETURN_ACCEL = 0.09D;
+    static final double RETURN_ACCEL = 0.09D;
 
     /** 【空气动力球】回归速度上限 */
-    private static final double RETURN_MAX_SPEED = 4.0D;
+    static final double RETURN_MAX_SPEED = 4.0D;
 
     /** 【空气动力球】离主人多近算「到家」（格） */
-    private static final double RETURN_ARRIVE_DISTANCE = 1.8D;
+    static final double RETURN_ARRIVE_DISTANCE = 1.8D;
 
     /** 直飞被挡时，往主人上方逐格试探的最大步数（每步 1 格） */
-    private static final int RETURN_CLIMB_STEPS = 8;
+    static final int RETURN_CLIMB_STEPS = 8;
 
     /** 视线/穿墙采样的步长（格） */
-    private static final double PATH_SAMPLE_STEP = 0.5D;
+    static final double PATH_SAMPLE_STEP = 0.5D;
     /**
      * 回归方向的重新计算间隔（刻）。
      *
@@ -575,7 +574,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>隔几刻定一次方向就够：球在这几刻里沿同一个方向持续推进，速度照常累加，
      * 观感是「丝滑地一口气飞回来」。</p>
      */
-    private static final int RETURN_RETARGET_INTERVAL = 5;
+    static final int RETURN_RETARGET_INTERVAL = 5;
 
     /**
      * 「悬空」总兜底的计时上限（刻）。
@@ -656,7 +655,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>球一落定就被拽走的话，玩家看不到它停下来的样子；而且刚落地那几刻位置还在微调
      * （settleDrop 坐实、与地面的浮点贴面修正），立刻起飞会把这些微调带进飞行轨迹。</p>
      */
-    private static final int HOMING_DELAY_TICKS = 10;
+    static final int HOMING_DELAY_TICKS = 10;
 
     /**
      * 球在水里泡这么多刻，就当它「落定」了。
@@ -705,25 +704,25 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     //    球一旦被回收就变回物品，下次掷出是新的实体、新的状态。
 
     /** 是否正在吸附在目标上 */
-    private boolean stickActive;
+    boolean stickActive;
     /** 脱离后的沉默标记：本实体不再吸附、不再触发任何词条，直到重新掷出 */
-    private boolean stickSilenced;
+    boolean stickSilenced;
     /** 吸附后的等待刻数（0.5 秒 = 10 刻，让玩家看清「粘上了」） */
-    private int stickDelayTicks;
+    int stickDelayTicks;
     /** 剩余判定次数（初值 = 原【弹性】值） */
-    private int stickHitsRemaining;
+    int stickHitsRemaining;
     /** 吸附实体时的目标 UUID；吸附方块时为 null */
-    private java.util.UUID stickTargetEntityId;
+    java.util.UUID stickTargetEntityId;
     /** 球相对目标的偏移（随目标移动） */
-    private net.minecraft.world.phys.Vec3 stickEntityOffset = net.minecraft.world.phys.Vec3.ZERO;
+    net.minecraft.world.phys.Vec3 stickEntityOffset = net.minecraft.world.phys.Vec3.ZERO;
     /** 吸附方块时的方块位置；吸附实体时为 null */
-    private net.minecraft.core.BlockPos stickBlockPos;
+    net.minecraft.core.BlockPos stickBlockPos;
     /** 吸附方块时的碰撞面 */
-    private net.minecraft.core.Direction stickBlockFace;
+    net.minecraft.core.Direction stickBlockFace;
     /** 吸附方块时的锚点坐标 */
-    private net.minecraft.world.phys.Vec3 stickAnchorPos = net.minecraft.world.phys.Vec3.ZERO;
+    net.minecraft.world.phys.Vec3 stickAnchorPos = net.minecraft.world.phys.Vec3.ZERO;
     /** 脱离时向外推的方向 */
-    private net.minecraft.world.phys.Vec3 stickDetachDir = net.minecraft.world.phys.Vec3.ZERO;
+    net.minecraft.world.phys.Vec3 stickDetachDir = net.minecraft.world.phys.Vec3.ZERO;
     /**
      * 【滚雪球】的重抽轮次（作者 2026-12-05 特别强调）。
      *
@@ -731,7 +730,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 但【粘附】每刻判定一次，作者要求<b>每次都重新生成 x 个随机雪球</b>再合并。
      * 所以把它混进种子：轮次一变，整批子球就换一批。</p>
      */
-    private int snowballRollEpoch;
+    int snowballRollEpoch;
 
     /**
      * <b>「现在正在做粘附判定」的服务端标记</b>（作者 2026-12-06）。
@@ -755,7 +754,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>在 {@code rollTraitsOnce()} 里连同其它词条一次性掷定（服务端）。</p>
      */
     private boolean stickRolled;
-    private boolean stickTriggered;
+    boolean stickTriggered;
     private int settledTicks;
 
     /** 剩余多少刻内禁止判定静止（被撞飞 / 被推开之后的一小段） */
@@ -765,7 +764,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private int settleDropTicks;
 
     /** 【空气动力球】：这颗球静止后要自己飞回主人 */
-    private boolean returnToOwner;
+    boolean returnToOwner;
 
     /**
      * <b>基础回归速度倍率</b>（作者 2026-12-07 数值化）。
@@ -775,14 +774,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 磁引手环走下面的 {@link #returnSpeedBonus}，因此定稿的三种组合是：
      * 手环单独 = {@code 0.25}、附魔/忠诚 = {@code 1.0}、两者齐 = {@code 1.25}。</p>
      */
-    private double baseReturnSpeed;
+    double baseReturnSpeed;
 
     /**
      * <b>额外回归速度加成</b>（磁引手环 +0.25）。
      *
      * <p>只在<b>出手那一刻</b>由投掷/发射路径写入一次，绝不做每刻全服扫描。</p>
      */
-    private double returnSpeedBonus;
+    double returnSpeedBonus;
 
     /** 正在回家的路上（回归期间免重力，免得飞一半掉下去） */
     protected boolean homingBack;
@@ -798,7 +797,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
 
     /** 当前这一段回归用的方向（隔几刻才重算一次，见 RETURN_RETARGET_INTERVAL） */
-    private Vec3 returnDirection;
+    Vec3 returnDirection;
 
     /** 连着泡在水里的刻数 —— 够了就当作「落定」，见 WATER_SETTLE_TICKS */
     private int inWaterTicks;
@@ -847,7 +846,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 这是多重射击复制出来的<b>附属弹</b>。作者指定：附属弹停下来就碎，
      * 不留在地上、也不触发【空气动力球】之类的效果 —— 只有主弹药享受完整待遇。
      */
-    private boolean multishotSide;
+    boolean multishotSide;
 
     /**
      * 球自身的热量 —— 感应累积的热量；攒到配置的「融化」阈值（雪球类默认 200）就化掉。
@@ -856,7 +855,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 慢速飞行时每刻的增量可能远小于 1，用 int 会被直接截成 0 —— 表现就是
      * 「球慢下来之后完全不再积热」。整数化只在显示档位时才做。</p>
      */
-    private float heat;
+    float heat;
 
     /**
      * <b>实体状态球的隐藏血量</b>（作者 2026-12-08）。
@@ -889,28 +888,28 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>热量是<b>实体内部字段</b>：没进 NBT、也没同步给客户端，所以游戏外只能靠日志看。
      * 作者要求「看攒到多少了」时，翻 latest.log 里 {@code [ball] … 热量} 那几行即可。</p>
      */
-    private int heatDiagMilestone = Integer.MIN_VALUE;
+    int heatDiagMilestone = Integer.MIN_VALUE;
 
     /** 热量诊断日志的档位宽度：每跨过这么多点记一条 */
-    private static final int HEAT_DIAG_STEP = 100;
+    static final int HEAT_DIAG_STEP = 100;
 
     /** 距离下次重新扫描还有几刻（扫描很贵，不必每刻做） */
-    private int scanCooldown;
+    int scanCooldown;
 
     /** 上次扫描到的金属矿物格数 */
-    private int nearbyMetalBlocks;
+    int nearbyMetalBlocks;
 
     /** 上次扫描到的范围内生物（含玩家；每 SCAN_INTERVAL 刻刷新一次） */
-    private List<LivingEntity> nearbyEntities = List.of();
+    List<LivingEntity> nearbyEntities = List.of();
 
     /** 上次扫描到的范围内非生物金属感应目标（掷出的金属球、金属流星锤锤头、联动金属实体等） */
-    private List<Entity> nearbyExtraSenseEntities = List.of();
+    List<Entity> nearbyExtraSenseEntities = List.of();
 
     /** 上次扫描到的金属矿物位置（每刻给它们升温） */
-    private List<BlockPos> nearbyOres = List.of();
+    List<BlockPos> nearbyOres = List.of();
 
     /** 磁吸目标：矿物与生物按「热量积累速度」竞争后的胜者 */
-    private BallProspecting.MagnetTarget magnetTarget;
+    BallProspecting.MagnetTarget magnetTarget;
 
     /** 上一次扣耐久的刻，用于挡住同一瞬间的重复结算 */
     private int lastDamageTick = Integer.MIN_VALUE;
@@ -936,7 +935,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <b>全部统一通过 {@code 击中速度 / 基础物理速度} 自然结算</b>，
      * 各发射路径不再需要额外的伤害预乘（那些预乘会和这里重复计算）。</p>
      */
-    private float impactDamage() {
+    float impactDamage() {
         // 基准 = 这颗球的基础物理速度（panel 初速度 → 格/刻），与 effectiveSpeed() 同量纲
         double base = this.profile().physicalVelocity();
         if (base <= 1.0E-4D) {
@@ -1223,7 +1222,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         return this.entityData.get(SETTLED);
     }
 
-    private void setSettled(boolean settled) {
+    void setSettled(boolean settled) {
         // 【智慧x】**正在无视重力飞行**时不进入静止态（作者 2026-10-09 指定）。
         // 静止态的球会被「按在地上」（贴地、可被捡、触发静止特效），
         // 而此时它还在空中追目标 —— 必须拦住。
@@ -1408,7 +1407,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p><b>只给带【空气动力球】的球挂</b>——调用点在 {@link #homingToOwner()} 里，
      * 那里有 {@code returnToOwner} 守卫。普通球不会回家，没必要为它开区块。</p>
      */
-    private void updateLoadTicket(ServerLevel level) {
+    void updateLoadTicket(ServerLevel level) {
         ChunkPos now = this.chunkPosition();
         if (now.equals(this.ticketChunk)) {
             return; // 还在同一块里，不用动
@@ -1795,7 +1794,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private Vec3 shriekStepFrom;
 
     /** 【尖啸】这一趟是否已经收尾（撞到东西、落点结算过了） */
-    private boolean shriekDone;
+    boolean shriekDone;
 
     /**
      * 【尖啸】的等效速度：一 tick 飞完 256 格 ⇒ <b>256 格/刻</b>。
@@ -2517,74 +2516,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * </ul>
      */
     private void magnetTick(ServerLevel level) {
-        // 【磁吸】本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定。
-        // 没中就整趟都不拽金属（不是每刻掷，所以不会一抽一抽）。
-        if (!this.traitFired(TRAIT_MAGNET)) {
-            return;
-        }
-        BallBehavior.BallProfile profile = this.profile();
-        if (!profile.hasMagnet() || this.isSettled()) {
-            return; // 没这个性质，或者球已经落定 → 停手
-        }
-        double speed = this.getDeltaMovement().length();
-        if (speed < 1.0E-3D) {
-            return; // 自己都停下来了，没什么可拽
-        }
-
-        Vec3 self = this.position();
-        double pull = speed * Config.prospectMagnetSpeedRatio();
-        List<ItemEntity> metals = level.getEntitiesOfClass(ItemEntity.class,
-                this.getBoundingBox().inflate(profile.magnetRadius()),
-                item -> item.isAlive() && BallProspecting.isMetalEquipment(item.getItem()));
-
-        for (ItemEntity item : metals) {
-            Vec3 toSelf = self.subtract(item.position());
-            if (toSelf.lengthSqr() < 1.0E-6D) {
-                continue;
-            }
-            item.setDeltaMovement(toSelf.normalize().scale(pull));
-        }
-
-        // ===== 【磁吸】对生物也生效（作者 2026-10-09 指定）=====
-        //
-        // 方向和基准速度**与掉落物那份完全一致**（从目标指向球、基准 = 球速 × 0.5），
-        // 额外再乘一个「(金属装备数 + 1) / 2」的系数：
-        //
-        //   没穿金属 ×0.5   穿 1 件 ×1.0   穿 3 件 ×2.0   穿 6 件 ×3.5
-        //
-        // 那个 **+1** 是有意的 —— 让**没穿金属的生物也会被拽**，只是弱一半；
-        // 而穿得越多拽得越狠，正好和「金属越多的东西越受磁场影响」对上。
-        //
-        // ⚠️ 使用**球心到目标碰撞箱最近点**的向量，并用 dist 限幅（作者 2026-12-04 反馈修复）：
-        //    原来用 `self.subtract(living.position())`（生物脚底坐标），打大体型怪的胸口/头部时
-        //    向量严重朝上，会把铁傀儡之类的大体型生物直接吸飞导致球打空。
-        //    改用碰撞箱最近点后，球在目标身高范围内飞过时竖直分量为 0，同时防过冲。
-        //
-        // ⚠️ 掷出者本人排除在外 —— 和「球不烤自己的主人」同一条规矩，
-        //    否则穿着一身铁甲扔铁球，会把自己一起拽飞。
-        Vec3 selfCenter = this.getBoundingBox().getCenter();
-        double magnetRadius = profile.magnetRadius();
-        double radiusSqr = magnetRadius * magnetRadius;
-        List<LivingEntity> pulled = level.getEntitiesOfClass(LivingEntity.class,
-                this.getBoundingBox().inflate(magnetRadius),
-                living -> living.isAlive() && living != this.getOwner());
-        for (LivingEntity living : pulled) {
-            AABB box = living.getBoundingBox();
-            double cx = Mth.clamp(selfCenter.x, box.minX, box.maxX);
-            double cy = Mth.clamp(selfCenter.y, box.minY, box.maxY);
-            double cz = Mth.clamp(selfCenter.z, box.minZ, box.maxZ);
-            Vec3 toSelf = selfCenter.subtract(cx, cy, cz);
-            double distSqr = toSelf.lengthSqr();
-            if (distSqr < 1.0E-6D || distSqr > radiusSqr) {
-                continue;
-            }
-            double dist = Math.sqrt(distSqr);
-            // ⚠️ 这里必须是浮点除法（/ 2.0D）。写成 (metal + 1) / 2 会被整数截断，
-            //    穿 2 件和穿 1 件算出来一样，系数表整个失真。
-            double factor = (BallProspecting.countMetalEquipment(living) + 1) / 2.0D;
-            double pullSpeed = Math.min(pull * factor, dist);
-            living.setDeltaMovement(toSelf.scale(pullSpeed / dist));
-        }
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        BallHeatHelper.magnetTick(this, level);
     }
 
     /** 一 tick 内方块状态不会变，缓存免得重复扫 */
@@ -3262,32 +3195,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 所以这里只需把 1 当作下限兜底。</p>
      */
     private float senseMultiplier() {
-        return Math.max(1, this.profile().sense());
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        return BallHeatHelper.senseMultiplier(this);
     }
 
     private float heatEfficiency() {
-        // 分母 = **0 级蓄力的出手速度**（作者 2026-10-08 明确指定）。
-        //
-        // 这个量在投掷那边叫「无蓄力投掷速度」，就是 profile.physicalVelocity()：
-        //   BallThrowHandler 里 baseVelocity = profile.physicalVelocity()，
-        //   实际出手速度 = baseVelocity × BallCharge.velocityMultiplier(蓄力等级)。
-        // 所以用 0 级（倍率 1.0）的速度当基准，正好是「不蓄力扔出去那一下」的速度。
-        //
-        // ⚠️ 千万别写成 profile.velocity()：那是**配置量纲**（基准 10），
-        //    而 getDeltaMovement() 是**物理量纲**，两者差一个 LAUNCH_SPEED_SCALE（0.15）。
-        //    写错的话比值整体缩水 6.7 倍，表现就是「热量积累慢了很多」。
-        float base = this.profile().physicalVelocity();
-        if (base <= 0.0F) {
-            return 0.0F;   // 没配初速度就别积热，免得除以零
-        }
-        // ⚠️ 分子用 effectiveSpeed() 而**不是** getDeltaMovement().length()（作者 2026-10-17 定的方案）。
-        //
-        //    【尖啸】的轨迹已经回到几何射线 —— 球本身**不再以极速飞行**，
-        //    所以 getDeltaMovement() 读到的是普通速度。但作者要求
-        //    「计算其它词条的相互作用时用 1 刻跑 256 的速度，两边分开算」，
-        //    于是让 effectiveSpeed() 在尖啸这一趟里返回 256 格/刻。
-        //    这样【感应】的积热效率照样被顶满，而弹道与特效不受影响。
-        return (float) (this.effectiveSpeed() / base);
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        return BallHeatHelper.heatEfficiency(this);
     }
     /**
      * 回归虚化：<b>整条命中链都跳过</b>。
@@ -3614,56 +3528,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return <b>true 表示真的砸掉了</b> —— 调用方据此决定「不反弹、继续飞」。
      */
     private boolean breakerHit(ServerLevel level, BlockHitResult hit) {
-        // ===== 破坏目标是「运动路径上的**下一块方块**」，既不是当前命中格、也不是固定往前一格 =====
-        //
-        // ⚠️ 作者 2026-10-10 指定并**更正过措辞**：「破坏路径上的下一块方块，
-        //    不是破坏路径上的下面一块方块」。所以这里是**沿运动方向往前扫，
-        //    找第一块真正挡路的方块** —— 球飞得快时正前方那一格往往还是空气，
-        //    固定往前一格会扑空。具体见 aimAheadOfMotion。
-        // 路径上扫不到方块（整段都是空气）就什么都不砸
-        BlockPos pos = aimAheadOfMotion(level);
-        if (pos == null) {
-            return false;
-        }
-        BlockState state = level.getBlockState(pos);
-        if (state.isAir()) {
-            return false;
-        }
-        // 【破坏王】的挖掘力 = **组件里最高镐材质等级 − 1**（作者 2026-12-08）。
-        // 完整钻石球 / 含钻石组合球 = 铁镐级；木球金球 = 空手级；基岩之类的硬度 < 0
-        // 由 BallBreakerTier.canBreak 内部兜住，这里不再重复判。
-        // 第三方模组可通过 BallBreakerTier 注册高于下界合金的等级，零改代码接入。
-        if (!BallBreakerTier.canBreak(level, pos, state, this.getItem())) {
-            return false;
-        }
-        if (!level.destroyBlock(pos, true)) {
-            return false;   // 被别的机制挡下了（保护区 / 事件取消），不扣耐久也不减速
-        }
-
-        this.consumeDurability("破坏王");
-
-        // 额度 -1（作者指定的【破坏王10】：一共只有 10 次机会）
-        this.breakerUsed++;
-
-        Vec3 scaled = this.getDeltaMovement().scale(BREAKER_SPEED_RETAIN);
-        this.setDeltaMovement(scaled);
-        // 26.3：原版把 hurtMarked 字段删了；速度变了要立刻同步给客户端，
-        // 用 26.3 的 needsSync（public 字段）代替原来那句 hurtMarked = true。
-        this.needsSync = true;
-
-        // 撞不动了 —— 收手，剩下的交给正常的静止流程。
-        // 这里把额度一次性用光，等价于「从此不再破坏」。
-        //
-        // 每砸一块掉 15% 速度（BREAKER_SPEED_RETAIN = 0.85，作者要求保留）——
-        // 所以连续开路几块之后球自然会慢下来，这时就该收手了。
-        if (scaled.lengthSqr() < SETTLE_SPEED_SQR) {
-            this.breakerUsed = this.profile().breaker();
-        }
-        return true;
+        // 方法体已迁到 BallBreakerHelper（作者 2026-12-20，纯搬家）
+        return BallBreakerHelper.breakerHit(this, level, hit);
     }
 
-    /** 沿运动方向最多往前扫多少格找「路径上的下一块方块」 */
-    private static final double BREAKER_SCAN_MAX = 4.0D;
 
 
     /**
@@ -3679,32 +3547,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return 路径上第一块非空气方块的坐标；速度几乎为零、或整段都是空气时返回 {@code null}
      */
     private BlockPos aimAheadOfMotion(ServerLevel level) {
-        Vec3 velocity = this.getDeltaMovement();
-        if (velocity.lengthSqr() < 1.0E-6D) {
-            return null;
-        }
-        // ===== 怎么找「路径上的下一块方块」=====
-        //
-        // ⚠️ 走**原版射线**（{@link ClipContext}），不要自己 normalize 速度后按步长采点：
-        //
-        //   · 直接用 normalize(velocity)：球一被重力拽着下落，方向就朝下 →
-        //     整颗球只会「径直向下挖方块」（作者 2026-10-10 报过）。
-        //   · 改成纯水平方向：平飞略向下时又**挖不到斜下方的方块**（作者接着报的）。
-        //   · 射线一次就同时解决了这两件事 —— 它沿**真实运动方向**走，
-        //     斜向下自然命中斜下方的方块，而且自动跳过空气、直接给到第一块挡路的方块。
-        //
-        // ⚠️ 最后一个参数是 **CollisionContext**，不是 Entity —— 传 null 会 NPE
-        //    （见 BallIlluminate.findGroundY 那次崩服）。
-        Vec3 from = this.position();
-        Vec3 to = from.add(velocity.normalize().scale(BREAKER_SCAN_MAX));
-        BlockHitResult hit = level.clip(new ClipContext(
-                from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
-                CollisionContext.empty()));
-        if (hit.getType() == HitResult.Type.MISS) {
-            return null;
-        }
-        BlockPos pos = hit.getBlockPos();
-        return level.getBlockState(pos).isAir() ? null : pos;
+        // 方法体已迁到 BallBreakerHelper（作者 2026-12-20，纯搬家）
+        return BallBreakerHelper.aimAheadOfMotion(this, level);
     }
 
     /**
@@ -3761,19 +3605,20 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 是否正在吸附 */
     public boolean isStickActive() {
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
         return this.stickActive;
     }
 
     /** 是否已被沉默（脱离后不再吸附、不再触发词条） */
     public boolean isStickSilenced() {
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
         return this.stickSilenced;
     }
 
     /** 这颗球此刻的【粘附】是否**激活**：组合球 + 本趟掷骰掷中 + profile 没被互斥裁掉 */
     private boolean isStickActivated() {
-        return BallExtraTraits.isComboBall(this.getItem())
-                && this.stickTriggered
-                && this.profile().hasStick();
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        return BallStickHelper.isActivated(this);
     }
 
     /**
@@ -3783,7 +3628,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 就应该<b>直接粘在第一个挡路的生物身上</b>，而不是穿过去。
      */
     public boolean isStickReadyForAttach() {
-        return !this.stickSilenced && !this.stickActive && this.isStickActivated();
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        return BallStickHelper.isReadyForAttach(this);
     }
 
     /**
@@ -3798,29 +3644,20 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     public boolean tryStickAt(ServerLevel level, net.minecraft.world.phys.Vec3 hitPos,
                               @Nullable Entity blocked) {
-        if (!(this.level() instanceof ServerLevel actualLevel)) {
-            return false;
-        }
-        HitResult result;
-        if (blocked != null) {
-            result = new EntityHitResult(blocked, hitPos);
-        } else {
-            // 方块：用命中点反推一个 BlockPos + 朝上法线（精确法线不可得，取最近的面）
-            net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(hitPos);
-            result = new BlockHitResult(hitPos, net.minecraft.core.Direction.UP, pos, false);
-        }
-        return this.beginStick(actualLevel, result);
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        return BallStickHelper.tryStickAt(this, level, hitPos, blocked);
     }
 
     /** 【粘附】的判定次数 —— 就是原来的【弹性】值 */
     private int stickValue() {
-        return Math.max(0, this.rawProfile().bounce());
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        return BallStickHelper.stickValue(this);
     }
 
     /** 退化用的水平随机方向（撞点正好重合时用） */
     private net.minecraft.world.phys.Vec3 randomHorizontalDir(ServerLevel level) {
-        double a = level.getRandom().nextDouble() * Math.PI * 2.0D;
-        return new net.minecraft.world.phys.Vec3(Math.cos(a), 0.0D, Math.sin(a));
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        return BallStickHelper.randomHorizontalDir(level);
     }
 
     /**
@@ -3829,47 +3666,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return true = 已进入吸附（调用方应当直接 return，<b>不做弹射、不扣反弹耐久</b>）
      */
     private boolean beginStick(ServerLevel level, HitResult hitResult) {
-        int value = this.stickValue();
-        if (value <= 0) {
-            // 【粘附】值 0：不吸附，直接沉默 —— 否则会「每刻判定但永远 0 次」地卡住
-            this.stickSilenced = true;
-            return false;
-        }
-        // ⚠️ 概率掷骰**不在这里做** —— 已在 rollTraitsOnce() 里每趟掷定一次
-        //    （作者 2026-12-06：原来写在这里会导致每次反弹都重掷，概率被放大）。
-        //    调用方（onHit）已经用 isStickActivated() 判过 stickTriggered 了。
-        net.minecraft.world.phys.Vec3 detach;
-        if (hitResult instanceof EntityHitResult entityHit) {
-            Entity target = entityHit.getEntity();
-            // 作者 2026-12-06：非生物实体（矿车 / 船 / 盔甲架…）也要能吸 ——
-            // 只要它活着且没被移除。箭、掉落物这类通常几刻就没了，靠这个判据自然排除。
-            if (!target.isAlive() || target.isRemoved()) {
-                return false;
-            }
-            this.stickTargetEntityId = target.getUUID();
-            this.stickEntityOffset = this.position().subtract(target.position());
-            net.minecraft.world.phys.Vec3 away = this.position().subtract(target.position());
-            detach = away.lengthSqr() < 1.0E-6D ? this.randomHorizontalDir(level) : away.normalize();
-        } else if (hitResult instanceof BlockHitResult blockHit) {
-            this.stickBlockPos = blockHit.getBlockPos();
-            this.stickBlockFace = blockHit.getDirection();
-            // ⚠️ 锚点要沿面法线外推 —— 直接用球当前位置会让球体嵌进方块里发黑
-            this.stickAnchorPos = blockHit.getLocation()
-                    .add(blockHit.getDirection().getUnitVec3().scale(0.125D));
-            detach = blockHit.getDirection().getUnitVec3();
-        } else {
-            return false;
-        }
-
-        this.stickActive = true;
-        this.stickDelayTicks = 10;          // 0.5 秒
-        this.stickHitsRemaining = value;
-        this.stickDetachDir = detach;
-        this.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
-        this.setNoGravity(true);
-        RotationCraft.LOGGER.debug("[ball][粘附] 吸附成功：目标={}，判定次数={}",
-                this.stickTargetEntityId != null ? this.stickTargetEntityId : this.stickBlockPos, value);
-        return true;
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        return BallStickHelper.beginStick(this, level, hitResult);
     }
 
     /**
@@ -3879,23 +3677,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 直到被回收后重新掷出（那是新实体、新状态）才会再次生效。</p>
      */
     private void detachFromStick() {
-        this.stickActive = false;
-        this.stickSilenced = true;
-        this.stickHitsRemaining = 0;
-        this.stickTargetEntityId = null;
-        this.stickBlockPos = null;
-        this.stickBlockFace = null;
-        // 子球一起收掉
-        if (this instanceof BallProjectile projectile) {
-            com.mcmodworkspace.rotationcraft.BallSnowballRoller.clear(projectile);
-        }
-        this.setNoGravity(false);
-        this.setSettled(false);
-        // 沿吸附面法线 / 目标→球方向轻轻弹开，免得贴在目标上抖
-        net.minecraft.world.phys.Vec3 push = this.stickDetachDir.scale(0.22D)
-                .add(0.0D, 0.16D, 0.0D);
-        this.setDeltaMovement(push);
-        RotationCraft.LOGGER.debug("[ball][粘附] 脱离并沉默");
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        BallStickHelper.detachFromStick(this);
     }
 
     /**
@@ -3905,63 +3688,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 目标中途死亡或方块被拆掉时必须立刻脱离，不能让它对着空气继续打。</p>
      */
     private void stickTick() {
-        if (!(this.level() instanceof ServerLevel level)) {
-            return;
-        }
-        // ① 目标存活 / 方块存在检测（优先执行）
-        if (this.stickTargetEntityId != null) {
-            Entity target = level.getEntity(this.stickTargetEntityId);
-            if (!(target instanceof LivingEntity living) || !living.isAlive() || living.isRemoved()) {
-                this.detachFromStick();
-                return;
-            }
-            // 跟着目标走
-            this.setPos(living.position().add(this.stickEntityOffset));
-        } else if (this.stickBlockPos != null) {
-            var state = level.getBlockState(this.stickBlockPos);
-            if (state.isAir() || state.getCollisionShape(level, this.stickBlockPos).isEmpty()) {
-                this.detachFromStick();
-                return;
-            }
-            this.setPos(this.stickAnchorPos);
-        } else {
-            this.detachFromStick();
-            return;
-        }
-
-        // ② 0.5 秒等待（让玩家看清「粘上了」再开始判）
-        if (this.stickDelayTicks > 0) {
-            this.stickDelayTicks--;
-            return;
-        }
-
-        // ③ A. 【滚雪球】先重抽再合并（作者特别强调）
-        //    轮次一变，snowballOrbiterStack 的种子就换一批 ⇒ 这次判定用的是全新的 x 个雪球
-        if (this.snowballRolls() > 0) {
-            this.snowballRollEpoch++;
-            this.snowballMerged = null;
-            if (this instanceof BallProjectile projectile) {
-                com.mcmodworkspace.rotationcraft.BallSnowballRoller.clear(projectile);
-            }
-        }
-
-        // ④ B + C. 命中判定 + 强制其余词条
-        this.stickStrike(level);
-        if (this.isRemoved()) {
-            return;   // 词条把自己弄没了（变形变方块 / 破坏王把自己带走）
-        }
-
-        // ⑤ D. 每次判定扣 5 点耐久（永久坚固不掉；耗尽即碎裂，剩余次数浪费）
-        this.consumeDurability("粘附", 5);
-        if (this.isRemoved()) {
-            return;
-        }
-
-        // ⑥ E. 次数耗尽 → 脱离并沉默
-        this.stickHitsRemaining--;
-        if (this.stickHitsRemaining <= 0) {
-            this.detachFromStick();
-        }
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        BallStickHelper.stickTick(this);
     }
 
     /**
@@ -3982,120 +3710,18 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 「每刻一次命中」就成了空转。</p>
      */
     private void stickStrike(ServerLevel level) {
-        boolean previous = Boolean.TRUE.equals(IN_STICK_STRIKE.get());
-        IN_STICK_STRIKE.set(Boolean.TRUE);
-        try {
-            this.stickStrikeInner(level);
-        } finally {
-            IN_STICK_STRIKE.set(previous);   // 必定清理，绝不留脏标记
-        }
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        BallStickHelper.stickStrike(this, level);
     }
 
     /** {@link #stickStrike} 的本体（拆出来只为让 try/finally 干净） */
     private void stickStrikeInner(ServerLevel level) {
-        BallBehavior.BallProfile prof = this.profile();
-        Entity owner = this.getOwner();
-
-        // ===== B. 命中判定 =====
-        if (this.stickTargetEntityId != null) {
-            Entity target = level.getEntity(this.stickTargetEntityId);
-            if (target instanceof LivingEntity living) {
-                living.setInvulnerableTime(0);   // 绕过无敌帧，保证每刻都能真实命中
-                // ⚠️ 受伤前记速度、受伤后写回（作者 2026-12-06）：
-                //    原版受伤会带击退，粘附每刻都判一次的话目标会被一点点顶出去，
-                //    球又跟着拉回来 —— 视觉上就是「粘上了但一直在抖」。
-                net.minecraft.world.phys.Vec3 stickVelBefore = living.getDeltaMovement();
-                living.hurtServer(level, this.damageFromOwner(), this.impactDamage());
-                living.setDeltaMovement(stickVelBefore);
-
-                // ===== 击中类词条（与普通命中实体完全一致，作者 2026-12-06 要求补齐）=====
-                //
-                // ⚠️ 这里**不走 traitFired()** —— 那个是「本趟投掷掷一次骰子决定生不生效」，
-                //    而粘附的语义是「每次判定都强制生效一次」（作者原话）。
-                //    所以直接读 profile。
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
-                    BallMagic.applyToVictim(level, living);
-                }
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MONEY) && owner instanceof LivingEntity moneyOwner) {
-                    BallExtraTraits.applyMoney(living, moneyOwner);
-                }
-                if (prof.hasBees()) {
-                    BallExtraTraits.summonBees(level, living, prof.beeCount(), owner, this.piercesArmor());
-                }
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SEAL)) {
-                    BallExtraTraits.seal(level, living, owner);
-                }
-                // 【尖刺】：粘附期间射出的锥子会自动带 fromStick 标记（见 shootSpikes 本体）
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SPIKE)) {
-                    BallExtraTraits.shootSpikes(level, this.position(),
-                            net.minecraft.world.phys.Vec3.ZERO, owner, this.piercesArmor());
-                }
-                // 【金光闪闪】：砸猪灵不结仇（与普通命中同一条规则）
-                if (living instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin
-                        && BallBehavior.isGoldShiny(this.getItem())) {
-                    piglin.setData(ModAttachments.GOLD_BALL_HURT.get(), true);
-                    PiglinLure.forgetAnger(piglin);
-                }
-            }
-        } else if (this.stickBlockPos != null && this.stickBlockFace != null) {
-            // 吸附方块：脉冲 / 尖刺 / 破坏王 / 点金
-            if (prof.hasFlag(BallBehavior.BallProfile.FLAG_PULSE)) {
-                RedstonePulse.detonate(level, this.stickAnchorPos);
-            }
-            if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SPIKE)) {
-                BallExtraTraits.shootSpikes(level, this.position(),
-                        net.minecraft.world.phys.Vec3.ZERO, owner, this.piercesArmor());
-            }
-            if (prof.hasBreaker()) {
-                // 【粘附】+【破坏王】走**同一套**挖掘力规则（作者 2026-12-08）：
-                // 原先是无条件强拆 —— 那意味着粘在基岩上也能把基岩拆掉。
-                if (BallBreakerTier.canBreak(level, this.stickBlockPos,
-                        level.getBlockState(this.stickBlockPos), this.getItem())) {
-                    level.destroyBlock(this.stickBlockPos, false, owner);
-                }
-            }
-            if (prof.transmuteChance() > BallBehavior.NOT_TRANSMUTE) {
-                BallTransmute.transmute(level, new BlockHitResult(this.stickAnchorPos,
-                        this.stickBlockFace, this.stickBlockPos, false));
-            }
-        }
-
-        // ===== C. 强制触发其余「非击中时机」词条 =====
-        if (prof.hasThunder()) {
-            BallThunder.release(level, this, this.piercesArmor());
-        }
-        if (prof.hasSense()) {
-            this.heat += 20.0F;   // 【感应】强制叠一次热量（与飞行时的等效量级）
-        }
-        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE)) {
-            BallIlluminate.tick(level, this.position(), this.getOwner());
-        }
-        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_LENS)) {
-            BallLens.tick(level, this.position());
-        }
-        if (prof.hasNurture() && owner instanceof LivingEntity livingOwner) {
-            BallExtraTraits.nurture(livingOwner, this.getItem(), prof.nurture());
-        }
-        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SHRIEK)) {
-            // 【尖啸】：粘附期间只放**落点球形冲击波**（作者 2026-12-06）——
-            // 不能走 shriek()：那是直线射线，末尾还会 shriekLand 把球挪到落点，一挪就脱离吸附了。
-            // 也不施加任何击飞，否则目标被顶出去、球又被拉回来，表现是抖。
-            BallExtraTraits.shriekImpactOnly(this, level, this.position(),
-                    this.piercesArmor(), this.stickTargetEntityId);
-        }
-        // 【熔融】：吸附实体时强制挂一次熔融物烧伤（不等热量阈值 —— 作者要求「强制生效一次」）
-        if (prof.hasMolten() && this.stickTargetEntityId != null) {
-            Entity target = level.getEntity(this.stickTargetEntityId);
-            if (target instanceof LivingEntity living) {
-                MoltenBurnEffect.applyMoltenBurn(level, living,
-                        owner instanceof LivingEntity livingOwner2 ? livingOwner2 : null,
-                        Config.moltenBurnTicks());
-            }
-        }
+        // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
+        BallStickHelper.stickStrikeInner(this, level);
     }
 
     /** 当前球的行为参数 —— 实体通过携带的物品堆反查，不必把一整份参数都塞进同步数据 */
-    private BallBehavior.BallProfile profile() {
+    BallBehavior.BallProfile profile() {
         return this.mergedProfile();
     }
 
@@ -4115,7 +3741,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.snowballMerged = null;
     }
 
-    private BallBehavior.BallProfile rawProfile() {
+    BallBehavior.BallProfile rawProfile() {
         BallBehavior.BallProfile cached = this.cachedRawProfile;
         if (cached != null) {
             return cached;
@@ -4142,38 +3768,18 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return 空栈 = 取不到雪球类球（这时该位置不显示）
      */
     public net.minecraft.world.item.ItemStack snowballOrbiterStack(int index) {
-        java.util.List<net.minecraft.world.item.Item> pool =
-                com.mcmodworkspace.rotationcraft.BallSnowballRoller.snowballBallPool();
-        if (pool.isEmpty()) {
-            return net.minecraft.world.item.ItemStack.EMPTY;
-        }
-        // 用「母球 UUID + 序号」做种子，保证稳定不闪
-        long seed = this.getUUID().getMostSignificantBits()
-                ^ (this.getUUID().getLeastSignificantBits() * 31L)
-                ^ (index * 0x9E3779B97F4A7C15L)
-                        ^ ((long) this.snowballRollEpoch * 0xD6E8FEB86659FD93L);   // 【粘附】每刻重抽一轮（作者 2026-12-05）
-        int pick = (int) Math.floorMod(seed, pool.size());
-        return new net.minecraft.world.item.ItemStack(pool.get(pick));
+        // 方法体已迁到 BallSnowballHelper（作者 2026-12-20，纯搬家）
+        return BallSnowballHelper.orbiterStack(this, index);
     }
 
     /** 4 颗子球的伤害总和（作者 2026-11-27：「子球的伤害值叠加到母球」） */
     private float snowballBonusDamage() {
-        int rolls = this.snowballRolls();
-        if (rolls <= 0) {
-            return 0.0F;
-        }
-        float sum = 0.0F;
-        for (int i = 0; i < rolls; i++) {
-            net.minecraft.world.item.ItemStack orb = this.snowballOrbiterStack(i);
-            if (!orb.isEmpty()) {
-                sum += BallBehavior.profileFor(orb).damage();
-            }
-        }
-        return sum;
+        // 方法体已迁到 BallSnowballHelper（作者 2026-12-20，纯搬家）
+        return BallSnowballHelper.bonusDamage(this);
     }
 
     /** 合并后的 profile 缓存（子球是 UUID 稳定选定的，所以算一次就够） */
-    private BallBehavior.BallProfile snowballMerged = null;
+    BallBehavior.BallProfile snowballMerged = null;
 
     /**
      * <b>叠加了子球词条的 profile</b>（作者 2026-11-27：「子球的……所有特殊词条
@@ -4189,77 +3795,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * </ul>
      */
     private BallBehavior.BallProfile mergedProfile() {
-        int rolls = this.snowballRolls();
-        if (rolls <= 0) {
-            return this.rawProfile();
-        }
-        if (this.snowballMerged != null) {
-            return this.snowballMerged;
-        }
-        BallBehavior.BallProfile base = this.rawProfile();
-        for (int i = 0; i < rolls; i++) {
-            net.minecraft.world.item.ItemStack orb = this.snowballOrbiterStack(i);
-            if (orb.isEmpty()) {
-                continue;
-            }
-            {
-                BallBehavior.BallProfile sub = BallBehavior.profileFor(orb);
-                if (sub.flags() == 0 && sub.sense() == 0 && sub.wisdom() == 0 && sub.penetration() == 0
-                        && sub.breaker() == 0 && sub.beeCount() == 0 && sub.snowballRolls() == 0
-                        && !sub.magnetic() && !sub.kindness() && !sub.conduction()
-                        && !sub.shockDamage() && !sub.transpose() && !sub.tidalSurge()
-                        && !sub.loyalty() && sub.magnetRadius() <= 0.0D
-                        && sub.transmuteChance() <= 0.0F && sub.morphBlock() == null
-                        && sub.nurture() <= 0.0D
-                        // 【粘附】也是概率字段 —— 漏了它，滚雪球滚入纯粘液球时会被当成「没有可叠加的词条」跳过
-                        && sub.stickChance() <= 0.0D) {
-                    continue;   // 这颗子球没有任何可叠加的词条，跳过
-                }
-                base = base
-                        .withSense(base.sense() + sub.sense())
-                        .withWisdom(base.wisdom() + sub.wisdom())
-                        .withPenetration(base.penetration() + sub.penetration())
-                        .withBreaker(base.breaker() + sub.breaker())
-                        .withBeeCount(base.beeCount() + sub.beeCount())
-                        .withSnowballRolls(base.snowballRolls() + sub.snowballRolls())
-                        .withMagnet(base.magnetRadius() + sub.magnetRadius())
-                        .withTransmute(base.transmuteChance() + sub.transmuteChance())
-                        .withMagnetic(base.magnetic() || sub.magnetic())
-                        .withKindness(base.kindness() || sub.kindness())
-                        .withConduction(base.conduction() || sub.conduction())
-                        .withShockDamage(base.shockDamage() || sub.shockDamage())
-                        .withTranspose(base.transpose() || sub.transpose())
-                        .withTidalSurge(base.tidalSurge() || sub.tidalSurge())
-                        .withLoyalty(base.loyalty() || sub.loyalty())
-                        .withNurture(base.nurture() + sub.nurture())
-                        // 【粘附】组合类：子球的概率也叠上来，封顶 1.0（与【滋养】同一口径）
-                        .withStickChance(Math.min(1.0D, base.stickChance() + sub.stickChance()))
-                        // 位开关：按位或
-                        .withFlags(base.flags() | sub.flags())
-                        // 阈值类取最高
-                        .withThunder(Math.max(base.thunderThreshold(), sub.thunderThreshold()))
-                        .withMolten(Math.max(base.moltenThreshold(), sub.moltenThreshold()));
-                // 变形：母球没有才取子球的
-                if (base.morphBlock() == null && sub.morphBlock() != null) {
-                    base = base.withMorph(sub.morphBlock());
-                }
-                // ⚠️ 【融化x】有意不合并 —— 作者明确「融化x 除外」
-            }
-        }
-        // ===== 合并完子球词条后再裁一次互斥（作者 2026-12-05）=====
-        //
-        // ⚠️ 必须在这里做，而不只是依赖 BallFragments.comboProfile 那一次 ——
-        //    【滚雪球】的子球是**临时合并**进来的，它们可能带【智慧】【善良】
-        //    【磁吸】【移形换位】，而这些本来会被母球的【粘附】压制。
-        //    只在组合球那边裁一次，子球合并进来的就又漏回去了。
-        BallBehavior.BallProfile effective = com.mcmodworkspace.rotationcraft.BallTraitConflicts
-                .resolve(base, BallExtraTraits.isComboBall(this.getItem()))
-                .effective();
-        if (effective != null) {
-            base = effective;
-        }
-        this.snowballMerged = base;
-        return base;
+        // 方法体已迁到 BallSnowballHelper（作者 2026-12-20，纯搬家）
+        return BallSnowballHelper.mergedProfile(this);
     }
 
     /**
@@ -4279,7 +3816,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 这颗球是否带【智慧】词条（供 {@code BallExtraTraits} 判断「尖啸至少要拐几段」） */
     public boolean hasWisdom() {
-        return this.profile().wisdom() > 0;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.hasWisdom(this);
     }
 
     /**
@@ -4295,60 +3833,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return 朝目标的单位向量；<b>锁不到目标时返回 {@code null}</b>（表示「这一位不干预」）
      */
     public Vec3 wisdomSteerToward(Vec3 point) {
-        // ⚠️⚠️ **判据不能写 `wisdomUsesLeft <= 0`**（作者 2026-10-17 报「【智慧】还是不能影响轨迹」）。
-        //
-        //    时间线（三个行号摆在一起就看出来了）：
-        //      · `wisdomUsesLeft` 的初值是 **-1**（表示「还没初始化」）；
-        //      · 它在 **`ballTickPost()`** 的智慧块里才被设成 `profile().wisdom()`；
-        //      · 而【尖啸】的 `shriek()` 在 **`ballTickPre()`** 里就被调用了 ——
-        //        **那时 `wisdomUsesLeft` 还是 -1**。
-        //    于是 `<= 0` 把「未初始化」当成了「次数用完」，只在第一次就返回 null，
-        //    转向永远不生效（轨迹永远走直线）。
-        //
-        //    正确语义：-1 = 未初始化（当作「有次数、可用」）；0 = 真的用完了（不干预）。
-        // ⚠️ 统一走 wisdomCanSeek()：-1 表示还没初始化（尖啸在 ballTickPre 里算轨迹时就是它），
-        //    不能当成「次数用完」—— 详见那个方法的说明。
-        if (!this.wisdomCanSeek()) {
-            return null;
-        }
-        if (!(this.level() instanceof ServerLevel steerLevel)) {
-            return null;
-        }
-        LivingEntity best = null;
-        // 严格三档优先级（与 tryWisdomLock 同口径，作者 2026-12-08）
-        int bestTier = -1;
-        double bestDistance = Double.MAX_VALUE;
-        double wisdomRange = Config.wisdomRadius();
-        AABB box = new AABB(point, point).inflate(Config.wisdomRadius());
-        for (LivingEntity candidate : steerLevel.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (candidate == this.getOwner() || candidate == this.getVehicle()) {
-                continue;
-            }
-            if (!candidate.isAlive() || candidate.isSpectator() || !isWisdomTarget(candidate)) {
-                continue;
-            }
-            double distance = point.distanceTo(candidate.position());
-            // 硬半径：超出 wisdomRadius 的一律不参与（档位优先也不能突破射程）
-            if (distance > wisdomRange) {
-                continue;
-            }
-            int tier = wisdomTargetTier(candidate);
-            boolean better = tier > bestTier
-                    || (tier == bestTier && (distance < bestDistance
-                            || (distance == bestDistance
-                                    && candidate instanceof Enemy
-                                    && !(best instanceof Enemy))));
-            if (better) {
-                bestTier = tier;
-                bestDistance = distance;
-                best = candidate;
-            }
-        }
-        if (best == null) {
-            return null;
-        }
-        Vec3 to = best.position().add(0.0D, best.getBbHeight() * 0.5D, 0.0D).subtract(point);
-        return to.lengthSqr() < 1.0E-6D ? null : to.normalize();
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.steerToward(this, point);
     }
 
 
@@ -4370,7 +3856,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private static final int MAGNET_SCAN_INTERVAL = 5;
 
     /** 熔融粒子的刷新间隔（刻）—— 每 tick 刷 3 组粒子太贵 */
-    private static final int MOLTEN_PARTICLE_INTERVAL = 2;
+    static final int MOLTEN_PARTICLE_INTERVAL = 2;
 
     /** 单次球撞球检测的搜索半径上限（格） */
     private static final double MAX_COLLIDE_REACH = 3.0D;
@@ -4386,23 +3872,23 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 每次<b>成功锁定</b>扣 1，扣到 0 就彻底不再追踪 —— 于是球会正常坠落、静止、
      * 并交还给【空气动力球】的回收逻辑。</p>
      */
-    private int wisdomUsesLeft = -1;
+    int wisdomUsesLeft = -1;
 
     /** 【智慧x】命中后的「别急着判静止」宽限刻数 —— 见 tick 里静止判定的说明 */
-    private int wisdomHitGrace;
+    int wisdomHitGrace;
     /**
      * 【智慧】当前锁定/最近一次锁定的目标<b>是否带发光效果</b>（作者 2026-11-27）。
      *
      * <p>发光目标有两条特殊待遇：追踪期间<b>必中</b>（只要没打中就继续追），
      * 且命中时一次性消耗全部剩余次数、伤害乘以剩余次数。所以要记住"这一趟锁的是不是发光怪"。</p>
      */
-    private boolean wisdomTargetGlowing = false;
+    boolean wisdomTargetGlowing = false;
 
     /** 发光目标「必中」硬上限：连续追踪超过这么多刻就强制放弃（防咬住不放，作者 2026-11-27） */
     private static final int WISDOM_GLOW_CHASE_MAX_TICKS = 400;
 
     /** 对发光目标已追踪的刻数（只在锁的是发光目标时累加） */
-    private int wisdomGlowChaseTicks = 0;
+    int wisdomGlowChaseTicks = 0;
     /**
      * 【智慧】<b>本轮 tryWisdomLock 到底有没有锁到目标</b>（作者 2026-11-27 引入）。
      *
@@ -4414,7 +3900,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      *
      * <p>所以改成显式标志：<code>lockOnto</code> 里置位，调用方读完即清。</p>
      */
-    private boolean wisdomLockedThisRound = false;
+    boolean wisdomLockedThisRound = false;
     /**
      * 【智慧】命中发光目标时的<b>伤害倍率</b>（作者 2026-11-27）。
      *
@@ -4423,7 +3909,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>⚠️ 先读准次数、再清零、再把次数写进这个倍率 —— 顺序不能错，
      * 否则「剩余次数」会被自己清零后读成 0（伤害变成 0 倍）。</p>
      */
-    private float wisdomHitMultiplier = 1.0F;
+    float wisdomHitMultiplier = 1.0F;
     /**
      * 【智慧】上一次锁定的是<b>哪一个</b>目标（作者 2026-11-27）。
      *
@@ -4433,22 +3919,22 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      *
      * <p>所以只在<b>换成另一个目标</b>时才清零计时；同一个目标反复重锁要保持累计。</p>
      */
-    private java.util.UUID wisdomGlowChaseTargetId = null;
+    java.util.UUID wisdomGlowChaseTargetId = null;
 
     /** 宽限期长度（刻）—— 够球脱离接触、速度重新起来 */
     private static final int WISDOM_HIT_GRACE_TICKS = 10;
 
     /** 开启【智慧】追踪前的原始重力状态，次数耗尽后还原 */
-    private boolean wisdomGravityBefore = false;
+    boolean wisdomGravityBefore = false;
 
     /** 【善良】已经在 onHitEntity 里反弹过 —— 告诉 onHit 不要再 bounceBack 覆盖它 */
     private boolean friendlyBounced;
 
     /** 【智慧】的重锁倒计时（刻）—— 归零时重新搜索并锁定目标 */
-    private int wisdomRelockCooldown;
+    int wisdomRelockCooldown;
 
     /** 【智慧】连续没锁到目标的累计刻数（锁到就清零）—— 见 {@link #WISDOM_GIVEUP_TICKS} */
-    private int wisdomNoTargetTicks;
+    int wisdomNoTargetTicks;
 
     /**
      * 【智慧】多久重新锁定一次目标（刻）—— 作者指定 <b>0.5 秒</b>（10 刻）。
@@ -4494,78 +3980,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 不会因为锁定突然减速或加速。</p>
      */
     private void tryWisdomLock() {
-        // 不再有「只在前 40 刻搜索」的硬窗口 —— 只靠上面的重锁间隔限流，
-        // 否则球飞过 2 秒后就永远不再识别新目标。
-        if (!(this.level() instanceof ServerLevel level)) {
-            return;
-        }
-
-        // ===== 怪物持有的【智慧】球：目标与持有者一致（作者 2026-10-07 指定）=====
-        //
-        // 玩家扔的时候是「自己找最近的敌人」，而怪物扔的时候不该各找各的 ——
-        // 它该打谁就打谁。这样一群怪朝你扔【智慧】球时不会散开去打别人。
-        if (this.getOwner() instanceof Mob ownerMob && ownerMob.getTarget() != null) {
-            LivingEntity mobTarget = ownerMob.getTarget();
-            // 目标可能刚死、或者隔着墙 —— 那就退回下面的通用扫描
-            if (mobTarget.isAlive() && !mobTarget.isSpectator()
-                    && mobTarget != this.getOwner()
-                    && this.hasClearPathTo(level, mobTarget)) {
-                this.lockOnto(mobTarget);
-                return;
-            }
-        }
-
-        LivingEntity best = null;
-        // ===== 严格三档优先级（作者 2026-12-08）=====
-        //
-        // 档位从高到低：红光敌对(2) > 其它发光(1) > 普通(0)。
-        // **档位优先于距离** —— 远处一只红光也会压过近处一堆不发光的目标；
-        // 同档内才按真实距离比，同档同距时原生 Enemy 优先（比「有仇恨的中立怪」更值得打）。
-        int bestTier = -1;
-        double bestDistance = Double.MAX_VALUE;
-        // AABB 只是粗筛（立方体）。真正的「10 格内」由下面那句
-        // `distance < bestDistance` 保证 —— bestDistance 的初值就是 WISDOM_RADIUS，
-        // 所以超出半径的候选即使进了循环也选不中。这里保持原写法，
-        // 只是把这条隐含约束写在注释里，免得以后有人以为它是立方体范围。
-        AABB box = this.getBoundingBox().inflate(Config.wisdomRadius());
-        double wisdomRangeSqr = Config.wisdomRadius() * Config.wisdomRadius();
-
-        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (candidate == this.getOwner() || candidate == this.getVehicle()) {
-                continue;
-            }
-            if (!candidate.isAlive() || candidate.isSpectator()) {
-                continue;
-            }
-            if (!isWisdomTarget(candidate)) {
-                continue;
-            }
-            // 显式判一次距离，和 bestDistance 那道门槛同义，读起来更直白
-            if (candidate.getBoundingBox().distanceToSqr(this.position()) > wisdomRangeSqr) {
-                continue;
-            }
-            if (!hasClearPathTo(level, candidate)) {
-                continue;
-            }
-            double distance = this.position().distanceTo(candidate.position());
-            // 档位严格优先；同档才比距离；同档同距时原生 Enemy 优先
-            int tier = wisdomTargetTier(candidate);
-            boolean better = tier > bestTier
-                    || (tier == bestTier && (distance < bestDistance
-                            || (distance == bestDistance
-                                    && candidate instanceof Enemy
-                                    && !(best instanceof Enemy))));
-            if (better) {
-                bestTier = tier;
-                bestDistance = distance;
-                best = candidate;
-            }
-        }
-
-        if (best == null) {
-            return;
-        }
-        this.lockOnto(best);
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        BallWisdomHelper.tryWisdomLock(this);
     }
 
     /**
@@ -4586,7 +4002,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return {@code true} 表示这颗球带【智慧】、且次数还没用完（-1 按「可用」算）
      */
     private boolean wisdomCanSeek() {
-        return this.profile().wisdom() > 0 && this.wisdomUsesLeft != 0;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.canSeek(this);
     }
 
     /**
@@ -4599,7 +4016,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 而「未初始化（-1）」并不算在追踪（球刚出手、还没走过 tick），所以仍然要求 {@code > 0}。</p>
      */
     private boolean wisdomStillTracking() {
-        return this.profile().wisdom() > 0 && this.wisdomUsesLeft > 0;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.stillTracking(this);
     }
 
     /**
@@ -4615,14 +4033,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return true 表示这次锁到了目标（航向已被改写）
      */
     public boolean shriekWisdomStep() {
-        // ⚠️ 用统一判据 wisdomCanSeek()，别再手写 `wisdomUsesLeft <= 0`
-        //    （-1 = 未初始化，会被误判成「用完」，见那个方法的说明）。
-        if (!this.wisdomCanSeek()) {
-            return false;
-        }
-        this.wisdomLockedThisRound = false;
-        this.tryWisdomLock();
-        return this.wisdomLockedThisRound;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.shriekStep(this);
     }
 
     /**
@@ -4633,10 +4045,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 一次吃满热量。直接复用正常的 {@link #prospectingTick()}，不另写一套公式。</p>
      */
     public void shriekHeatStep() {
-        if (!(this.level() instanceof ServerLevel level) || !this.profile().hasSense()) {
-            return;
-        }
-        this.prospectingTick();
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        BallHeatHelper.shriekStep(this);
     }
 
     /**
@@ -4648,56 +4058,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 不会因为锁定突然减速或加速。</p>
      */
     private void lockOnto(LivingEntity target) {
-
-        // 【智慧】触发概率（当前 100% 必触发；以后调这个常量即可）
-        // 【智慧N】每次成功锁定扣一次 —— 扣到 0 就不再追踪
-        // （作者 2026-10-09：数值代表可追踪次数，消耗完就不再锁定）
-        // ===== 发光目标的两条特殊待遇（作者 2026-11-27）=====
-        boolean glowing = isWisdomGlowing(target);
-        this.wisdomTargetGlowing = glowing;
-        if (glowing) {
-            // ⚠️ 只在**换成另一个目标**时重置计时 —— 同一个目标反复重锁必须保持累计，
-            //    否则 400 刻的硬上限永远触发不到（那就是「咬住不放」）。
-            if (!target.getUUID().equals(this.wisdomGlowChaseTargetId)) {
-                this.wisdomGlowChaseTargetId = target.getUUID();
-                this.wisdomGlowChaseTicks = 0;
-            }
-        } else {
-            // 锁到不发光的目标 ⇒ 这一趟的「发光必中」不再成立，计时与目标一并清掉
-            this.wisdomGlowChaseTargetId = null;
-            this.wisdomGlowChaseTicks = 0;
-        }
-        this.wisdomLockedThisRound = true;
-        // 次数：**发光目标不在这里扣** —— 按作者规格，它要留到「命中时一次性消耗全部剩余次数」。
-        // 不发光的目标照旧「锁一次扣一次」。
-        if (!glowing && this.wisdomUsesLeft > 0) {
-            this.wisdomUsesLeft--;
-        }
-        // 命中后设一段宽限期：这期间不做静止判定，免得被按在地上滑行
-        this.wisdomHitGrace = Config.wisdomHitGraceTicks();
-
-        // 【智慧】成就：首次触发锁定 —— 记在**投掷者**头上（怪物扔的不算，
-        // 它没有成就页；作者给出的文案也是给玩家看的）
-        if (this.getOwner() instanceof Player wisdomOwner) {
-            ModAdvancements.award(wisdomOwner, ModAdvancements.WISDOM);
-        }
-
-        // 【智慧】瞄**上半身**（作者 2026-10-09 指定）—— 原来的 0.5 是身体中部，
-        // 锁定瞬间几乎没有抬升动作，看起来不像「抬头锁定」。
-        // 取 0.8 倍身高（接近胸部/头部），锁定时会有一个明显的上抬。
-        Vec3 aim = target.position().add(0.0, target.getBbHeight() * 0.8, 0.0);
-        Vec3 direction = aim.subtract(this.position());
-        if (direction.lengthSqr() < 1.0E-6) {
-            return;
-        }
-        // 【智慧】的锁定 = **只把方向转向目标，速度大小原样保留**。
-        //
-        // ⚠️ 这里**不要**加任何「向上抬升」之类的人为修正。
-        //    作者 2026-10-09 明确：智慧就该是「反弹之后保留速度、无视重力、让球自己飞」——
-        //    球在追踪期间本来就不吃重力（见 tick 里的三段式），它会自然保持高度飞过去。
-        //    我之前加的上抬分量反而是「直接往天上飞」的元凶，已删除。
-        double speed = Math.max(0.6, this.getDeltaMovement().length());
-        this.setDeltaMovement(direction.normalize().scale(speed));
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        BallWisdomHelper.lockOnto(this, target);
     }
 
     /**
@@ -4714,9 +4076,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>没有发射者时按「玩家阵营」算 —— 无主之球不该误伤村民与动物。</p>
      */
     private static boolean isSameSide(net.minecraft.world.entity.Entity owner, LivingEntity target) {
-        boolean ownerHostile = owner instanceof Enemy;
-        boolean targetHostile = target instanceof Enemy;
-        return ownerHostile == targetHostile;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.isSameSide(owner, target);
     }
     /**
      * 这颗生物算不算【智慧】的目标。
@@ -4739,20 +4100,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <b>怪物持有球时照旧锁玩家</b> —— 那正是它存在的意义。</p>
      */
     private boolean isWisdomTarget(LivingEntity entity) {
-        if (entity instanceof net.minecraft.world.entity.animal.golem.CopperGolem) {
-            return false;
-        }
-        if (entity instanceof Enemy) {
-            return true;
-        }
-        if (entity instanceof Player) {
-            // 玩家掷出的球不锁玩家；怪物掷出的球照常锁
-            return !(this.getOwner() instanceof Player);
-        }
-        // 否则「目标刚死、还没重新索敌」的中立怪会被误判成红光档（作者 2026-12-08）。
-        // 只判 getTarget() 会让【智慧】去锁「正在帮玩家打僵尸的铁傀儡」和「帮主人咬怪的驯服狼」。
-        return this.level() instanceof ServerLevel sl
-                && BallIlluminate.isHostileToOwner(sl, entity, this.getOwner());
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.isTarget(this, entity);
     }
 
     /**
@@ -4767,7 +4116,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 刚挂上的那一瞬间 tag 还是 false —— 那就会漏判一整轮。</p>
      */
     private static boolean isWisdomGlowing(LivingEntity entity) {
-        return entity.hasGlowingTag() || entity.hasEffect(net.minecraft.world.effect.MobEffects.GLOWING);
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.isGlowing(entity);
     }
 
     /**
@@ -4782,23 +4132,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>档位<b>严格优先</b>于距离：远处一只红光也会压过近处一堆白光。</p>
      */
     private static int wisdomTargetTier(LivingEntity entity) {
-        if (!isWisdomGlowing(entity)) {
-            return 0;
-        }
-        if (entity.getData(com.mcmodworkspace.rotationcraft.ModAttachments.ILLUMINATE_COLOR.get())
-                == com.mcmodworkspace.rotationcraft.BallIlluminate.COLOR_HOSTILE) {
-            return 2;
-        }
-        return 1;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.targetTier(entity);
     }
 
     /** 从球心到目标胸口有没有方块挡着 */
     private boolean hasClearPathTo(ServerLevel level, LivingEntity target) {
-        Vec3 from = new Vec3(this.getX(), this.getY() + this.getBbHeight() * 0.5, this.getZ());
-        Vec3 to = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
-        BlockHitResult hit = level.clip(new ClipContext(
-                from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
-        return hit.getType() == HitResult.Type.MISS;
+        // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
+        return BallWisdomHelper.clearPathTo(this, level, target);
     }
 
     /**
@@ -4818,41 +4159,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>隔刻发射即可 —— 逐刻发会把球糊成一团光斑，反而看不出是球。</p>
      */
     private void moltenParticlesTick() {
-        if (!(this.level() instanceof ServerLevel level)) {
-            return;
-        }
-        BallBehavior.BallProfile profile = this.profile();
-        if (!profile.hasMolten() || this.heat < profile.moltenThreshold()) {
-            return;
-        }
-        if (this.tickCount % MOLTEN_PARTICLE_INTERVAL != 0) {
-            return;
-        }
-
-        // ① 环绕：球身边随机方位上冒一点火（随机源用实体自带的 —— Level.random 是 protected）
-        RandomSource random = this.getRandom();
-        double angle = random.nextDouble() * (Math.PI * 2.0D);
-        double ring = 0.28D;
-        level.sendParticles(ParticleTypes.FLAME,
-                this.getX() + Math.cos(angle) * ring,
-                this.getY() + 0.05D + random.nextDouble() * 0.22D,
-                this.getZ() + Math.sin(angle) * ring,
-                1, 0.0D, 0.0D, 0.0D, 0.0D);
-
-        // ② 拖尾：沿速度反方向拉一串
-        Vec3 velocity = this.getDeltaMovement();
-        if (velocity.length() > 0.05D) {
-            Vec3 back = velocity.normalize().scale(-0.30D);
-            level.sendParticles(ParticleTypes.FLAME,
-                    this.getX() + back.x, this.getY() + 0.10D + back.y, this.getZ() + back.z,
-                    1, 0.02D, 0.02D, 0.02D, 0.005D);
-            if (random.nextFloat() < 0.4F) {
-                level.sendParticles(ParticleTypes.SMOKE,
-                        this.getX() + back.x * 1.6D, this.getY() + 0.12D + back.y * 1.6D,
-                        this.getZ() + back.z * 1.6D,
-                        1, 0.01D, 0.01D, 0.01D, 0.0D);
-            }
-        }
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        BallHeatHelper.moltenParticlesTick(this);
     }
 
     /**
@@ -4862,135 +4170,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * {@link BallProspecting#SCAN_INTERVAL} 刻才重新扫一次，中间的每刻沿用上次结果继续累加热量。</p>
      */
     private void prospectingTick() {
-        if (!(this.level() instanceof ServerLevel serverLevel)) {
-            return;
-        }
-
-        if (--this.scanCooldown <= 0) {
-            this.scanCooldown = Config.prospectScanInterval();
-            BallProspecting.ScanResult result = BallProspecting.scan(serverLevel, this.position());
-            this.nearbyMetalBlocks = result.metalBlocks();
-            this.nearbyOres = result.orePositions();
-
-            // ⚠️ AABB 是**立方体**（inflate(7) 的角落离中心 7√3 ≈ 12.1 格），
-            //    所以必须再按**实际距离**精筛一次 —— 否则站在斜角上的生物会被误算进积热。
-            //    用碰撞箱到球心的最短距离，大个子站在边界上也不会被漏掉。
-            double senseRangeSqr = Config.prospectRadius() * Config.prospectRadius();
-            this.nearbyEntities = serverLevel.getEntitiesOfClass(LivingEntity.class,
-                            this.getBoundingBox().inflate(Config.prospectRadius()))
-                    .stream()
-                    .filter(e -> e.getBoundingBox().distanceToSqr(this.position()) <= senseRangeSqr)
-                    .toList();
-            // 磁吸偏转的候选：只有进入 PULL_RADIUS 的才有资格（矿物与生物同一条赛道）。
-            // 投掷者本人排除在外 —— 自己扔的球不该往自己身上拐。
-            Entity owner = this.getOwner();
-            this.nearbyExtraSenseEntities = serverLevel.getEntitiesOfClass(Entity.class,
-                            this.getBoundingBox().inflate(Config.prospectRadius()))
-                    .stream()
-                    .filter(e -> e != this
-                            && e != owner
-                            && !e.isRemoved()
-                            && !(e instanceof LivingEntity)
-                            && !(e instanceof ItemEntity)
-                            && e.getBoundingBox().distanceToSqr(this.position()) <= senseRangeSqr
-                            && BallProspecting.senseHeatFromEntity(e) > 0.0F)
-                    .toList();
-            List<LivingEntity> candidates = this.nearbyEntities.stream()
-                    .filter(e -> e != owner)
-                    .toList();
-            // 偏航只归【磁性】管 —— 空心铁球只有【感应】（只管积热），不该自己拐弯。
-            // 之前这里无条件选目标，于是 2.0.0 给它加上感应之后它就开始「飞出去」了（作者反馈过）。
-            // 【磁性】本趟是否生效 —— 同上，由 rollTraitsOnce() 掷定
-        this.magnetTarget = this.profile().hasMagnetic() && this.traitFired(TRAIT_MAGNETIC)
-                    ? BallProspecting.bestMagnetTarget(serverLevel, this.position(), this.nearbyOres, candidates)
-                    : null;
-        }
-
-        // 磁吸转向：直接把速度方向指向目标 —— 掠过头了也会掉头咬回来，
-        // 所以孤零零一格矿物同样追得到（螺旋收敛那套对单格矿物会错过）
-        if (this.magnetTarget != null) {
-            this.setDeltaMovement(BallProspecting.homeToward(
-                    this.getDeltaMovement(), this.position(), this.magnetTarget.position()));
-        }
-
-        // 玩家与生物热量：先把范围内的目标加热（衰退由 BallHeatHandler 统一处理）
-        this.heatNearbyEntities(serverLevel);
-
-        // ===== 球自身热量：附近金属方块 + 非掷出者生物装备/手持金属球 + 掷出金属球/金属实体 =====
-        float heatFromEntities = 0.0F;
-        Entity senseOwner = this.getOwner();
-        for (LivingEntity nearby : this.nearbyEntities) {
-            if (!nearby.isAlive() || nearby.isRemoved() || nearby.level() != serverLevel || nearby == senseOwner) {
-                continue;
-            }
-            heatFromEntities += BallProspecting.senseHeatFromEntity(nearby);
-        }
-        for (Entity extra : this.nearbyExtraSenseEntities) {
-            if (extra == this || extra == senseOwner || extra.isRemoved() || extra.level() != serverLevel) {
-                continue;
-            }
-            heatFromEntities += BallProspecting.senseHeatFromEntity(extra);
-        }
-
-        float totalGain = this.nearbyMetalBlocks + heatFromEntities;
-        if (totalGain <= 0.0F) {
-            return;
-        }
-        // 【热量积累效率】（作者 2026-10-08 指定）：实际增量 = 基础增量 × (当前速度 / 初速度)。
-        //
-        // 这修掉了一个历史遗留问题 —— 停在【感应】球也会一直积热。
-        // 球停下来后速度为 0，效率也就是 0，于是热量不再增长；飞得越快积得越快。
-        // 双向的两个来源（方块侧、生物侧）都乘同一个系数，保持对称。
-        // 【感应N】倍率（作者 2026-10-12 指定）：不带或 1 级按原版速度积累，n 级就是 n 倍。
-        // 原先这个倍率完全没接进热链 —— sense 只在 tooltip 与切分缩放里出现过。
-        this.heat += totalGain * heatEfficiency() * senseMultiplier();
-
-        // 同时给范围内的矿升温：每格每刻 +（1 + 紧邻六面矿物数），攒到阈值会被炸开。
-        // 这里只负责升温，降温与爆破交给 BallHeatHandler 的世界 tick —— 球飞走后余热也该继续散
-        ProspectingHeatData heatData = ProspectingHeatData.get(serverLevel);
-        long gameTime = serverLevel.getGameTime();
-        for (BlockPos ore : this.nearbyOres) {
-            // 顺手记下加热者：矿物被烤熟是在世界 tick 里结算的，那时候球早飞走了，
-            // 只有现在把「谁干的」写进去，成就「这真的科学吗？」才知道该发给谁。
-            // 怪物烤熟的不记（它没有成就页），统一留空串。
-            String heater = this.getOwner() instanceof Player heaterPlayer
-                    ? heaterPlayer.getStringUUID() : "";
-            heatData.addHeat(ore, (1.0F + BallProspecting.countNeighborOres(serverLevel, ore))
-                            * heatEfficiency() * senseMultiplier(),
-                    gameTime, heater);
-        }
-
-
-        // 攒到「融化」阈值就化掉（雪球类默认 200）；没配融化的球不会被热量搞没
-        BallBehavior.BallProfile profile = this.profile();
-
-        // 诊断：带【熔融】的球，热量每跨过 100 点记一条 ——
-        // heat 是实体内部字段（不进 NBT、不同步客户端），想让作者「看看攒到多少了」只能靠日志。
-        // 用「档位」而不是「每刻」来打，一条日志对应 100 点，既看得到过程也不会刷屏。
-        if (profile.hasMolten()) {
-            int milestone = (int) (this.heat / HEAT_DIAG_STEP);
-            if (milestone != this.heatDiagMilestone) {
-                this.heatDiagMilestone = milestone;
-                RotationCraft.LOGGER.info("[ball] {} 热量 {} / {}（邻近金属矿 {} 格）",
-                        net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(this.getItem().getItem()),
-                        this.heat, profile.moltenThreshold(), this.nearbyMetalBlocks);
-            }
-        }
-
-        // 【融化】触发概率（当前 100% 必触发；以后调这个常量即可）
-        if (profile.hasMelt() && this.heat >= profile.meltThreshold()) {
-            this.melt(serverLevel);
-        }
-
-        // 【引雷】—— 空心铜球：热量攒够阈值就释放一次雷电，并<b>清空自身热量</b>。
-        //
-        // 和【融化】并列放在这里判断 —— 两者都是热量系词条，区别是
-        // 融化让自己消失，引雷把自己打出去（球留着，热量清零重新攒）。
-        // 【引雷】触发概率（当前 100% 必触发；以后调这个常量即可）
-        if (profile.hasThunder() && this.heat >= profile.thunderThreshold()) {
-            this.heat = 0;
-            BallThunder.release(serverLevel, this, this.piercesArmor());
-        }
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        BallHeatHelper.prospectingTick(this);
     }
 
     /**
@@ -5004,29 +4185,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * {@code BallHeatHandler} 的实体 tick 事件里统一做 —— 否则球一消失热量就永远留着。</p>
      */
     private void heatNearbyEntities(ServerLevel serverLevel) {
-        Entity owner = this.getOwner();
-        for (LivingEntity living : this.nearbyEntities) {
-            if (!living.isAlive() || living.isRemoved() || living.level() != serverLevel) {
-                continue;
-            }
-            // 使用者自己不吃这套（作者指定）
-            if (living == owner) {
-                continue;
-            }
-            int metal = BallProspecting.countMetalEquipment(living);
-            if (metal <= 0) {
-                continue; // 没穿金属的不吃这套，交给衰退逻辑
-            }
-            living.setData(ModAttachments.LAST_HEATED_TICK.get(), living.tickCount);
-
-            float heat = living.getData(ModAttachments.PROSPECTING_HEAT.get())
-                    + metal * heatEfficiency() * senseMultiplier();
-            living.setData(ModAttachments.PROSPECTING_HEAT.get(), heat);
-
-            if (heat > Config.heatPlayerIgnite()) {
-                living.igniteForTicks(20);
-            }
-        }
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        BallHeatHelper.heatNearbyEntities(this, serverLevel);
     }
 
     /**
@@ -5038,14 +4198,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 保持不变），最后走常规碎裂流程收尾。</p>
      */
     private void melt(ServerLevel serverLevel) {
-        serverLevel.sendParticles(ParticleTypes.SNOWFLAKE,
-                this.getX(), this.getY() + this.getBbHeight() * 0.5D, this.getZ(),
-                12, 0.25D, 0.25D, 0.25D, 0.02D);
-        serverLevel.playSound(null, this.getX(), this.getY(), this.getZ(),
-                SoundEvents.SNOW_BREAK, SoundSource.NEUTRAL, 0.8F, 1.2F);
-        this.spawnAtLocation(serverLevel,
-                new ItemStack(Items.IRON_NUGGET, Config.prospectBurstNuggets()), 0.1F);
-        this.burst();
+        // 方法体已迁到 BallHeatHelper（作者 2026-12-20，纯搬家）
+        BallHeatHelper.melt(this, serverLevel);
     }
 
     /**
@@ -5183,8 +4337,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * （L1116/1149/1163/1170/1176），每次都查 owner 实体、算距离、挂区块票据。
      * 缓存之后一个 tick 只算一次。</p>
      */
-    private int homingCachedTick = -1;
-    private boolean homingCachedResult;
+    int homingCachedTick = -1;
+    boolean homingCachedResult;
 
     /**
      * 【空气动力球】：把球朝主人方向推过去，像忠诚附魔的三叉戟那样。
@@ -5196,166 +4350,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return true 表示这一 tick 已经由回归逻辑接管，常规的静止处理应当让路
      */
     protected boolean homingToOwner() {
-        // 同一 tick 内复用上次结果
-        if (this.homingCachedTick == this.tickCount) {
-            return this.homingCachedResult;
-        }
-        this.homingCachedTick = this.tickCount;
-        this.homingCachedResult = this.homingToOwner0();
-        return this.homingCachedResult;
+        // 方法体已迁到 BallReturnHelper（作者 2026-12-20，纯搬家）
+        return BallReturnHelper.homingToOwner(this);
     }
 
     protected boolean homingToOwner0() {
-        // 【多重射击的附属弹】—— **永远不真的回家**。
-        //
-        // returnToOwner 对它是 true（见 ballTickPre），但那只是为了拿到回收体系的兜底：
-        // 区块票据、卡住兜底、水里替代落定。它自己的归宿是**落定即碎**（见 burst 那两处调用）。
-        //
-        // 放在本方法最开头，是因为前面那条【智慧】判据允许「还在锁目标时不回家」，
-        // 而附属弹压根不该走到那一步 —— 它没有「还在追目标」这种豁免。
-        if (this.multishotSide) {
-            return false;
-        }
-        // 【智慧x】次数未耗尽时**不启动回归** —— 它还在追目标，不该被拽回主人身边。
-        // 次数用完（wisdomUsesLeft == 0）或**空追太久**才解除这条限制，正常掉落并可被回收。
-        // （作者 2026-10-09 指定）
-        //
-        // ⚠️ 判定必须放在**这里**而不是 isReturning()：本方法才是「开始回家」的入口，
-        //    它自己不检查 returnToOwner（由调用方检查），所以只有在这里拦才有效。
-        //
-        // ⚠️⚠️ 拦的判据是「**最近还在锁目标**」，而**不是**去动剩余次数。
-        //
-        //     0.4.0.3 那版为了解决「没反弹就不回收」，在这里把
-        //     `wisdomUsesLeft` **直接清零** —— 结果球只要空追 5 秒就
-        //     **永久失去追踪能力**，之后再出现目标也不变向了。
-        //     现象正是作者 2026-10-11 报的「**第一次锁定之后不会变向**」。
-        //
-        //     **次数是【智慧】的本体，任何时候都不能动它。**
-        //
-        //     正确判据（四条都要满足才拦）：
-        //       1. 没在回家的路上（`homingBack`）—— 一旦起飞就得一口气飞完，
-        //          否则下面 `setSettled(false)` 会让「停稳」这条立刻失效、来回震荡；
-        //       2. 还剩次数（`wisdomStillTracking()`）；
-        //       3. 没停稳 —— 停在地上根本不可能再锁目标；
-        //       4. **最近还在锁目标**（`wisdomNoTargetTicks < WISDOM_GIVEUP_TICKS`）——
-        //          空追 5 秒都锁不到，说明这一轮没戏了，放它回家。
-        if (!this.homingBack
-                && this.wisdomStillTracking()
-                && !this.isSettled()
-                && this.wisdomNoTargetTicks < Config.wisdomGiveUpTicks()) {
-            return false;
-        }
-
-        Entity owner = this.getOwner();
-        if (!(owner instanceof LivingEntity living)
-                || !living.isAlive()
-                || living.level() != this.level()) {
-            return false; // 主人已不在（下线 / 换维度 / 已死），那就老实留在地上
-        }
-
-        // 挂区块票据 —— 但<b>只有带【空气动力球】的球才需要</b>（作者指定）。
-        //
-        // 注意：真正的挂载点已经在 tick() 里（从落地前就挂上），这里这一处算是冗余保险，
-        // 留着是因为回归路径上多一道检查没坏处。
-        if (this.returnToOwner && this.level() instanceof ServerLevel ticketLevel) {
-            this.updateLoadTicket(ticketLevel);
-        }
-
-        Vec3 target = living.getEyePosition();
-        Vec3 toOwner = target.subtract(this.position());
-        if (toOwner.length() <= RETURN_ARRIVE_DISTANCE) {
-            if (this.level() instanceof ServerLevel serverLevel) {
-                this.deliverToOwner(serverLevel, living);
-            }
-            return true;
-        }
-
-        // ===== 落地后先等 0.5 秒（10 刻）再起飞（作者 2026-11-02）=====
-        //
-        // 作者原话：「为回归功能在落地后添加 0.5s 的等待时间，不要立即回归。」
-        //
-        // 为什么需要：球一落定就被拽走，玩家根本看不到它停下来的样子，
-        // 视觉上像是「掉了就消失」；而且刚落地那几刻位置还在微调（settleDrop 的坐实、
-        // 与地面的浮点贴面修正），立刻起飞会把那些微调一起带进飞行轨迹。
-        //
-        // 计时用 `homingDelayTicks`：`homingBack` 还是 false 时累加，
-        // 满了才真正置 `homingBack = true`。改成 false 的那一条路径
-        // （`tickHomingReturn` 放弃回归 / 主人不在）会把计数一并清零，
-        // 下次落定重新等 —— 见那个方法。
-        if (!this.homingBack) {
-            // 【尖啸】的隐藏效果（作者 2026-11-18）：尖啸已经打完（`shriekDone`）
-            // ⇒ 这条路直接失效，落地后不再等这 0.5 秒。
-            // 没触发尖啸时 `shriekDone` 恒为 false，其余球种一个字节都不变。
-            if (!this.shriekDone && ++this.homingDelayTicks < HOMING_DELAY_TICKS) {
-                return false;   // 还在等，本刻不起飞（也不碰 speed / noPhysics）
-            }
-            this.homingDelayTicks = 0;
-        }
-
-        this.homingBack = true;
-        this.setSettled(false);
-
-        // 回归期间照抄「恼鬼三件套」（作者给出的思路）：
-        //   1. noPhysics           —— 穿过方块不做碰撞推挤
-        //   2. setNoGravity(true)  —— 悬空飞行、不吃重力
-        //   3. isAffectedByBlocks  —— 见下面的覆盖，这是「穿墙被减速」的元凶
-        // 配合上面的「朝目标加速」就是恼鬼那套飞行方式。
-        // 代价照旧按穿墙次数扣耐久（见 chargeForPhasing），所以不是白穿。
-        this.noPhysics = true;
-        this.setNoGravity(true);
-        this.homingTicks++;
-
-        // 方向不必每刻重算：贴着障碍物边缘时逐刻重算会左右横跳，
-        // 表现就是球在空中一抖一抖。隔几刻定一次就够，也省掉大部分射线检测
-        if (this.returnDirection == null || this.homingTicks % RETURN_RETARGET_INTERVAL == 0) {
-            this.returnDirection = this.chooseReturnDirection(living, toOwner);
-        }
-
-        // <b>回归速度：只由「基础速度 + 已飞刻数 × 加速度」决定</b>
-        //
-        // ⚠️⚠️ **绝不能拿 currentSpeed 来算**（作者 2026-11-01：
-        // 「回归速度不应该被重量影响吧」）。
-        //
-        //   原来这里是 `Math.min(RETURN_MAX_SPEED, currentSpeed + RETURN_ACCEL)` ——
-        //   用的是球**当前**的速度，而当前速度受**重量**影响：
-        //   `withWeight(0)` 的球（回响球）会按重量把初速度抬到远高于 4.0
-        //   （`BASE_LAUNCH_SPEED - (0 - 4)`），于是回归的第一刻就被 4.0 的上限压回去，
-        //   表现就是「潮汐流星锤好了、回响流星锤没好」。
-        //
-        //   而 `RETURN_BASE_SPEED` 这个常量在旧代码里算出来了却**没用上**（死值），
-        //   它本来就是为这件事准备的：回归是一段**独立的运动**，与球原本多重、
-        //   飞得多快、甚至撞没撞墙都无关 —— 从 RETURN_BASE_SPEED 起，每刻加
-        //   RETURN_ACCEL，封顶 RETURN_MAX_SPEED。任何球种一律相同。
-        //
-        //   重量的影响只保留在「掉落 / 投掷弹道」那些真正该看重量的地方。
-        // ⚠️ 作者 2026-12-07：起步速度、加速度、速度上限**整体**按 effectiveReturnSpeed 等比缩放。
-        //    所以 0.25 倍就是标准速度的 1/4（磁引手环给不回归的球），
-        //    1.25 倍就是比标准更快（附魔/忠诚 + 手环）。
-        double returnScale = this.effectiveReturnSpeed();
-        if (returnScale <= 0.0D) {
-            return false;   // 没有回归速度就不该走到这里（兜底，防御性）
-        }
-        // 【慢速超时放宽】（作者 2026-12-07）：0.25 倍速回归比标准慢 4 倍，
-        // 远距离时要飞很久。若沿用固定的 600 刻兜底，会「飞到一半被判超时放弃」。
-        // 所以按 1/scale 等比放宽；scale >= 1 时维持原上限（快球不需要放宽）。
-        int giveUpLimit = this.returnGiveUpLimit();
-        if (this.homingTicks > giveUpLimit) {
-            // 飞太久还没到 —— 放弃回归，交回普通的落定/破碎流程，别让它永远悬在空中
-            this.returnToOwner = false;
-            this.baseReturnSpeed = 0.0D;
-            this.returnSpeedBonus = 0.0D;
-            // 同时把计时清零（作者 2026-12-07 修）—— 不清的话下一个 tick 进来 homingTicks
-            // 仍是超限值，会立刻再次「放弃」，表现为每 10 刻抽搐一次。
-            this.homingTicks = 0;
-            return false;
-        }
-        double nextSpeed = Math.min(RETURN_MAX_SPEED,
-                RETURN_BASE_SPEED + this.homingTicks * RETURN_ACCEL) * returnScale;
-        this.setDeltaMovement(this.returnDirection.scale(nextSpeed));
-
-        // 已经在方块里 = 正在穿墙，按「每穿一个新方块扣一点耐久」记账
-        this.chargeForPhasing();
-        return true;
+        // 方法体已迁到 BallReturnHelper（作者 2026-12-20，纯搬家）
+        return BallReturnHelper.homingToOwner0(this);
     }
 
     /**
@@ -5370,20 +4371,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * </ol>
      */
     private Vec3 chooseReturnDirection(LivingEntity owner, Vec3 toOwner) {
-        Vec3 eyeTarget = owner.getEyePosition();
-
-        if (this.isPathClear(this.position(), eyeTarget)) {
-            return toOwner.normalize();
-        }
-
-        for (int up = 1; up <= RETURN_CLIMB_STEPS; up++) {
-            Vec3 lifted = eyeTarget.add(0.0D, up, 0.0D);
-            if (this.isPathClear(this.position(), lifted)) {
-                return lifted.subtract(this.position()).normalize();
-            }
-        }
-
-        return toOwner.normalize();
+        // 方法体已迁到 BallReturnHelper（作者 2026-12-20，纯搬家）
+        return BallReturnHelper.chooseReturnDirection(this, owner, toOwner);
     }
 
     /**
@@ -5391,29 +4380,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 任一点落在有碰撞体积的方块里就算「不通」。
      */
     private boolean isPathClear(Vec3 from, Vec3 to) {
-        if (!(this.level() instanceof ServerLevel level)) {
-            return true; // 客户端不参与判定
-        }
-        Vec3 delta = to.subtract(from);
-        double length = delta.length();
-        // 超过 64 格（例如玩家远距离传送）不再沿途同步采样未加载区块，防止触发 Watchdog 卡死
-        if (length > 64.0D) {
-            return false;
-        }
-        int steps = Math.max(2, (int) Math.ceil(length / PATH_SAMPLE_STEP));
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-
-        for (int i = 1; i < steps; i++) {
-            Vec3 point = from.add(delta.scale((double) i / steps));
-            cursor.set(point.x, point.y, point.z);
-            if (!level.isLoaded(cursor)) {
-                return false;
-            }
-            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) {
-                return false;
-            }
-        }
-        return true;
+        // 方法体已迁到 BallReturnHelper（作者 2026-12-20，纯搬家）
+        return BallReturnHelper.isPathClear(this, from, to);
     }
 
     /**
@@ -5431,28 +4399,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>另外路径要<b>采样</b>：球回归时速度上限 {@link #RETURN_MAX_SPEED}（4.0 格/刻），只看落点会把整堵墙漏过去。</p>
      */
     private void chargeForPhasing() {
-        if (!(this.level() instanceof ServerLevel level)) {
-            return;
-        }
-        Vec3 from = new Vec3(this.xo, this.yo, this.zo);
-        Vec3 delta = this.position().subtract(from);
-        int steps = Math.max(1, (int) Math.ceil(delta.length() / PATH_SAMPLE_STEP));
-
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        for (int i = 1; i <= steps; i++) {
-            Vec3 point = from.add(delta.scale((double) i / steps));
-            cursor.set(point.x, point.y, point.z);
-            if (!level.isLoaded(cursor)) {
-                continue;
-            }
-            boolean solid = !level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty();
-
-            // 只在「空气 → 实心」这一下记账，所以连成一片的厚墙只算一次
-            if (solid && !this.wasInsideBlock) {
-                this.consumeDurability("穿墙");
-            }
-            this.wasInsideBlock = solid;
-        }
+        // 方法体已迁到 BallReturnHelper（作者 2026-12-20，纯搬家）
+        BallReturnHelper.chargeForPhasing(this);
     }
 
     /**
@@ -5477,11 +4425,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>词条是读 {@code profile()} 的，而组合球的 profile 是<b>合成后</b>的 ——
      * 所以「组合球同时带【穿甲】与【尖刺】」时也自动生效，不需要额外接线。</p>
      */
-    private boolean piercesArmor() {
+    boolean piercesArmor() {
         return this.traitFired(TRAIT_PIERCE);
     }
 
-    private DamageSource damageFromOwner() {
+    DamageSource damageFromOwner() {
         Entity owner = this.getOwner();
 
         // ===== 【穿甲】（作者 2026-10-16）=====
@@ -5520,93 +4468,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 回到主人身边：先结算那一下伤害，再把球放进发射者的背包。
      */
     protected void deliverToOwner(ServerLevel level, LivingEntity owner) {
-        // 【魔法】（青金石球）—— <b>回收成功</b>时对主人施加随机正面效果；
-        // 另有 0.1% 概率改判成大奖（60 秒【不灭】+ 不死图腾的音效与粒子）。
-        //
-        // 作者 2026-10-10 规格：正面效果的池子里**不含本模组的效果**
-        // （【不灭】是 0.1% 大奖的专属奖励，不该被随机抽到）。排除逻辑在 BallMagic 里。
-        //
-        // 放在方法最开头 —— 这里是「球已经飞回主人身上」的那一刻，
-        // 也就是作者说的「回收成功」。
-        if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
-            // 【魔法】回收本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定
-            if (this.traitFired(TRAIT_MAGIC_RECOVER)) {
-                BallMagic.applyToOwner(level, owner);
-            }
-        }
-
-        // ===== 【滋养】（组合类特性词条，作者 2026-10-15）=====
-        //
-        // 作者规格：「在回收成功受到伤害判定的瞬间，对主人施加一个 3 秒的生命恢复效果」。
-        // 这里就是那一刻。
-        //
-        // ⚠️ 它是**组合类**：完整球上携带但**不生效** —— 生效判据是「这球是不是组合球」，
-        //    由 BallExtraTraits.nurture 内部判；概率取 profile 的 nurture
-        //    （完整球 1.0 = 携带但不生效、四分之一球 0.25、四份合起来 1.0）。
-        BallExtraTraits.nurture(owner, this.getItem(), this.profile().nurture());
-
-        // 作者指定：回归时对主人造成 1 滴血的物理伤害；
-        // 本来就没伤害的球（伤害为 0）不造成
-        if (this.getDamage() > 0.0F) {
-            // ⚠️ 这一下**不能**用 damageFromOwner()（那是打受害者用的 playerAttack / mobAttack）。
-            //    playerAttack 的来源实体就是主人自己，dealDefaultKnockback 算出来的方向是 (0,0)，
-            //    但 knockback() 会用随机方向补一个 0.4 的推力、并把水平速度减半 —— 疾跑就是这么断的。
-            //    这里改用专属伤害类型，它在 no_knockback 标签里，整段击退会被原版跳过。
-            boolean hurt = owner.hurtServer(level, ModEnchantments.returnDamage(level, owner),
-                    Config.enchAerodynamicSelfDamage());
-
-            // ===== 这一对成就共用同一个判定点：**回收受伤的那一刻**（作者指定）=====
-            if (hurt && owner instanceof Player victim) {
-                // 「它怎么回来的？」：用附魔了空气动力球的弩打出、又被它回来砸到
-                ModAdvancements.award(victim, ModAdvancements.AERODYNAMIC_RETURN);
-                // 「自刎归天！」（传奇）：被自己回收的球**砸死**。
-                // 放在这里而不是查死亡事件，是因为「是不是这一下打死的」
-                // 在受伤返回之后就能立刻判断，不必再去比对伤害来源。
-                if (!victim.isAlive()) {
-                    ModAdvancements.award(victim, ModAdvancements.KILLED_BY_OWN_BALL);
-                }
-            }
-        }
-
-        ItemStack stack = this.getItem().copy();
-        BallItem.stripIntangible(stack);
-        BallItem.applyToughness(stack, this.getToughness());
-
-
-
-        // ===== 【球堆】交付前**默认套成球堆**（作者 2026-10-15 纠正的方向）=====
-        //
-        // ⚠️⚠️ 这里必须排在**交付之前** —— 我原先写的是「袋子优先、袋子收不下才套壳」，
-        //    结果带着袋子时袋子永远收得下、套壳那段永远不执行，**球堆成了死代码**
-        //    （作者原话：「球堆这个机制就没用」）。
-        //
-        //    作者要的是「回收时**默认**变成球堆」—— 套壳在前，之后不管进袋子还是进背包，
-        //    玩家拿到的都是「一格装一堆」。
-        //
-        //    满耐久的球会被 clusterize 原样返回（它们本来就能叠成一堆，不需要壳）。
-        // 先并进背包里**已有的**同档球堆（作者 2026-11-02：优先已有，不新建）
-        if (owner instanceof Player ownerP && com.mcmodworkspace.rotationcraft.BallClusterItem
-                .mergeIntoExisting(ownerP, stack)) {
-            this.discard();
-            return;
-        }
-        stack = com.mcmodworkspace.rotationcraft.BallClusterItem.clusterize(stack);
-
-        boolean diagIsShell = com.mcmodworkspace.rotationcraft.BallClusterItem.isCluster(stack);
-
-        // 作者指定的回收顺序：袋子的中转槽 → 背包最前 → 快捷栏最前 → 掉成掉落物。
-        // （用附魔回收时玩家多半没空手接，所以和主动拾取的顺序是反的）
-        //
-        BallPouchHelper.Delivery delivery = BallPouchHelper.Delivery.NOWHERE;
-        if (owner instanceof Player player) {
-            delivery = BallPouchHelper.deliverReturned(player, stack);
-        }
-
-        boolean stored = delivery != BallPouchHelper.Delivery.NOWHERE;
-        if (!stored) {
-            this.spawnAtLocation(level, stack, 0.1F);
-        }
-        this.discard();
+        // 方法体已迁到 BallReturnHelper（作者 2026-12-20，纯搬家）
+        BallReturnHelper.deliverToOwner(this, level, owner);
     }
 
     /**

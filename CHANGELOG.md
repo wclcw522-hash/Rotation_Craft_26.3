@@ -5,6 +5,85 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.20 —— 核心瘦身（BallPhysicsCore 拆 6 个 Helper）+ JUnit 5 纯数学质检（2026-12-20）
+
+**纯结构整理 + 补测试，零玩法改动**：机制、数值、配方、NBT 键名、`EntityDataAccessor`、
+客户端渲染、语言文件**一律未动**。
+
+### 一、`BallPhysicsCore` 拆分（5898 → 4761 行）
+
+6 块边界清晰的子系统搬到同包 `com.mcmodworkspace.rotationcraft.entity` 的独立 `final` 工具类：
+
+| Helper | 行数 | 搬了什么 |
+|---|---|---|
+| `BallBreakerHelper` | 144 | `breakerHit` + `aimAheadOfMotion` + 两个扫描常量 |
+| `BallStickHelper` | 366 | 【粘附】11 个方法 + 判定/脱离/强制词条链 |
+| `BallSnowballHelper` | 156 | 子球显示、伤害叠加、词条合并与互斥裁剪 |
+| `BallWisdomHelper` | 418 | 【智慧】12 个方法（索敌 / 锁定 / 三档优先级 / 发光特待） |
+| `BallHeatHelper` | 414 | 【感应 / 热量 / 磁吸】8 个方法 |
+| `BallReturnHelper` | 402 | 【回归】6 个方法（含 10 刻落地缓冲、穿墙记账、交付） |
+
+合计搬出 **1900 行**；`BallPhysicsCore` 净减 **1137 行**（差额是保留的方法签名与委托桩）。
+
+**改造方式**：需要跨类读写的字段与辅助方法放开成 **package-private**（没有盲目扩大成 `public`），
+`BallPhysicsCore` 里原方法**保留同名同签名**、方法体换成一行委托。**原有注释（含日期与踩坑说明）随代码一并迁走，没有删。**
+
+**覆写契约完好**（已程序化核验）：`FlailHeadEntity` 覆写的
+`homingToOwner0` / `deliverToOwner` / `consumeDurability` / `burst` / `shriekAllowed` /
+`effectiveSpeed` / `onHitEntity` / `onHit` / `tick` / `setItem` **全部保留**，
+且 `BallPhysicsCore` 中 `protected boolean homingToOwner()` /
+`protected boolean homingToOwner0()` /
+`protected void deliverToOwner(ServerLevel, LivingEntity)` 三个签名原样未变。
+
+⚠️ **一个必须记住的细节**：`homingToOwner0` 里「到家了」那句调的是
+`ball.deliverToOwner(level, living)` —— **必须是实例调用**，
+因为 `FlailHeadEntity` 覆写了它。写成静态调用会绕过覆写、把流星锤的交付流程整个丢掉。
+
+### 二、JUnit 5 纯数学质检（`gradle test`，35 个用例）
+
+`src/test/java` 下 6 个类：`TestConfigBootstrap` + `ConfigSanityTest` /
+`BallShatterDropsTest` / `BallDamageAndChargeTest` / `RepeaterCrossbowDpsTest` / `BallBreakerTierTest`。
+
+同时把 `BallShatterDrops.rollCount` 里算五档概率的纯数学段提成
+package-private 的 `static double[] probabilitiesFor(double)`，让测试能零随机误差验证
+「概率和恒为 1」「期望精确等于 `min(e, 1.95)`」「严格阶梯 `P(0) > P(2) > P(1) > P(3) >= P(4)`」。
+
+#### 打通 `gradle test` 踩的四个坑（都记在这里，别再踩）
+
+1. **JUnit jar 从 `maven.neoforged.net` 拉会 TLS 握手失败**
+   （`Remote host terminated the handshake`）。`mavenCentral()` 移到最前 + `content` 过滤都没用 ——
+   `init.gradle` 注入的 neoforged 仓库排在项目仓库之前，约束不到它。
+   **改用本地 jar**：`.shared/compat-jars/junit/` 下 7 个 jar + `files()` 依赖，零仓库解析。
+
+2. **`testCompileClasspath` 看不到 MC**：`main.compileClasspath` 有 88 个条目（含
+   `minecraft-patched-26.3.0.119.jar`），`sourceSets.test.compileClasspath` 只有 9 个。
+   `testImplementation <Configuration>` 被 Gradle 8+ 禁止，`extendsFrom compileOnly` 也拿不到
+   （ModDevGradle 用自家 configuration 暴露 MC）。正确做法是 **SourceSet 层叠加**：
+   ```groovy
+   sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+   sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath   // 不是 main.runtimeClasspath
+   ```
+   第二条是关键：`main.runtimeClasspath` 含 `localRuntime` 的完整 JEI（本机没缓存、拉不下来），
+   而单测不需要它。
+
+3. **`IConfigSpec.ILoadedConfig` 是 sealed 接口**，唯一 permit 是包内可见的 `LoadedConfig` record，
+   匿名类直接编译不过（「匿名类不得扩展密封类」）。改走**反射写 `cachedValue`**：
+   `ConfigValue.get()` 的形状是「cachedValue 非空就直接返回，压根不碰 spec」，
+   所以按类型名前缀认字段、沿父类链找 `cachedValue` 反射写入即可 ——
+   不需要 spec、不需要 `acceptConfig`、不需要任何 MC 上下文。
+
+4. **`Blocks` / `BlockTags` / `ToolMaterial` 在纯单测里会 `ExceptionInInitializerError`**
+   （触发 MC 注册表初始化）。`BallBreakerTierTest` 因此完全不碰注册表，只验常量顺序与注册接口可调用性。
+
+### 三、验证
+
+- `gradle build` + `gradle test` **双绿**，**35 个用例 0 失败**；
+- `FlailHeadEntity` 的 10 个覆写全部存在，`BallPhysicsCore` 的三个 `protected` 回归签名完好；
+- 配置项 **220** 项，调用计数同步更新；
+- jar 部署后 MD5 校验一致，旧 1.2.3.19 已清。
+
+**未实机核验**：结构与测试都验证了，但**玩法行为**（粘附/智慧/回归/热量/破坏王/滚雪球在游戏内的实际表现）
+只能进游戏看 —— 这次是纯搬家，理论上零差异，但「理论上」不等于实测。
 ## 1.2.3.19 —— 【照明】发光 4 秒可配置 + 速度增伤统一口径（2026-12-08）
 
 ### 一、【照明】发光时长 2 秒 → 4 秒（可配置）

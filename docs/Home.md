@@ -58,3 +58,31 @@
 
 > 【注意】如果某个数值与游戏内实际表现不符，那就是 bug —— 欢迎提 issue。
 > 文档与代码不一致时，**以代码为准**。
+
+## 代码结构（1.2.3.20 起）
+
+`BallPhysicsCore` 把 6 块边界清晰的子系统拆到了同包的独立工具类（纯搬家，零玩法改动）：
+
+| Helper | 负责 |
+|---|---|
+| `entity/RotationCraft.BallBreakerHelper` | 【破坏王】掘进与寻路 |
+| `entity/BallStickHelper` | 【粘附】吸附 / 判定 / 脱离 |
+| `entity/BallSnowballHelper` | 【滚雪球】子球显示、伤害叠加、词条合并 |
+| `entity/BallWisdomHelper` | 【智慧】索敌 / 锁定 / 三档优先级 |
+| `entity/BallHeatHelper` | 【感应 / 热量 / 磁吸】 |
+| `entity/BallReturnHelper` | 【回归】飞回与交付 |
+
+`BallPhysicsCore` 里原方法**保留同名同签名**、方法体委托给 Helper ——
+所以 `FlailHeadEntity` 的覆写链完全不受影响。
+
+## 自动质检（`gradle test`）
+
+`src/test/java` 下有一套不启动 Minecraft 的纯数学单元测试（35 个用例）：
+
+- `ConfigSanityTest` —— 定稿数值体检（碎裂回收率 0.25、照明球体半径 5、发光 80 刻、隐藏血量 5 …）
+- `BallShatterDropsTest` —— 五档概率：和为 1、期望精确等于 `min(e, 1.95)`、严格阶梯
+- `BallDamageAndChargeTest` —— 速度换算与蓄力线性增伤（不是平方）
+- `RepeaterCrossbowDpsTest` —— 诸葛连弩装填刻数与 DPS 单调性
+- `BallBreakerTierTest` —— 挖掘力阶梯常量与开放式高阶注册
+
+改代码后跑一次 `gradle test`（几秒）就能挡住最常见的数值回归。
