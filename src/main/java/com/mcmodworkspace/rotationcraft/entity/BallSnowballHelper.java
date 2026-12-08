@@ -100,7 +100,7 @@ public final class BallSnowballHelper {
             if (sub.flags() == 0 && sub.sense() == 0 && sub.wisdom() == 0 && sub.penetration() == 0
                     && sub.breaker() == 0 && sub.beeCount() == 0 && sub.snowballRolls() == 0
                     && !sub.magnetic() && !sub.kindness() && !sub.conduction()
-                    && !sub.shockDamage() && !sub.transpose() && !sub.tidalSurge()
+                    && sub.shock() == 0 && !sub.transpose() && !sub.tidalSurge()
                     && !sub.loyalty() && sub.magnetRadius() <= 0.0D
                     && sub.transmuteChance() <= 0.0F && sub.morphBlock() == null
                     && sub.nurture() <= 0.0D
@@ -120,7 +120,7 @@ public final class BallSnowballHelper {
                     .withMagnetic(base.magnetic() || sub.magnetic())
                     .withKindness(base.kindness() || sub.kindness())
                     .withConduction(base.conduction() || sub.conduction())
-                    .withShockDamage(base.shockDamage() || sub.shockDamage())
+                    .withShock(base.shock() + sub.shock())
                     .withTranspose(base.transpose() || sub.transpose())
                     .withTidalSurge(base.tidalSurge() || sub.tidalSurge())
                     .withLoyalty(base.loyalty() || sub.loyalty())

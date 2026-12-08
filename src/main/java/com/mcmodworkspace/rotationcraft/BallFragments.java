@@ -304,7 +304,7 @@ public final class BallFragments {
      * @param kindness  【善良】特质
      * @param conduction 【导电】特质
      * @param thunder   【引雷x】阈值类：切开不缩放、合成取最高，且要激活
-     * @param shock     【电击】特质
+     * @param shock     【电击N】（数值类特性：切开均分、合成 ≥1 份激活后相加取整）
      * @param penetration 【穿透N】（数值特性）
      * @param flags     位掩码型词条（脉冲 / 照明 / 透镜）
      * @param breaker   【破坏王N】（数值特性：切开均分、激活后相加取整）
@@ -316,7 +316,7 @@ public final class BallFragments {
                            // 【智慧N】【穿透N】是数值类特性 —— 中间层一律**保留小数**，
                            // 取整只在落回 BallProfile 时做（否则 1/4 份会被截成 0，份数判定随之失败）
                            double wisdom, boolean kindness, boolean conduction,
-                           boolean thunder, boolean shock,
+                           boolean thunder, double shock,
                            double penetration, int flags,
                            /** 【破坏王N】—— 数值类特性词条：切开均分、激活后相加取整（同样保留小数） */
                            double breaker,
@@ -361,7 +361,7 @@ public final class BallFragments {
                            double stick) {
 
         public static final Fragment EMPTY =
-                new Fragment(0, 0, 0, 0, 0, 0, false, false, false, 0, false, false, false, false, 0, 0, 0, false,
+                new Fragment(0, 0, 0, 0, 0, 0, false, false, false, 0, false, false, false, 0, 0, 0, 0, false,
                         false, false, 0, 0, 0, 0);
 
         /**
@@ -391,7 +391,7 @@ public final class BallFragments {
                     //       直接归零，「份数 > 0」的激活判定随之失败，组合球永远拿不到它们。
                     //       取整只在落回 BallProfile 时做（combinePair / combineQuad）。
                     wisdom * factor,
-                    kindness, conduction, thunder, shock,
+                    kindness, conduction, thunder, shock * factor,
                     penetration * factor,
                     flags,
                     // 【破坏王N】数值类**特性**：切开均分（够不够份数由 combine* 判），同样不取整
@@ -414,7 +414,7 @@ public final class BallFragments {
                     morph || other.morph, magnetic || other.magnetic, glint || other.glint,
                     wisdom + other.wisdom, kindness || other.kindness,
                     conduction || other.conduction, thunder || other.thunder,
-                    shock || other.shock,
+                    shock + other.shock,
                     // 【穿透x】是数值型，和【智慧】一样相加（够份数/取整由 combine* 决定）
                     penetration + other.penetration,
                     // 位掩码型词条（【脉冲】【照明】【透镜】）取并集
@@ -486,7 +486,7 @@ public final class BallFragments {
                 p.kindness(),
                 p.conduction(),
                 p.hasThunder(),
-                p.shockDamage(),
+                p.shock(),
                 // 新增：穿透数值 + 位掩码型词条
                 p.penetration(),
                 // ⚠️ 【坚固】（永久）的**隐藏词条**（作者 2026-10-16）：永久坚固本身不继承，
@@ -566,7 +566,7 @@ public final class BallFragments {
         int kindnesses = (a.kindness() ? 1 : 0) + (b.kindness() ? 1 : 0) + (c.kindness() ? 1 : 0) + (d.kindness() ? 1 : 0);
         int conductions = (a.conduction() ? 1 : 0) + (b.conduction() ? 1 : 0) + (c.conduction() ? 1 : 0) + (d.conduction() ? 1 : 0);
         int thunders = (a.thunder() ? 1 : 0) + (b.thunder() ? 1 : 0) + (c.thunder() ? 1 : 0) + (d.thunder() ? 1 : 0);
-        int shocks = (a.shock() ? 1 : 0) + (b.shock() ? 1 : 0) + (c.shock() ? 1 : 0) + (d.shock() ? 1 : 0);
+        int shocks = (a.shock() > 0 ? 1 : 0) + (b.shock() > 0 ? 1 : 0) + (c.shock() > 0 ? 1 : 0) + (d.shock() > 0 ? 1 : 0);
         int penetrations = (a.penetration() > 0 ? 1 : 0) + (b.penetration() > 0 ? 1 : 0)
                 + (c.penetration() > 0 ? 1 : 0) + (d.penetration() > 0 ? 1 : 0);
         int breakers = (a.breaker() > 0 ? 1 : 0) + (b.breaker() > 0 ? 1 : 0)
@@ -618,7 +618,8 @@ public final class BallFragments {
                 // 【引雷x】是**阈值类特殊**词条（作者 2026-10-10 分类）：
                 // 切开不变、**需要激活**（四合一 ≥2 份）、合成取**最高**（阈值由 thunderThresholdFrom 取 max）
                 thunders >= 1,
-                shocks >= 1,
+                // 【电击N】数值类特性：≥1 份才激活，激活时四份之和向下取整
+                (shocks >= 1) ? Math.floor(sum.shock()) : 0.0D,
                 // 【穿透x】数值型：够份数才保留，保留时给四份之和
                 (penetrations >= 1)
                         ? (int) Math.floor(sum.penetration()) : 0,
@@ -834,7 +835,7 @@ public final class BallFragments {
                 //    空心铜球是唯一带引雷的球，如果它不在第一格，base.thunderThreshold()
                 //    就是 0 → 写回 NOT_THUNDER → 引雷整个消失，且**只跟摆放方向有关**。
                 .withThunder(merged.thunder() ? thunderThresholdFrom(parts) : BallBehavior.NOT_THUNDER)
-                .withShockDamage(merged.shock())
+                .withShock((int) merged.shock())
                 // ⚠️ 【金光闪闪】**不参与合成**（作者 2026-10-09 指定）：
                 //    这个特性只在**完整的一颗金球**上生效，一旦被切成半球/四分之一球
                 //    就失效，也不该通过组合球重新获得。所以这里显式写回 false，
@@ -964,7 +965,7 @@ public final class BallFragments {
                 Math.floor(f.magnet()), f.transmute(),   // 点金是概率，不能 floor（0.1 -> 0 会整个抹掉）
                 f.morph(), f.magnetic(), f.glint(),
                 // 数值类特性（【智慧N】【穿透N】【破坏王N】）现在都是 double，二合一同样要向下取整
-                Math.floor(f.wisdom()), f.kindness(), f.conduction(), f.thunder(), f.shock(),
+                Math.floor(f.wisdom()), f.kindness(), f.conduction(), f.thunder(), Math.floor(f.shock()),
                 Math.floor(f.penetration()), f.flags(), Math.floor(f.breaker()), f.transpose(),
                 f.tidalSurge(), f.loyalty(),
                 // 【招蜂引蝶N】数值类特性：二合一同样向下取整

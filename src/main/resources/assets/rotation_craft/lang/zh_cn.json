@@ -160,9 +160,9 @@
   "tooltip.rotation_craft.desc.kindness": "不会伤害友好与中立生物。",
   "tooltip.rotation_craft.entry.conduction": "【导电】离苦力怕远一点。",
   "tooltip.rotation_craft.desc.conduction": "实体状态免疫雷电伤害；与避雷针作用相同。",
-  "tooltip.rotation_craft.entry.thunder": "【引雷%1$s】",
-  "tooltip.rotation_craft.desc.thunder": "热量值满后，释放雷电。左零右火，雷公助我！",
-  "tooltip.rotation_craft.entry.shock": "【电击】造成闪电伤害。",
+  "tooltip.rotation_craft.entry.thunder": "【引雷%1$s】热量值满后，释放雷电。",
+  "tooltip.rotation_craft.desc.thunder": "左零右火，雷公助我！",
+  "tooltip.rotation_craft.entry.shock": "【电击%1$s】造成闪电伤害，命中后额外弹射衰减闪电链 %1$s 次。",
   "tooltip.rotation_craft.desc.shock": "什么玩意电了我一下",
   "tooltip.rotation_craft.entry.transpose": "【移形换位】过~来~。",
   "tooltip.rotation_craft.desc.transpose": "可以交换位置。",
@@ -259,5 +259,6 @@
   "config.jade.plugin_rotation_craft.entity_heat": "旋转工艺 · 生物热量",
   "config.jade.plugin_rotation_craft.ball_heat": "旋转工艺 · 球体热量",
   "jade.rotation_craft.heat_bar": "热量：%1$s / %2$s",
-  "jade.rotation_craft.heat_value": "热量：%1$s"
+  "jade.rotation_craft.heat_value": "热量：%1$s",
+  "entity.rotation_craft.shock_arc": "电击闪电链"
 }

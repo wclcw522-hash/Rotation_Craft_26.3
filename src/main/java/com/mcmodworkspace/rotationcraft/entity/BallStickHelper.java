@@ -6,6 +6,7 @@ import com.mcmodworkspace.rotationcraft.BallExtraTraits;
 import com.mcmodworkspace.rotationcraft.BallIlluminate;
 import com.mcmodworkspace.rotationcraft.BallLens;
 import com.mcmodworkspace.rotationcraft.BallMagic;
+import com.mcmodworkspace.rotationcraft.BallShockChain;
 import com.mcmodworkspace.rotationcraft.BallSnowballRoller;
 import com.mcmodworkspace.rotationcraft.BallThunder;
 import com.mcmodworkspace.rotationcraft.BallTransmute;
@@ -275,8 +276,15 @@ public final class BallStickHelper {
                 //    原版受伤会带击退，粘附每刻都判一次的话目标会被一点点顶出去，
                 //    球又跟着拉回来 —— 视觉上就是「粘上了但一直在抖」。
                 Vec3 stickVelBefore = living.getDeltaMovement();
-                living.hurtServer(level, ball.damageFromOwner(), ball.impactDamage());
+                float stickDealt = ball.impactDamage();
+                living.hurtServer(level, ball.damageFromOwner(), stickDealt);
                 living.setDeltaMovement(stickVelBefore);
+
+                // 【电击N】粘附判定同样触发弹射（作者 2026-12-20 指定）——
+                // 每刻一次判定就该每刻弹一次，与普通命中的口径一致。
+                if (prof.hasShock() && stickDealt > 0.0F) {
+                    BallShockChain.trigger(level, ball, living, stickDealt, prof.shock());
+                }
 
                 // ===== 击中类词条（与普通命中实体完全一致，作者 2026-12-06 要求补齐）=====
                 //

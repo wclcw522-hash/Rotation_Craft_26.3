@@ -68,4 +68,11 @@ class ConfigSanityTest {
     void breakerBudgetDefault() {
         assertEquals(10, Config.breakerBudget());
     }
+
+    @Test
+    @DisplayName("【电击x】弹射闪电链：半径 3.5、衰减 0.5")
+    void shockChainDefaults() {
+        assertEquals(3.5F, Config.shockChainRadius(), 1.0E-6F, "shock.chainRadius");
+        assertEquals(0.5F, Config.shockChainDamageDecay(), 1.0E-6F, "shock.damageDecay");
+    }
 }

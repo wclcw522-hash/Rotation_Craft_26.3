@@ -105,6 +105,27 @@ public final class ModEntities {
                             Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "dripstone_shard"))));
 
     /**
+     * {@code rotation_craft:shock_arc} —— 【电击x】弹射闪电链的<b>纯视觉电弧</b>（作者 2026-12-20）。
+     *
+     * <p>不用原版 {@code LightningBolt}：那个只能垂直下落、直径固定，还会放火 / 变高压苦力怕 /
+     * 烧掉落物。这里只是一个「起点 + 相对终点偏移」的 6 刻短命实体，
+     * 走 {@code RenderTypes.lightning()} 画成原版闪电一半粗细的发光方柱。</p>
+     *
+     * <p>追踪范围 8、同步间隔 1（每刻同步）—— 电弧只活 6 刻，必须每刻都同步到客户端，
+     * 否则种子换了你那边还在画旧形状。{@code .noSave()} 表示不写盘。</p>
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.mcmodworkspace.rotationcraft.entity.ShockArcEntity>> SHOCK_ARC =
+            ENTITIES.register("shock_arc", () -> EntityType.Builder
+                    .<com.mcmodworkspace.rotationcraft.entity.ShockArcEntity>of(
+                            com.mcmodworkspace.rotationcraft.entity.ShockArcEntity::new, MobCategory.MISC)
+                    .sized(0.1F, 0.1F)
+                    .clientTrackingRange(8)
+                    .updateInterval(1)
+                    .noSave()
+                    .build(ResourceKey.create(Registries.ENTITY_TYPE,
+                            Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "shock_arc"))));
+
+    /**
      * {@code rotation_craft:summoned_bee} —— 【招蜂引蝶 x】召唤出来的<b>战斗宠物蜜蜂</b>
      * （作者 2026-10-16 指定做成独立生物）。
      *

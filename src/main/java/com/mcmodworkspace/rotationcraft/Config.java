@@ -109,6 +109,8 @@ public final class Config {
     private static final ModConfigSpec.IntValue SEAL_MOB_TICKS;
     private static final ModConfigSpec.DoubleValue ILLUMINATE_SPHERE_RADIUS;
     private static final ModConfigSpec.IntValue ILLUMINATE_GLOW_TICKS;
+    private static final ModConfigSpec.DoubleValue SHOCK_CHAIN_RADIUS;
+    private static final ModConfigSpec.DoubleValue SHOCK_CHAIN_DAMAGE_DECAY;
 
     // 【尖刺】
     private static final ModConfigSpec.IntValue SPIKE_COUNT;
@@ -468,6 +470,13 @@ public final class Config {
                 .defineInRange("illuminateSphereRadius", 5.0D, 0.0D, 64.0D);
         ILLUMINATE_GLOW_TICKS = b.comment("【照明】照亮后赋予发光效果的持续时间（刻）")
                 .defineInRange("illuminateGlowTicks", 80, 1, 200000);
+        b.pop();
+
+        b.comment("【电击x】").push("shock");
+        SHOCK_CHAIN_RADIUS = b.comment("【电击x】弹射闪电链的索敌半径（格）")
+                .defineInRange("chainRadius", 3.5D, 0.5D, 64.0D);
+        SHOCK_CHAIN_DAMAGE_DECAY = b.comment("【电击x】每次弹射的伤害衰减倍率（基于对上一目标的造成伤害）")
+                .defineInRange("damageDecay", 0.5D, 0.0D, 2.0D);
         b.pop();
 
         b.comment("【尖刺】").push("spike");
@@ -960,6 +969,11 @@ public final class Config {
     public static int sealMobTicks() { return SEAL_MOB_TICKS.get(); }
     public static double illuminateSphereRadius() { return ILLUMINATE_SPHERE_RADIUS.get(); }
     public static int illuminateGlowTicks() { return ILLUMINATE_GLOW_TICKS.get(); }
+    /** 【电击x】弹射闪电链的索敌半径（格） */
+    public static float shockChainRadius() { return SHOCK_CHAIN_RADIUS.get().floatValue(); }
+
+    /** 【电击x】每次弹射的伤害衰减倍率（基于对上一目标的造成伤害） */
+    public static float shockChainDamageDecay() { return SHOCK_CHAIN_DAMAGE_DECAY.get().floatValue(); }
 
     public static int spikeCount() { return SPIKE_COUNT.get(); }
     public static double spikeAngleDeg() { return SPIKE_ANGLE_DEG.get(); }

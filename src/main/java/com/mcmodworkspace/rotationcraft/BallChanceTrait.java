@@ -46,7 +46,6 @@ public record BallChanceTrait(String id, Mode mode, int traitBit, boolean comboO
     //    因为掷完的结果仍写回 FIRED_TRAITS 位掩码（traitFired(int) 靠它）。
 
     public static final BallChanceTrait KINDNESS = new BallChanceTrait("kindness", Mode.FRACTION_BY_PART, 1 << 0, false);
-    public static final BallChanceTrait SHOCK = new BallChanceTrait("shock", Mode.FRACTION_BY_PART, 1 << 1, false);
     public static final BallChanceTrait MORPH = new BallChanceTrait("morph", Mode.FRACTION_BY_PART, 1 << 2, false);
     public static final BallChanceTrait CONDUCTION = new BallChanceTrait("conduction", Mode.FRACTION_BY_PART, 1 << 3, false);
     public static final BallChanceTrait ILLUMINATE = new BallChanceTrait("illuminate", Mode.FRACTION_BY_PART, 1 << 4, false);
@@ -78,7 +77,7 @@ public record BallChanceTrait(String id, Mode mode, int traitBit, boolean comboO
 
     /** 全部「每趟投掷时掷定一次」的词条（`BallPhysicsCore.rollTraitsOnce()` 遍历这份） */
     public static final java.util.List<BallChanceTrait> PER_THROW = java.util.List.of(
-            KINDNESS, SHOCK, MORPH, CONDUCTION, ILLUMINATE, LENS, MAGIC, MAGIC_RECOVER,
+            KINDNESS, MORPH, CONDUCTION, ILLUMINATE, LENS, MAGIC, MAGIC_RECOVER,
             MAGIC_JACKPOT, GOLD_SHINY, TRANSMUTE, PULSE, MAGNET, MAGNETIC, TRANSPOSE,
             MONEY, SEAL, SPIKE, SHRIEK, PIERCE, TIDAL,
             // 【粘附】正式纳入统一体系（作者 2026-12-06）：享受同一套伪随机保底。

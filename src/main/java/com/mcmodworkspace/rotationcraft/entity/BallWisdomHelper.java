@@ -328,7 +328,7 @@ public final class BallWisdomHelper {
      *
      * <p>没有发射者时按「玩家阵营」算 —— 无主之球不该误伤村民与动物。</p>
      */
-    static boolean isSameSide(Entity owner, LivingEntity target) {
+    public static boolean isSameSide(Entity owner, LivingEntity target) {
         boolean ownerHostile = owner instanceof Enemy;
         boolean targetHostile = target instanceof Enemy;
         return ownerHostile == targetHostile;

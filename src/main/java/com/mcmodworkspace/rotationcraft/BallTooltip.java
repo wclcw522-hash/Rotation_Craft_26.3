@@ -262,9 +262,14 @@ public final class BallTooltip {
         }
 
         // 【电击】—— 直接伤害为闪电类型
-        if (profile.shockDamage()) {
-            out.add(Entry.of(line("tooltip.rotation_craft.entry.shock"), Kind.TRAIT,
-                    line("tooltip.rotation_craft.desc.shock")));
+        // 【电击N】—— 数值类特性（作者 2026-12-20 重做为弹射闪电链）
+        if (profile.hasShock()) {
+            out.add(Entry.of(
+                    line("tooltip.rotation_craft.entry.shock",
+                            String.valueOf(profile.shock())),
+                    Kind.TRAIT,
+                    line("tooltip.rotation_craft.desc.shock",
+                            String.valueOf(profile.shock()))));
         }
 
         // ===== 更早批次：金球 / 雪球-金粒自带的词条（渲染代码排在此处）=====

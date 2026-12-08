@@ -5,6 +5,74 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.21 —— 【电击】重构为数值类特性【电击x】+ 弹射闪电链（2026-12-20）
+
+### 一、【电击】从「布尔概率」改成「数值类特性」
+
+原来它是个**布尔概率掷骰**词条（每趟掷一次，中不中看运气），现在对齐
+【智慧N】【穿透N】【破坏王N】，变成**数值类特性**【电击N】：
+
+- `BallProfile.shockDamage`(boolean) → `shock`(int)，新增 `NOT_SHOCK = 0` 与 `hasShock()`；
+- `withShockDamage(boolean)` → `withShock(int)`（内部 `Math.max(0, value)`）；
+- **移出概率体系**：`BallChanceTrait` 的 `SHOCK` 常量与 `PER_THROW` 注册已删
+  （其余词条位号未动），`BallPhysicsCore.TRAIT_SHOCK` 与 `hasTrait` 的 `case` 一并删除；
+- `damageFromOwner()` 从「先掷骰再判」改成直接读 `hasShock()`，仍排在【穿甲】之后；
+- 雪球-铜粒现在是 **【电击2】**。
+
+**组合球 / 滚雪球按标准「数值类特性」接入**：`BallFragments.Fragment.shock` 改 `double`
+（切开均分、保留小数、合成 ≥1 份激活后相加取整），`BallSnowballHelper` 的跳过判断与合并规则同步。
+
+### 二、弹射闪电链（新类 `BallShockChain`）
+
+【电击2】= **直接命中 1 下 + 最多再弹射 2 次**（首跳不消耗次数）。
+
+| 规则 | 值 |
+|---|---|
+| 索敌半径 | `traits.shock.chainRadius`，默认 **3.5** 格（按碰撞箱真实距离判球体） |
+| 每跳衰减 | 上一跳**造成伤害** × `traits.shock.damageDecay`，默认 **0.5** |
+| 终止条件 | 伤害 ≤ 1e-4，或半径内无合法候选 |
+
+**两档优先级选目标**：优先打「本链还没打过」的（取最近）；只有当这类一个都没有时，
+才降级打「打过但比当前目标远」的 —— 所以 `A→B→A` 那种回弹允许，但**绝不会**在两个目标间反复横跳。
+
+**排除项**：当前目标自身、掷出者、创造模式玩家、死亡/旁观、超半径；带【善良】时还避开同阵营。
+
+**绕无敌帧**：伤害每跳减半，弹回刚被打过的目标时原版 `hurtServer` 会被 `invulnerableTime` 吞掉。
+结算前暂存并清零、失败时还原（与 `DripstoneShard` 同一套写法）。
+
+**触发点两处**：`onHitEntity` 直接命中结算后、`BallStickHelper.stickStrikeInner` 粘附判定后。
+撞方块**绝不**触发；被狗拦截 / 被【善良】弹开早退时也不触发。
+
+### 三、半直径闪电视觉实体 `shock_arc`
+
+**不用原版 `LightningBolt`**：它只能垂直下落、直径固定，还会放火 / 变高压苦力怕 / 烧掉落物。
+
+`ShockArcEntity` 是纯视觉实体（`noPhysics`、不可选、不写盘、`hurtServer` 返回 false）：
+实体位置 = 起点，同步相对终点偏移与随机种子，寿命 **6 刻**、每 2 刻换种子。
+
+渲染走 `RenderTypes.lightning()`（与原版闪电**完全同一条通道**），但两处不同：
+主轴沿「起点 → 终点」连线（自建正交基），**半宽精确取原版一半**
+（`0.05 + layer × 0.10` vs 原版 `0.1 + layer × 0.2`），颜色沿用 `(0.45, 0.45, 0.5, 0.3)`。
+
+⚠️ **26.3 的渲染 API 有两处与旧版不同**（这次查证后才写对）：
+`submitCustomGeometry` 在父接口 `OrderedSubmitNodeCollector` 上而不是 `SubmitNodeCollector`；
+`RenderTypes` 已搬到新包 `net.minecraft.client.renderer.rendertype`。
+顶点写法是 `addVertex(Matrix4fc, x, y, z)` + `setColor(r,g,b,a)`。
+
+### 四、文案
+
+- 【电击】entry 改成带参数：「造成闪电伤害，命中后额外弹射衰减闪电链 %1$s 次。」
+- 顺手拆开【引雷】两条：entry 收「热量值满后，释放雷电。」、desc 收「左零右火，雷公助我！」
+- 新增 `entity.rotation_craft.shock_arc`（中文「电击闪电链」）
+
+### 五、验证
+
+- `gradle test` **50 个用例全绿**（原 35 + 新增 15：衰减序列、两档优先级、切球与合成取整）；
+- `gradle build` 零错误；
+- 配置项 **220 → 222**（加 `chainRadius` / `damageDecay`）。
+
+**未实机核验**：闪电链的实际观感（弧线粗细、抖动、连接是否清晰）、
+【电击2】的弹射距离与手感、以及电弧在夜间的亮度 —— 这些只能进游戏看。
 ## 1.2.3.20 —— 核心瘦身（BallPhysicsCore 拆 6 个 Helper）+ JUnit 5 纯数学质检（2026-12-20）
 
 **纯结构整理 + 补测试，零玩法改动**：机制、数值、配方、NBT 键名、`EntityDataAccessor`、

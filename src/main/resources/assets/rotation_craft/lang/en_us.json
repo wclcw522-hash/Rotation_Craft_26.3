@@ -160,9 +160,9 @@
   "tooltip.rotation_craft.desc.kindness": "Never harms friendly or neutral creatures.",
   "tooltip.rotation_craft.entry.conduction": "[Conductive] Stay away from creepers.",
   "tooltip.rotation_craft.desc.conduction": "Immune to lightning damage while in entity form; Works just like a lightning rod.",
-  "tooltip.rotation_craft.entry.thunder": "[Thunder %1$s]",
-  "tooltip.rotation_craft.desc.thunder": "Once heat is full, releases lightning. Live wire, zero to lightning!",
-  "tooltip.rotation_craft.entry.shock": "[Shock] Deals lightning damage.",
+  "tooltip.rotation_craft.entry.thunder": "[Thunder %1$s] Once heat is full, releases lightning.",
+  "tooltip.rotation_craft.desc.thunder": "Live wire, zero to lightning!",
+  "tooltip.rotation_craft.entry.shock": "[Shock %1$s] Deals lightning damage and chains %1$s decaying lightning arc(s) on hit.",
   "tooltip.rotation_craft.desc.shock": "What in the world zapped me",
   "tooltip.rotation_craft.entry.transpose": "[Transpose] Over here~.",
   "tooltip.rotation_craft.desc.transpose": "Swaps places with the creature.",
@@ -259,5 +259,6 @@
   "config.jade.plugin_rotation_craft.entity_heat": "Rotation Craft · Mob Heat",
   "config.jade.plugin_rotation_craft.ball_heat": "Rotation Craft · Ball Heat",
   "jade.rotation_craft.heat_bar": "Heat: %1$s / %2$s",
-  "jade.rotation_craft.heat_value": "Heat: %1$s"
+  "jade.rotation_craft.heat_value": "Heat: %1$s",
+  "entity.rotation_craft.shock_arc": "Shock Lightning Arc"
 }

@@ -95,6 +95,10 @@ public final class RotationCraftClient {
         // 它按实体携带的物品栈（= 那把流星锤）渲染，而流星锤的物品模型会按内嵌球选图标，
         // 所以锤头在世界里看起来就是「那颗球的缩小版 + 绳子」，不需要自定义渲染代码。
         event.registerEntityRenderer(ModEntities.FLAIL_HEAD.get(), FlailHeadRenderer::new);
+        // 【电击x】弹射闪电链的纯视觉电弧（作者 2026-12-20）——
+        // 走 RenderTypes.lightning() 画成原版闪电**一半粗细**的发光方柱，
+        // 主轴沿「起点 → 终点」连线（原版 LightningBolt 只能垂直下落）。
+        event.registerEntityRenderer(ModEntities.SHOCK_ARC.get(), ShockArcRenderer::new);
         // 滴水石锥（【尖刺】射出去的锥子）—— 外观就是 minecraft:pointed_dripstone 那件物品，
         // 缩小到 0.6 倍，因为作者要的是「**最小的**滴水石锥」。
         event.registerEntityRenderer(ModEntities.DRIPSTONE_SHARD.get(),

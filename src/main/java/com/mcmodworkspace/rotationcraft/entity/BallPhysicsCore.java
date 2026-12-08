@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.BallShockChain;
 import com.mcmodworkspace.rotationcraft.BallShatterDrops;
 import com.mcmodworkspace.rotationcraft.BallChanceTrait;
 import com.mcmodworkspace.rotationcraft.BallTraitPity;
@@ -153,7 +154,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     public static final int TRAIT_KINDNESS = 1 << 0;
 
     /** 【电击】直接伤害按「闪电类型」结算 */
-    public static final int TRAIT_SHOCK = 1 << 1;
 
     /** 【变形】耐久耗尽时不变碎、改成原地变方块 */
     public static final int TRAIT_MORPH = 1 << 2;
@@ -247,8 +247,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         switch (traitBit) {
             case TRAIT_KINDNESS:
                 return profile.kindness();
-            case TRAIT_SHOCK:
-                return profile.shockDamage();
             case TRAIT_MORPH:
                 return profile.morphBlock() != null;
             case TRAIT_CONDUCTION:
@@ -3006,6 +3004,15 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             float dealt = this.impactDamage();
             boolean hurt = entity.hurtServer(serverLevel, this.damageFromOwner(), dealt);
 
+            // 【电击N】弹射闪电链（作者 2026-12-20）
+            // 首跳不消耗次数 —— 【电击2】= 直接命中 1 下 + 最多再弹 2 次。
+            // ⚠️ 即使目标被这一下打死，也照常从它中心出发弹第一跳，所以只看 dealt、不看 isAlive。
+            // ⚠️ 只在这里触发：撞方块（onHit 的 BLOCK 分支）绝不弹射。
+            if (entity instanceof LivingEntity shockPrimary && dealt > 0.0F
+                    && this.profile().hasShock()) {
+                BallShockChain.trigger(serverLevel, this, shockPrimary, dealt, this.profile().shock());
+            }
+
             // 【烈焰人之间不结仇】（作者 2026-10-14 指定）
             //
             // 烈焰人有独立的「球袋」机制（见 BallMobAI 的 BLAZE_BALLS / blazeAddBall），
@@ -3721,7 +3728,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     }
 
     /** 当前球的行为参数 —— 实体通过携带的物品堆反查，不必把一整份参数都塞进同步数据 */
-    BallBehavior.BallProfile profile() {
+    public BallBehavior.BallProfile profile() {
         return this.mergedProfile();
     }
 
@@ -4425,11 +4432,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>词条是读 {@code profile()} 的，而组合球的 profile 是<b>合成后</b>的 ——
      * 所以「组合球同时带【穿甲】与【尖刺】」时也自动生效，不需要额外接线。</p>
      */
-    boolean piercesArmor() {
+    public boolean piercesArmor() {
         return this.traitFired(TRAIT_PIERCE);
     }
 
-    DamageSource damageFromOwner() {
+    public DamageSource damageFromOwner() {
         Entity owner = this.getOwner();
 
         // ===== 【穿甲】（作者 2026-10-16）=====
@@ -4446,12 +4453,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // ⚠️ 不能直接用 damageSources().lightningBolt() —— 那样会把归属丢掉，
         //    于是击杀不计在投掷者头上、仇恨也记到「闪电」身上。
         //    这里用 source(类型, 归属) 两样都保住：伤害类型是闪电，归属仍是投掷者。
-        // 【电击】本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定
-        if (this.traitFired(TRAIT_SHOCK)) {
-            if (this.profile().shockDamage()) {
-                return this.damageSources().source(
-                        net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner);
-            }
+        // 【电击N】是数值类特性 —— 不再掷骰，直接读档位（作者 2026-12-20 重做）
+        if (this.profile().hasShock()) {
+            return this.damageSources().source(
+                    net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner);
         }
 
         if (owner instanceof Player player) {
