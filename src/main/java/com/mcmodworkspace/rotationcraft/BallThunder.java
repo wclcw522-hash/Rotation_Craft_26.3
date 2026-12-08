@@ -19,6 +19,15 @@ import net.minecraft.world.level.block.LightningRodBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
 
@@ -45,6 +54,7 @@ import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
  * <p>原版 {@code LightningBolt} 是「落在一个点上」的，没有「从 A 连到 B」的形态，
  * 所以这里的「分支」表现为：每道闪电落在不同目标身上，视觉上就是一片砸下来的雷。</p>
  */
+@EventBusSubscriber(modid = RotationCraft.MOD_ID)
 public final class BallThunder {
 
     /** 一次雷击的闪电数量 */
@@ -122,6 +132,33 @@ public final class BallThunder {
             "heavy_weighted_pressure_plate", "light_weighted_pressure_plate"
     );
 
+    /** 单道闪电范围伤害的默认半径（格）—— 与 {@code Config} 的默认值保持一致 */
+    public static final double DAMAGE_RADIUS = 1.0D;
+
+    /**
+     * 一笔「本刻待结算」的雷击伤害。
+     *
+     * @param victim       挨打的一方
+     * @param dealt        最终伤害值（玩家减伤已经算进去了）
+     * @param truePhysical 是否走「真实物理伤害」（源球带【穿甲】时为真）
+     * @param owner        伤害归属（球的主人），用于成就判定
+     */
+    private record PendingStrike(LivingEntity victim, float dealt, boolean truePhysical,
+                                 @javax.annotation.Nullable Entity owner) {
+    }
+
+    /**
+     * 维度级「本 tick 待结算雷击」缓冲。
+     *
+     * <p>key 用 {@link ResourceKey} 而<b>不是</b> {@code ServerLevel} —— 强引用维度对象
+     * 会在维度卸载后留下一个无法回收的世界，而 {@code ResourceKey} 只是个不可变标识。</p>
+     *
+     * <p>值里的 {@code UUID -> PendingStrike} 用 {@code LinkedHashMap}：
+     * 同刻同生物只留一份（取单道最高），且遍历顺序稳定。</p>
+     */
+    private static final Map<ResourceKey<Level>, Map<UUID, PendingStrike>> PENDING_BY_DIM =
+            new HashMap<>();
+
     private BallThunder() {
     }
 
@@ -148,8 +185,20 @@ public final class BallThunder {
         // 同一个实体一次雷击只中一次 —— 粒度是**所有实体**，不只是生物
         // （作者指定：这个「只中一次」要覆盖全部实体，掉落物、箭、船、别的球都算）
         Set<UUID> alreadyHit = new HashSet<>();
-        // 实际被劈到的实体，用来最后分摊那 60 点
-        List<Entity> struck = new ArrayList<>();
+
+        // ===== 单道闪电的基础伤害（公式与原先完全一致，只是提前算出来）=====
+        //
+        // ⚠️ **分母是「这次放出去的闪电总数」，不是「命中数」。**
+        //    放 6 道、中 2 个 ⇒ 每道 10 点。这样「每道不超过 20」也天然成立。
+        float per = Math.min(Config.thunderMaxPerBranch(), Config.thunderTotalDamage() / boltCount);
+        if (per < Config.thunderMinPerBranch()) {
+            per = Config.thunderMinPerBranch();   // 防御性兜底：别掉进原版「小于 1 直接忽略」的区间
+        }
+        Entity owner = source.getOwner();
+
+        // 本批范围伤害半径（作者 2026-12-08）：<= 0 时退化为「只打直接选中的那个」
+        double radius = Config.thunderDamageRadius();
+        double radiusSqr = radius * radius;
 
         // ⚠️ 候选按分值**从高到低**排序后依次劈（2026-10-09 修）。
         //
@@ -190,54 +239,98 @@ public final class BallThunder {
             bolt.setVisualOnly(true);
             level.addFreshEntity(bolt);
 
-            if (target != null && target.entity() != null) {
-                UUID id = target.entity().getUUID();
-                if (alreadyHit.add(id)) {
-                    struck.add(target.entity());
-                }
-            }
-        }
+            // ===== 落点必须在 addFreshEntity 之后取（作者 2026-12-08）=====
+            //
+            // 【导电】的 onEntityJoin 可能把这道闪电**挪到**生效中的铜球上，
+            // 所以在 addFreshEntity 之后读 position()，伤害中心才和玩家看到的落点完全一致。
+            Vec3 strikePos = bolt.position();
 
-        // 总伤 60 平摊给真正被劈到的**生物**；一个都没打中就纯看特效。
-        // 非生物实体（掉落物 / 箭 / 船……）没有受伤这回事，只参与去重、不参与分摊。
-        List<LivingEntity> victims = new ArrayList<>();
-        for (Entity entity : struck) {
-            if (entity instanceof LivingEntity living && living.isAlive()) {
-                victims.add(living);
+            if (target != null && target.entity() != null) {
+                alreadyHit.add(target.entity().getUUID());
             }
-        }
-        if (!victims.isEmpty()) {
-            // ===== 总伤 60 的分摊（作者 2026-10-14 重做）=====
-            //
-            // ⚠️ **分母是「这次放出去的闪电总数」，不是「命中数」。**
-            //
-            //    以前分母用 victims.size() —— 只打中 1 个时那个人吃满 60 点，
-            //    落空的闪电等于白放。作者要的是「总伤固定 60，按道数摊」：
-            //    放 6 道、中 2 个 ⇒ 每道 10 点，那两个各吃 10，剩下 4 道的份额浪费掉。
-            //
-            //    这样一改，「每道不超过 20」也天然成立（60/4 = 15、60/9 ≈ 6.67），
-            //    MAX_PER_BRANCH 只是把它写成一条显式约束。
-            float per = Math.min(Config.thunderMaxPerBranch(), Config.thunderTotalDamage() / boltCount);
-            if (per < Config.thunderMinPerBranch()) {
-                per = Config.thunderMinPerBranch();   // 防御性兜底：别掉进原版「小于 1 直接忽略」的区间
-            }
-            Entity owner = source.getOwner();
-            for (LivingEntity victim : victims) {
-                // 玩家减伤 80%（作者 2026-10-14 指定）；怪物照常挨满
-                float dealt = victim instanceof Player ? per * Config.thunderPlayerDamageFactor() : per;
-                // 【穿甲】联动：源球带【穿甲】时，雷击伤害也走「真实物理伤害」
-                victim.hurtServer(level, truePhysical
-                        ? BallDamageTypes.truePhysical(level, null, owner)
-                        : level.damageSources().source(
-                                net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner), dealt);
-                // 「天雷滚滚」：用【引雷】的闪电劈死生物（作者 2026-12-05 指定）。
-                // LightningBolt 是 setVisualOnly(true)，真正的结算就在上一行 hurtServer，
-                // 所以「劈死」只能在这里认。掷球者自己被劈死也算。
-                if (victim.isDeadOrDying() && owner instanceof net.minecraft.server.level.ServerPlayer striker) {
-                    ModAdvancements.award(striker, ModAdvancements.THUNDER_KILL);
+
+            // ===== 范围伤害登记 =====
+            if (radius > 0.0D) {
+                AABB area = new AABB(strikePos, strikePos).inflate(radius);
+                for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, area)) {
+                    if (!living.isAlive() || living.isRemoved() || living.isSpectator()) {
+                        continue;
+                    }
+                    // 精确球面距离：用**碰撞箱最短距离**，兼容大体型生物与「闪电落在方块中心」的情况
+                    if (living.getBoundingBox().distanceToSqr(strikePos) > radiusSqr) {
+                        continue;
+                    }
+                    recordPending(level, living, per, truePhysical, owner);
+                }
+            } else if (target != null && target.entity() instanceof LivingEntity living) {
+                // 半径为 0：退化回「只有被直接选中的那个吃伤害」
+                if (living.isAlive() && !living.isRemoved() && !living.isSpectator()) {
+                    recordPending(level, living, per, truePhysical, owner);
                 }
             }
         }
+    }
+
+    /**
+     * 把一个「本刻待结算」的雷击伤害登记进维度缓冲。
+     *
+     * <p><b>合并规则：同一个生物在同一刻被多道闪电同时波及，只保留单道最高值，绝不叠加</b>
+     * （作者 2026-12-08 指定）。所以 9 道闪电全砸在一处也不会变成 9 倍伤害。</p>
+     *
+     * <p>同值时优先保留「真实物理伤害」的那一份 —— 那是带【穿甲】的更强版本。</p>
+     */
+    private static void recordPending(ServerLevel level, LivingEntity victim, float per,
+                                      boolean truePhysical, Entity owner) {
+        // 玩家减伤 80%（作者 2026-10-14 指定）；怪物照常挨满
+        float dealt = victim instanceof Player ? per * Config.thunderPlayerDamageFactor() : per;
+        Map<UUID, PendingStrike> bucket =
+                PENDING_BY_DIM.computeIfAbsent(level.dimension(), k -> new LinkedHashMap<>());
+        PendingStrike existing = bucket.get(victim.getUUID());
+        if (existing == null
+                || dealt > existing.dealt()
+                || (dealt == existing.dealt() && truePhysical && !existing.truePhysical())) {
+            bucket.put(victim.getUUID(), new PendingStrike(victim, dealt, truePhysical, owner));
+        }
+    }
+
+    /**
+     * 本刻所有雷击的统一结算点。
+     *
+     * <p>放在 {@code LevelTickEvent.Post} 而不是在 {@code release} 里直接打，是为了能
+     * <b>把同一刻内的多道闪电合并成一次伤害</b> —— 见 {@link #recordPending} 的合并规则。</p>
+     */
+    @SubscribeEvent
+    public static void onLevelTickPost(net.neoforged.neoforge.event.tick.LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
+        Map<UUID, PendingStrike> bucket = PENDING_BY_DIM.remove(level.dimension());
+        if (bucket == null || bucket.isEmpty()) {
+            return;
+        }
+        for (PendingStrike strike : bucket.values()) {
+            LivingEntity victim = strike.victim();
+            if (!victim.isAlive() || victim.isRemoved() || victim.level() != level) {
+                continue;
+            }
+            Entity owner = strike.owner();
+            victim.hurtServer(level, strike.truePhysical()
+                    ? BallDamageTypes.truePhysical(level, null, owner)
+                    : level.damageSources().source(
+                            net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner),
+                    strike.dealt());
+            // 「天雷滚滚」：用【引雷】的闪电劈死生物（作者 2026-12-05 指定）。
+            // LightningBolt 是 setVisualOnly(true)，真正的结算就在上一行 hurtServer，
+            // 所以「劈死」只能在这里认。掷球者自己被劈死也算。
+            if (victim.isDeadOrDying() && owner instanceof net.minecraft.server.level.ServerPlayer striker) {
+                ModAdvancements.award(striker, ModAdvancements.THUNDER_KILL);
+            }
+        }
+    }
+
+    /** 数据包重载 / 服务器停止时清运行时缓存 */
+    public static void clearRuntimeCaches() {
+        PENDING_BY_DIM.clear();
     }
 
     // ===== 目标收集与评分 =====

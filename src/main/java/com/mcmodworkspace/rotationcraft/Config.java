@@ -326,6 +326,7 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue THUNDER_MAX_PER_BRANCH;
     private static final ModConfigSpec.DoubleValue THUNDER_PLAYER_DAMAGE_FACTOR;
     private static final ModConfigSpec.DoubleValue THUNDER_RADIUS;
+    private static final ModConfigSpec.DoubleValue THUNDER_DAMAGE_RADIUS;
     private static final ModConfigSpec.DoubleValue PULSE_RADIUS;
     private static final ModConfigSpec.IntValue PULSE_DURATION_BASE;
     private static final ModConfigSpec.IntValue PULSE_DURATION_STRONG;
@@ -859,6 +860,8 @@ public final class Config {
                 .defineInRange("playerDamageFactor", 0.2D, 0.0D, 10.0D);
         THUNDER_RADIUS = b.comment("索敌半径（格）")
                 .defineInRange("radius", 16.0D, 0.0D, 256.0D);
+        THUNDER_DAMAGE_RADIUS = b.comment("单道闪电的范围伤害半径（格）；0 表示仅对直接选中的目标生效")
+                .defineInRange("damageRadius", 1.0D, 0.0D, 64.0D);
         b.pop();
 
         b.comment("【脉冲】").push("pulse");
@@ -1152,6 +1155,7 @@ public final class Config {
     public static float thunderMaxPerBranch() { return THUNDER_MAX_PER_BRANCH.get().floatValue(); }
     public static float thunderPlayerDamageFactor() { return THUNDER_PLAYER_DAMAGE_FACTOR.get().floatValue(); }
     public static double thunderRadius() { return THUNDER_RADIUS.get(); }
+    public static double thunderDamageRadius() { return THUNDER_DAMAGE_RADIUS.get(); }
     public static double pulseRadius() { return PULSE_RADIUS.get(); }
     public static int pulseDurationBase() { return PULSE_DURATION_BASE.get(); }
     public static int pulseDurationStrong() { return PULSE_DURATION_STRONG.get(); }

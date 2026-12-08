@@ -76,6 +76,7 @@ public final class BallIntegrationCheck {
         DogBallBehavior.clearRuntimeCaches();
         BallClusterDropHandler.clearRuntimeCaches();
         BallTransmute.clearRuntimeCaches();
+        BallThunder.clearRuntimeCaches();
     }
 
     private BallIntegrationCheck() {
