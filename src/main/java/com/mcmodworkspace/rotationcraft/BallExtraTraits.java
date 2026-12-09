@@ -435,7 +435,8 @@ public final class BallExtraTraits {
             // ⚠️ 不再调 shriekLand —— 那会把球挪到落点，一挪就脱离吸附了。
             if (ball.isStickReadyForAttach() && (blockedEntity != null || !miss)) {
                 Vec3 attachPoint = blockedEntity != null ? segEnd : end;
-                if (ball.tryStickAt(level, attachPoint, blockedEntity)) {
+                // 生物传 null 方块命中；方块则原样传射线给出的精确 BlockHitResult（保住真实 blockPos/法线）
+                if (ball.tryStickAt(level, attachPoint, blockedEntity, blockedEntity != null ? null : hit)) {
                     return 1;
                 }
             }

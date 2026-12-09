@@ -5,6 +5,47 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.24 —— 紧急热修：【粘附】+【尖啸】每刻无限尖啸（2026-12-09）
+
+### 根因
+
+`shriekDone = true` 原本**只在 `shriekLand()` 里**置位。而【粘附】掷中且被挡住时，
+`BallExtraTraits.shriek()` 直接 `return 1` 早退、**不调 `shriekLand()`** ——
+
+于是 `shriekDone` 永远是 false，而 `shriekPathActive() = shriekFired && !shriekDone` **恒为真**：
+
+- 主 tick 每刻都判「尖啸还在生效」⇒ 每刻重算整条几何射线 ⇒ **无限尖啸**；
+- `effectiveSpeed()` 一直返回 256 ⇒ 粘附期间**异常增伤**。
+
+### 五处修复（缺一不可）
+
+1. **`ballTickPre()` 里 `shriek()` 返回后无条件置 `this.shriekDone = true;`**
+   不论它走的是正常落点 `shriekLand`、还是【粘附】早退 `return 1`、还是无速度早退 `return 0` ——
+   几何射线版在一刻内已把整条轨迹算完。`shriek()` 执行期间仍然 `shriekFired == true && shriekDone == false`，
+   所以它内部读到的 `effectiveSpeed()` 256 完全生效。
+2. **`tick()` 里 `ballTickPre()` 之后加早退**：`if (this.stickActive || this.isRemoved()) return;`
+   防止刚吸附成功的那一 tick 还继续跑 `super.tick()` / `ballTickPost()` / `shriekFlightStep()`。
+3. **`tryStickAt` 改成接收真实的 `BlockHitResult`**（不再用 `BlockPos.containing(hitPos)` 瞎反推方块外面那格空气）：
+   - 吸附生物：先 `ball.setPos(hitPos)` 再 `beginStick` ——
+     否则球还留在出手点，`stickEntityOffset` 会被算成十几格，接下来每刻把球吊在半空（「没粘到东西就弹飞」）；
+   - 吸附方块：直接用射线给出的精确 `BlockHitResult`（保住真实 `getBlockPos()` 与 `getDirection()`），
+     成功后 `ball.setPos(stickAnchorPos)` 贴到表面锚点上。
+4. **堵住二次尖啸**：`onHit()` 与 `FlailHeadEntity` 的判据都补上 `&& !shriekDone` ——
+   否则尖啸结算完之后，球在后续反弹 / 粘附脱离落地 / 被外力推撞墙时还会再触发一次。
+5. **`detachFromStick()` 双保险**：脱离时若 `shriekFired` 则置 `shriekDone = true` 且 `shriekWaveFrames = 0`。
+
+### 为可测性做的一处小重构
+
+判定口径抽到新类 `ShriekState`（零 MC 依赖）。原因：`BallPhysicsCore` 继承 `Entity`
+（间接继承 `AttachmentHolder`），**类初始化就要 FML Loader** —— 纯单测里连静态方法都调不了
+（实测 `IllegalStateException: There is no current FML Loader`）。抽出来之后这个口径就能被 `gradle test` 钉死。
+
+### 验证
+
+- `gradle test` **55 个用例全绿**（原 50 + 新增 5 个回归用例，覆盖真值表四格 + 「置位后 100 刻不再生效」）；
+- `gradle build` 零错误。
+
+**未实机核验**：带【粘附】+【尖啸】的球扔出去是否真的只炸一次、粘附期间伤害是否回到正常值 —— 必须进游戏看。
 ## 1.2.3.23 —— 【透镜】补齐「露天」遮挡判定（2026-12-20）
 
 原来【透镜】只看「白天 + 晴天」，于是**地洞里、屋里、树荫下**的钻石球照样在烤方块 ——

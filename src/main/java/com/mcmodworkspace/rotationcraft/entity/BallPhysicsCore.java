@@ -1,6 +1,7 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
 import com.mcmodworkspace.rotationcraft.BallShockChain;
+import com.mcmodworkspace.rotationcraft.ShriekState;
 import com.mcmodworkspace.rotationcraft.BallShatterDrops;
 import com.mcmodworkspace.rotationcraft.BallChanceTrait;
 import com.mcmodworkspace.rotationcraft.BallTraitPity;
@@ -1766,7 +1767,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     }
 
     /** 【尖啸】落点扩散动画的剩余帧数；<= 0 表示不在播 */
-    private int shriekWaveFrames;
+    int shriekWaveFrames;
 
     /**
      * <b>【尖啸】飞行期间的「一 tick 多步」步数</b>（作者 2026-10-16 要求）。
@@ -1872,8 +1873,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 而那个位<b>一旦置位就永不清除</b>，于是球之后每 tick（包括回归回家的路上）都在画音波。
      * 加上 {@link #shriekDone} 之后，撞到东西就停止。</p>
      */
-    private boolean shriekPathActive() {
-        return this.shriekFired && !this.shriekDone;
+    boolean shriekPathActive() {
+        return ShriekState.isPathActive(this.shriekFired, this.shriekDone);
     }
 
     /** 【尖啸】是否正在「极速飞行」中（每步都要补路径判定） */
@@ -1915,6 +1916,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.setGlowingTag(true);
 
         ballTickPre();
+        // 若刚才的尖啸触发了【粘附】把球吸住，本刻到此为止（作者 2026-12-09 热修）——
+        // 否则会继续跑 super.tick() / ballTickPost() / shriekFlightStep()，
+        // 刚吸附成功的球当场又被推进一次物理。
+        if (this.stickActive || this.isRemoved()) {
+            return;
+        }
+
 
         // 父类 tick —— 物理、移动、碰撞检测都在里面。
         //
@@ -1994,6 +2002,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 this.shriekFired = true;
                 this.shriekWaveFrames = BallExtraTraits.shriek(this, shriekLevel,
                         this.traitFired(TRAIT_PIERCE));
+                // ⚠️⚠️ **无条件**置位（作者 2026-12-09 热修）——
+                //    几何射线版在一刻内就把整条轨迹算完了，不论 shriek() 走的是
+                //    正常落点 shriekLand、还是【粘附】早退 return 1、还是无速度早退 return 0。
+                //    原来只有 shriekLand 会置它，于是粘附早退那一趟 shriekDone 永远 false ⇒
+                //    shriekPathActive() 恒真 ⇒ 每刻重复尖啸，且 effectiveSpeed() 一直卡在 256
+                //    造成粘附期间异常增伤。
+                this.shriekDone = true;
             } else if (this.shriekWaveFrames > 0) {
                 BallExtraTraits.shriekWaves(this, shriekLevel, this.shriekWaveFrames--);
             }
@@ -3272,6 +3287,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
 
         // ===== 【尖啸】落点判定（作者 2026-10-17 报「撞到墙没有球体范围和特效」）=====
+        // ⚠️ 必须带 `!shriekDone`（作者 2026-12-09 热修）—— 否则尖啸结算完之后，
+        //    球在后续反弹 / 粘附脱离落地 / 被外力推撞墙时还会再触发一次 shriekFlightTick。
         //
         // ⚠️ 这是 1.1.1.33 改造时漏掉的一环。那次把【尖啸】从「几何迭代射线」换成了
         //    「极速飞行 + 每步判定」，于是 `shriekLand` 变成了**没有任何调用点的死方法** ——
@@ -3281,7 +3298,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    先把「当前位置 → 命中点」这一小段补一次路径判定（保证音波画到墙上），
         //    再把命中点当作尖啸的落点：`bounce > 0` 会反弹（弹射档位用掉一次），
         //    `bounce == 0`（回响球本体）就停下。
-        if (this.shriekFired && this.level() instanceof ServerLevel shriekLevel) {
+        if (this.shriekFired && !this.shriekDone && this.level() instanceof ServerLevel shriekLevel) {
             Vec3 impact = hitResult.getLocation();
             BallExtraTraits.shriekFlightTick(this, shriekLevel,
                     this.traitFired(TRAIT_PIERCE), this.position(), impact);
@@ -3650,9 +3667,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @return true = 已进入吸附（调用方应当结束尖啸循环并返回）
      */
     public boolean tryStickAt(ServerLevel level, net.minecraft.world.phys.Vec3 hitPos,
-                              @Nullable Entity blocked) {
+                              @Nullable Entity blocked,
+                              @Nullable BlockHitResult blockHit) {
         // 方法体已迁到 BallStickHelper（作者 2026-12-20，纯搬家）
-        return BallStickHelper.tryStickAt(this, level, hitPos, blocked);
+        return BallStickHelper.tryStickAt(this, level, hitPos, blocked, blockHit);
     }
 
     /** 【粘附】的判定次数 —— 就是原来的【弹性】值 */

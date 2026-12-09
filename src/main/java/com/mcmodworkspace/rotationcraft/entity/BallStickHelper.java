@@ -75,19 +75,39 @@ public final class BallStickHelper {
      * @param blocked 挡路的实体；{@code null} 表示是方块
      * @return true = 已进入吸附（调用方应当结束尖啸循环并返回）
      */
-    static boolean tryStickAt(BallPhysicsCore ball, ServerLevel level, Vec3 hitPos, @Nullable Entity blocked) {
+    static boolean tryStickAt(BallPhysicsCore ball, ServerLevel level, Vec3 hitPos,
+                              @Nullable Entity blocked, @Nullable BlockHitResult blockHit) {
         if (!(ball.level() instanceof ServerLevel actualLevel)) {
             return false;
         }
         HitResult result;
         if (blocked != null) {
+            // 吸附生物：**先把球挪到碰撞点**（作者 2026-12-09 热修）——
+            // 否则球还停在出手点，`stickEntityOffset = 球位置 - 目标位置` 会被算成十几格，
+            // 接下来每刻 setPos(目标 + 那个偏移) 就把球吊在半空，看起来就是「没粘到东西就弹飞」。
+            ball.setPos(hitPos.x, hitPos.y, hitPos.z);
             result = new EntityHitResult(blocked, hitPos);
+        } else if (blockHit != null) {
+            // 吸附方块：**直接用射线给出的精确 BlockHitResult**（作者 2026-12-09 热修）——
+            // 原来用 BlockPos.containing(hitPos) 反推 + 硬编码 Direction.UP，
+            // 反推出来的经常是方块外面那格空气，于是球贴在空气上、锚点也错。
+            BlockPos pos = blockHit.getBlockPos();
+            var state = actualLevel.getBlockState(pos);
+            if (state.isAir() || state.getCollisionShape(actualLevel, pos).isEmpty()) {
+                return false;
+            }
+            result = blockHit;
         } else {
-            // 方块：用命中点反推一个 BlockPos + 朝上法线（精确法线不可得，取最近的面）
-            BlockPos pos = BlockPos.containing(hitPos);
-            result = new BlockHitResult(hitPos, Direction.UP, pos, false);
+            return false;   // 既没有实体也没有方块命中，无从吸附
         }
-        return beginStick(ball, actualLevel, result);
+        if (!beginStick(ball, actualLevel, result)) {
+            return false;
+        }
+        // 方块：吸附成功后把球贴到表面锚点上（沿面法线外推 0.125，见 beginStick）
+        if (blockHit != null) {
+            ball.setPos(ball.stickAnchorPos.x, ball.stickAnchorPos.y, ball.stickAnchorPos.z);
+        }
+        return true;
     }
 
     /** 【粘附】的判定次数 —— 就是原来的【弹性】值 */
@@ -166,6 +186,13 @@ public final class BallStickHelper {
         // 子球一起收掉
         if (ball instanceof BallProjectile projectile) {
             BallSnowballRoller.clear(projectile);
+        }
+        // 【尖啸】双保险（作者 2026-12-09 热修）：脱离后这一趟尖啸必须判定为「已收尾」，
+        // 否则 shriekPathActive() 恒真 —— 球落地了还在每刻重算轨迹。
+        // 顺手把扩散动画帧清零，免得粘附结束后残留一圈音波。
+        if (ball.shriekFired) {
+            ball.shriekDone = true;
+            ball.shriekWaveFrames = 0;
         }
         ball.setNoGravity(false);
         ball.setSettled(false);

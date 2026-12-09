@@ -981,7 +981,8 @@ public class FlailHeadEntity extends BallProjectile {
 
             // 【尖啸】的「弹射」：到线长上限等同于撞到东西，交给 shriekLand 结算一次。
             // 它内部会按 bounce 档位决定「反弹还是停住」，并补落点音爆与范围伤害。
-            if (this.shriekFired) {
+            // ⚠️ 带 `!shriekDone`（作者 2026-12-09 热修）—— 已经结算过就不再重复落点
+            if (this.shriekFired && !this.shriekDone) {
                 this.shriekLand(this.position(), null);
             }
 
