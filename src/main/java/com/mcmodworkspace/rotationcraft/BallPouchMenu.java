@@ -231,6 +231,12 @@ public class BallPouchMenu extends AbstractContainerMenu {
                 return;
             }
         }
+        // ⚠️ 副手交换（F 键）一律拦掉（作者 2026-12-15）——
+        //    本菜单打开时按 F 会把鼠标悬停槽位的东西换到副手；那个槽位若是袋子的驻地，袋子会被换走，
+        //    而袋内组件正被本菜单持有 ⇒ 槽位错乱 / 复制风险。button == 40 就是原版的「与副手交换」。
+        if (input == net.minecraft.world.inventory.ContainerInput.SWAP && button == 40) {
+            return;
+        }
         if (input == net.minecraft.world.inventory.ContainerInput.SWAP && button >= 0 && button < 9) {
             if (player.getInventory().getItem(button) == this.pouch) {
                 return;
@@ -356,20 +362,28 @@ public class BallPouchMenu extends AbstractContainerMenu {
 
     @Override
     public boolean stillValid(Player player) {
-        // 如果这只袋子原本在玩家背包/快捷栏/副手里，必须还是同一个引用（防止丢掉后靠另一只同级袋子隔空操作）
+        // ⚠️ **服务端必须严格引用比对**（作者 2026-12-15 收紧）——
+        //    旧版两端都混用 isSameItem：丢掉袋子后，只要背包里还有另一只同级袋子，
+        //    菜单就会被判「仍有效」，于是可以隔空读写已丢掉那只袋子的内容（复制漏洞）。
+        //    客户端保留 isSameItem 兜底：客户端那份 ItemStack 是同步重建的对象，
+        //    引用不可能与 this.pouch 相同。
+        boolean client = player.level().isClientSide();
         boolean inInventory = false;
         var inv = player.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             if (inv.getItem(i) == this.pouch) {
                 return true;
             }
-            if (ItemStack.isSameItem(inv.getItem(i), this.pouch)) {
+            if (client && ItemStack.isSameItem(inv.getItem(i), this.pouch)) {
                 inInventory = true;
             }
         }
         // Curios 佩戴袋子（或其副本）兼容：查遍身上所有袋子
         for (ItemStack stack : BallPouchHelper.allPouchStacks(player)) {
-            if (stack == this.pouch || ItemStack.isSameItem(stack, this.pouch)) {
+            if (stack == this.pouch) {
+                return true;
+            }
+            if (client && ItemStack.isSameItem(stack, this.pouch)) {
                 return true;
             }
         }

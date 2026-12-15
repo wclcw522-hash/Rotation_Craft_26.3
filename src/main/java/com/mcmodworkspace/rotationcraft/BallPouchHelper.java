@@ -81,6 +81,13 @@ public final class BallPouchHelper {
                 return worn;
             }
         }
+        // ⚠️ 副手（作者 2026-12-15）—— Inventory 的 0..35 不含副手槽，
+        //    副手拿着收纳袋时原来这里找不到它（自动捡球/右键拾取都会落空）。
+        ItemStack offhand = player.getOffhandItem();
+        if (isPouch(offhand)) {
+            return offhand;
+        }
+
         return ItemStack.EMPTY;
     }
 
@@ -126,14 +133,52 @@ public final class BallPouchHelper {
             ItemStack pouch = pouchInHand(player);
             // 满耐久的进弹药段、用过的进转运段，分流规则和别处一致
             if (BallPouchItem.insert(pouch, ball)) {
+                BallPouchHelper.syncPouchToClient(player);   // 入袋成功 → 通知客户端刷新 HUD（作者 2026-12-15）
                 return true;
             }
             // 袋里满了也别硬塞，落到下面按常规位置安置，
             // 免得球因为「拿着袋子」反而无处可去
         }
 
-        // ① 快捷栏最前面的空位
+        // ⚠️ 散球先合并到已有堆叠（作者 2026-12-15）——
+        //    原来直接找空格，一颗满耐久的球回收一次就新占一格，永远合不到已有那一叠里。
+        //    顺序：快捷栏 0..8 优先，再背包 9..35。球堆壳不走这里（它们有自己那套）。
         Inventory inventory = player.getInventory();
+        if (!BallClusterItem.isCluster(ball) && ball.getMaxStackSize() > 1) {
+            boolean merged = false;
+            for (int pass = 0; pass < 2; pass++) {
+                int from = pass == 0 ? 0 : 9;
+                int to = pass == 0 ? 9 : 36;
+                for (int i = from; i < to; i++) {
+                    ItemStack slot = inventory.getItem(i);
+                    if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, ball)) {
+                        continue;
+                    }
+                    int cap = slot.getMaxStackSize();
+                    if (slot.getCount() >= cap) {
+                        continue;
+                    }
+                    int move = Math.min(cap - slot.getCount(), ball.getCount());
+                    slot.grow(move);
+                    ball.shrink(move);
+                    merged = true;
+                    if (ball.isEmpty()) {
+                        break;
+                    }
+                }
+                if (ball.isEmpty()) {
+                    break;
+                }
+            }
+            if (merged) {
+                inventory.setChanged();
+            }
+            if (ball.isEmpty()) {
+                return true;
+            }
+        }
+
+        // ① 快捷栏最前面的空位
         for (int i = 0; i < 9; i++) {
             if (inventory.getItem(i).isEmpty()) {
                 inventory.setItem(i, ball.copy());
@@ -165,6 +210,7 @@ public final class BallPouchHelper {
         // ③ 收纳袋的中转槽 —— 身上可能不止一个袋子（背饰 / 腰带 / 护符各一个），挨个试
         for (ItemStack pouch : allPouchStacks(player)) {
             if (BallPouchItem.insertToTransit(pouch, ball)) {
+                BallPouchHelper.syncPouchToClient(player);   // 入袋成功 → 通知客户端刷新 HUD（作者 2026-12-15）
                 return true;
             }
         }
@@ -290,6 +336,37 @@ public final class BallPouchHelper {
             }
             if (allMerged) {
                 ball.setCount(0);
+                return pristine || pouches.isEmpty()
+                        ? Delivery.INVENTORY
+                        : Delivery.INVENTORY_TRANSIT_FULL;
+            }
+        }
+
+        // ===== ②-0b ★ 散球（非球堆）也先合并到已有同种同组件的堆叠（作者 2026-12-15）=====
+        // 满耐久的普通球回收回来是一颗独立 ItemStack —— 原来这里直接找空格，于是每颗都占一个格。
+        if (!BallClusterItem.isCluster(ball) && ball.getMaxStackSize() > 1) {
+            boolean merged = false;
+            for (int i = 0; i < 36; i++) {
+                ItemStack slot = inventory.getItem(i);
+                if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, ball)) {
+                    continue;
+                }
+                int cap = slot.getMaxStackSize();
+                if (slot.getCount() >= cap) {
+                    continue;
+                }
+                int move = Math.min(cap - slot.getCount(), ball.getCount());
+                slot.grow(move);
+                ball.shrink(move);
+                merged = true;
+                if (ball.isEmpty()) {
+                    break;
+                }
+            }
+            if (merged) {
+                inventory.setChanged();
+            }
+            if (ball.isEmpty()) {
                 return pristine || pouches.isEmpty()
                         ? Delivery.INVENTORY
                         : Delivery.INVENTORY_TRANSIT_FULL;

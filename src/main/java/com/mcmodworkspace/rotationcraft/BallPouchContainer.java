@@ -109,7 +109,7 @@ public class BallPouchContainer implements Container {
         // ⚠️ 判据用「**同一个物品**」而不是「同一份组件」—— 理由见 BallPouchMenu.stillValid：
         //    袋子的内容存在组件里，玩家一放球组件就变，用组件比会让界面在放球那一刻被判失效。
         for (ItemStack stack : BallPouchHelper.allPouchStacks(player)) {
-            if (stack == this.pouch || ItemStack.isSameItem(stack, this.pouch)) {
+            if (stack == this.pouch || (player.level().isClientSide() && ItemStack.isSameItem(stack, this.pouch))) {
                 return true;
             }
         }

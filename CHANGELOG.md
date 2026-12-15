@@ -5,6 +5,37 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.28 —— 副手收纳袋自动捡球 + 收纳袋交互安全 + 满耐久球回归不堆叠修复（2026-12-15）
+
+### 一、副手收纳袋自动捡球 & 加固过滤
+
+- `BallPouchCurios` 新增 **`PlayerTickEvent.Post` 服务端监听**：副手拿着收纳袋时调 `autoCollect(player, offhand)` —— **不依赖 Curios**，没装 Curios 时副手袋子也能自动捡球；
+- `autoCollect` 过滤补上：**多重射击附属弹**（`isMultishotSide`）、**粘附激活中**（`isStickActive`）、**正在自动回归**（`isHomingBack`）、**正被磁引手环主动吸引**（`isActiveMagneticPulling`）；
+- 仅当确实**收进至少一颗球**后才调 `BallPouchHelper.syncPouchToClient(player)`（空扫不发同步包）；
+- 删死代码：`hasWornBall`、`COLLECT_RADIUS`、`COLLECT_INTERVAL_TICKS`（已全局 grep 确认无外部引用）。
+
+### 二、收纳袋交互安全与同步
+
+- `BallPouchMenu.clicked`：拦截 `ContainerInput.SWAP && button == 40`（F 键换副手）—— 打开收纳袋菜单时按 F 可能把袋子本身换走，造成槽位错乱 / 复制风险；
+- `BallPouchMenu.stillValid` 与 `BallPouchContainer.stillValid`：**服务端改用严格对象引用比对**（`stack == this.pouch`），丢掉袋子后不能再靠另一只同级袋子隔空读写；**仅客户端**保留 `ItemStack.isSameItem` 兜底（客户端那份是同步重建对象，引用不可能相同）；
+- `BallPouchHelper.findPouch`：补查副手（`Inventory` 的 0..35 不含副手槽）；
+- `BallPouchHelper.giveToPlayer`：球成功塞入收纳袋（弹药段 / 中转段）后调 `syncPouchToClient(player)`。
+
+### 三、修复满耐久球回归 / 拾取后不堆叠
+
+- **`BallItem.applyToughness`**：`if (max > 0 && value >= max)` → **`if (max <= 0 || value >= max)`** ——
+  原条件对永久坚固球（`-1`）和不坚固球（`0`：末影珍珠 / 蜜饯球 / 符箓球 / 雪球系等）恒为 false，
+  导致它们回收时被错误写入 `TOUGHNESS_LEFT = 0`：既无法 `isSameItemSameComponents` 堆叠，又被 `BallPouchItem.isPristine()` 误判为受损球；
+- **`BallPouchHelper.deliverReturned0`**：往背包放散球**之前**，非球堆壳（`!BallClusterItem.isCluster`）且可堆叠（`getMaxStackSize() > 1`）的球先遍历 0..35 按 `isSameItemSameComponents` 合并（`grow/shrink`），合并完直接返回成功；
+- **`BallPouchHelper.giveToPlayer`**：同样先合并 —— **快捷栏 0..8 优先、再背包 9..35**，完全合并立即返回，有余量再找空格；
+- 受损球仍按原逻辑处理（进转运区 / 球堆壳），行为不变。
+
+### 验证
+
+- `gradle test` **65 个用例全绿**；`gradle build` 零错误；
+- 未新增单测：`BallItem`/`BallPouchHelper` 的静态方法类初始化要 MC Bootstrap，纯单测调不了（同 `Item.<clinit>` 那套限制）。
+
+**未实机核验**：副手收纳袋自动捡球、F 键拦截、满耐久球回归后自动并堆。
 ## 1.2.3.27 —— 【磁引手环】耐久 500→800、扣费间隔 20 刻→100 刻并接入配置（2026-12-15）
 
 ### 一、耐久 500 → 800

@@ -7,6 +7,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +27,7 @@ import java.util.Optional;
  *   <li><b>按键打开</b> —— G 键打开佩戴的袋子（{@link #openWornPouch}）</li>
  * </ul>
  */
+@net.neoforged.fml.common.EventBusSubscriber(modid = RotationCraft.MOD_ID)
 public final class BallPouchCurios {
 
     private BallPouchCurios() {
@@ -34,10 +37,8 @@ public final class BallPouchCurios {
     public static final String CURIOS_ID = "curios";
 
     /** 自动收纳的范围（格） */
-    private static final double COLLECT_RADIUS = 2.0D;
 
     /** 每几刻扫一次身边的球 —— 逐刻扫太浪费 */
-    private static final int COLLECT_INTERVAL_TICKS = 10;
 
     /** 这个存档里装没装 Curios */
     public static boolean isLoaded() {
@@ -90,14 +91,6 @@ public final class BallPouchCurios {
         BallPouchCurioAccess.forceSync(player);
     }
 
-    /** 玩家身上（饰品栏 <b>或</b> 背包）有没有装着球的袋子 */
-    public static boolean hasWornBall(Player player) {
-        ItemStack worn = findWornPouch(player);
-        if (!worn.isEmpty() && BallPouchItem.hasAnyBall(worn)) {
-            return true;
-        }
-        return BallPouchHelper.hasSameKind(player, new ItemStack(ModItems.WOODEN_BALL.get()));
-    }
 
     // ===== 自动收纳 =====
 
@@ -118,9 +111,19 @@ public final class BallPouchCurios {
                 // ⚠️ **锤头不能被自动收进袋子**（作者 2026-11-01 明确：锤头不能被收进任何容器）。
                 //    它继承了 BallProjectile 以复用物理与词条，所以这个按类型的查询收得下它 ——
                 //    必须在过滤条件里挡出去。同理见 BallMobAI 的接球/捡球两处。
+                // ⚠️ 还要排除（作者 2026-12-15 加固）：
+                //    · 多重射击附属弹（落定即碎，捡走没意义）
+                //    · 正在【粘附】的球（它贴在目标身上）
+                //    · 正在自动回归的球（它要飞回主人手里）
+                //    · 正被磁引手环主动吸引的球（玩家正在拉它）
                 ball -> ball.isAlive() && ball.isSettled()
-                        && !(ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity));
+                        && !(ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity)
+                        && !ball.isMultishotSide()
+                        && !ball.isStickActive()
+                        && !ball.isHomingBack()
+                        && !ball.isActiveMagneticPulling());
 
+        boolean collectedAny = false;
         for (BallProjectile ball : balls) {
             ItemStack stack = ball.getItem().copy();
             if (stack.isEmpty()) {
@@ -131,7 +134,12 @@ public final class BallPouchCurios {
 
             if (BallPouchItem.insert(pouch, stack) && stack.isEmpty()) {
                 ball.discard();
+                collectedAny = true;
             }
+        }
+        // 只有真的收进了东西才同步 —— 空扫不必给客户端发同步包（作者 2026-12-15）
+        if (collectedAny && wearer instanceof Player player) {
+            BallPouchHelper.syncPouchToClient(player);
         }
     }
 
@@ -160,5 +168,28 @@ public final class BallPouchCurios {
                     ItemStack.STREAM_CODEC.encode(buffer, pouch);
                 });
         return true;
+    }
+
+    // ===== 副手收纳袋自动捡球（作者 2026-12-15） =====
+
+    /**
+     * <b>服务端每刻：副手拿着收纳袋时自动收球</b>。
+     *
+     * <p>原来只有 Curios 饰品栏那条路（{@link BallPouchCurioItem#curioTick}）会调 {@link #autoCollect}，
+     * 副手拿着袋子只能靠右键手动捡。现在补上副手这条 —— <b>不依赖 Curios</b>，
+     * 没装 Curios 的玩家副手袋子也能自动捡球。</p>
+     */
+    @SubscribeEvent
+    public static void onPlayerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;   // 只有服务端才有实体与物品同步
+        }
+        if (player.level().isClientSide()) {
+            return;
+        }
+        ItemStack offhand = player.getOffhandItem();
+        if (offhand.getItem() instanceof BallPouchItem) {
+            autoCollect(player, offhand);
+        }
     }
 }
