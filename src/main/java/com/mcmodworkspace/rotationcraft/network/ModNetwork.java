@@ -43,5 +43,11 @@ public final class ModNetwork {
                 TidyBallsPayload.TYPE,
                 TidyBallsPayload.STREAM_CODEC,
                 TidyBallsPayload::handle);
+
+        // 收纳袋界面：切换「拾取入袋」开关
+        registrar.playToServer(
+                TogglePouchPickupPayload.TYPE,
+                TogglePouchPickupPayload.STREAM_CODEC,
+                TogglePouchPickupPayload::handle);
     }
 }

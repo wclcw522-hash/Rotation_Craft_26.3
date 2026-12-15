@@ -150,45 +150,20 @@ public final class BallPickupHandler {
 
         Player player = event.getPlayer();
 
-        // 手里的袋子优先（手里拎着袋子就是「我要收球」的意思），
-        // 然后才是身上其它位置的袋子。挨个试到的第一个能装下的就收。
         // ⚠️ 进收纳袋之前必须摘掉「猪灵不理」标记（作者 2026-12-07 修）——
         //    否则交易吐出来的末影珍珠带着组件进袋，跟袋里原有的那堆堆不到一起，
         //    玩家会看到「同一个物品占好几格」。
         stack.remove(ModComponents.PIGLIN_IGNORED.get());
 
-        ItemStack handPouch = BallPouchHelper.pouchInHand(player);
-        if (!handPouch.isEmpty() && BallPouchItem.insert(handPouch, stack)) {
+        boolean preferPouch = BallPouchHelper.isPickupToPouchEnabled(player);
+        if (preferPouch && BallPouchHelper.insertIntoAnyPouch(player, stack)) {
             finishPickup(event, itemEntity, stack);
             return;
         }
-        for (ItemStack pouch : BallPouchHelper.allPouchStacks(player)) {
-            if (pouch == handPouch) {
-                continue;   // 上面已经试过了
-            }
-            if (BallPouchItem.insert(pouch, stack)) {
-                finishPickup(event, itemEntity, stack);
-                return;
-            }
-        }
-        // 什么都没装进去（身上没袋子 / 袋满）→ 不再直接放行！
-        //
-        // ⚠️ 作者 2026-10-15：「球要在收回或捡起的时候自动进入球堆，而不是要等到手动整理」。
-        //    原先这里直接 return，让原版把球塞进背包 —— 而用过的球耐久各不相同，
-        //    组件不一致就**必然一颗一格**，打完一局背包又被吃满，只能靠「一键整理」手动收。
-        //
-        //    现在改成：**用过的球就地封成壳再交给玩家**。落点规则复用 deliverReturned
-        //    （袋子里转槽 → 背包 → 掉脚下），和弩射完的回收完全一致。
-        //    满耐久的球照旧放行 —— 它们本来就能和同批新球叠成一堆，套壳是画蛇添足。
+
+        // 开关关闭、或者袋子已满/没带袋子：用过的球并入背包已有球堆或封成壳；满耐久散球放行进背包。
         if (BallClusterTier.of(stack).isClustered()) {
-            // ===== 先并进背包里**已有的**同档球堆（作者 2026-11-02）=====
-            //
-            // 作者原话：「空手收球的时候，优先将球收入背包中已有的符合条件的球堆，
-            // 而不是新建球堆。」
-            //
-            // 原来这里直接 clusterize（纯新建）⇒ 每捡一颗用过的球就多占一格。
             if (BallClusterItem.mergeIntoExisting(player, stack)) {
-                // 原版摆臂动作（作者 2026-11-02：「让捡球这个动作右键时有原版的那个摆臂动作」）
                 player.swing(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                 event.setCanPickup(TriState.FALSE);
                 if (stack.isEmpty()) {
@@ -196,20 +171,22 @@ public final class BallPickupHandler {
                 }
                 return;
             }
-            // 背包里没有能装的壳 → 才新建一个（保持原有落点规则）
             ItemStack shell = BallClusterItem.clusterize(stack.copy());
             if (BallClusterItem.isCluster(shell)) {
                 player.swing(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
                 event.setCanPickup(TriState.FALSE);
-                BallPouchHelper.Delivery delivery = BallPouchHelper.deliverReturned(player, shell);
-                if (delivery == BallPouchHelper.Delivery.NOWHERE) {
-                    player.drop(shell, false, net.minecraft.util.Prediction.SERVER_ONLY);   // 实在放不下就掉在脚下，绝不凭空消失
+                boolean placed = BallPouchHelper.giveToInventoryOnly(player, shell);
+                if (!placed && !preferPouch) {
+                    placed = BallPouchHelper.insertIntoAnyPouch(player, shell);
+                }
+                if (!placed) {
+                    player.drop(shell, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 }
                 itemEntity.discard();
                 return;
             }
         }
-        // 满耐久 / 没耐久概念 → 放行，让球正常进背包（它们本来就叠得起来）
+        // 满耐久 / 没耐久概念 → 放行，让原版将其收入背包
     }
 
     /**

@@ -116,114 +116,142 @@ public final class BallPouchHelper {
         return ItemStack.EMPTY;
     }
 
+    /** 读取玩家「拾取优先入袋」开关（默认 true；回归的球始终优先入袋，不受此开关影响） */
+    public static boolean isPickupToPouchEnabled(Player player) {
+        return player != null && player.getData(ModAttachments.POUCH_PICKUP_PRIORITY.get());
+    }
+
     /**
-     * 玩家主动捡起一颗球时的去向。
+     * 尝试把球直接塞进玩家身上的任意收纳袋（手里拎着的优先，再扫其余位置）。
      *
-     * <p>作者 2026-10-07 指定：<b>主手或副手拿着收纳袋时，捡起的球直接放进袋子里</b>。
-     * 这一条优先级最高 —— 拎着袋子就是「我要收球」的意思。</p>
-     *
-     * <p>没拿袋子时才走原来的顺序：快捷栏空位 → 手里 → 袋中转槽 → 背包。
-     * 手里那两个格子此时必定不是袋子（否则上面那条就命中了），所以不用重复判。</p>
+     * @return {@code true} 表示传入的球已全部收进袋子
+     */
+    public static boolean insertIntoAnyPouch(Player player, ItemStack ball) {
+        if (player == null || ball.isEmpty()) {
+            return ball.isEmpty();
+        }
+        int before = remainingCount(ball);
+        ItemStack handPouch = pouchInHand(player);
+        if (!handPouch.isEmpty() && BallPouchItem.insert(handPouch, ball)) {
+            syncPouchToClient(player);
+            return true;
+        }
+        for (ItemStack pouch : allPouchStacks(player)) {
+            if (pouch == handPouch) {
+                continue;
+            }
+            if (BallPouchItem.insert(pouch, ball)) {
+                syncPouchToClient(player);
+                return true;
+            }
+        }
+        if (remainingCount(ball) < before) {
+            syncPouchToClient(player);
+        }
+        return isDepleted(ball);
+    }
+
+    /**
+     * 玩家主动捡起（或右键拾起实体球）时的去向：
+     * <ul>
+     *   <li>开关开启（默认）：优先收入身上的收纳袋（满耐久进备用区，用过的进中转区）；袋满或无袋时才进背包（用过的自动并入或封为球堆）；</li>
+     *   <li>开关关闭：优先并入或放入背包（快捷栏 → 主手 → 背包）；背包也全满时才兜底收入收纳袋。</li>
+     * </ul>
      *
      * @return true 表示已经安置好了（调用方不用再管）
      */
     public static boolean giveToPlayer(Player player, ItemStack ball) {
-        // ⓪ 手里拎着收纳袋 → 直接进袋（作者指定）
-        if (holdingPouch(player)) {
-            ItemStack pouch = pouchInHand(player);
-            // 满耐久的进弹药段、用过的进转运段，分流规则和别处一致
-            if (BallPouchItem.insert(pouch, ball)) {
-                BallPouchHelper.syncPouchToClient(player);   // 入袋成功 → 通知客户端刷新 HUD（作者 2026-12-15）
-                return true;
-            }
-            // 袋里满了也别硬塞，落到下面按常规位置安置，
-            // 免得球因为「拿着袋子」反而无处可去
-        }
-
-        // ⚠️ 散球先合并到已有堆叠（作者 2026-12-15）——
-        //    原来直接找空格，一颗满耐久的球回收一次就新占一格，永远合不到已有那一叠里。
-        //    顺序：快捷栏 0..8 优先，再背包 9..35。球堆壳不走这里（它们有自己那套）。
-        Inventory inventory = player.getInventory();
-        if (!BallClusterItem.isCluster(ball) && ball.getMaxStackSize() > 1) {
-            boolean merged = false;
-            for (int pass = 0; pass < 2; pass++) {
-                int from = pass == 0 ? 0 : 9;
-                int to = pass == 0 ? 9 : 36;
-                for (int i = from; i < to; i++) {
-                    ItemStack slot = inventory.getItem(i);
-                    if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, ball)) {
-                        continue;
-                    }
-                    int cap = slot.getMaxStackSize();
-                    if (slot.getCount() >= cap) {
-                        continue;
-                    }
-                    int move = Math.min(cap - slot.getCount(), ball.getCount());
-                    slot.grow(move);
-                    ball.shrink(move);
-                    merged = true;
-                    if (ball.isEmpty()) {
-                        break;
-                    }
-                }
-                if (ball.isEmpty()) {
-                    break;
-                }
-            }
-            if (merged) {
-                inventory.setChanged();
-            }
-            if (ball.isEmpty()) {
-                return true;
-            }
-        }
-
-        // ① 快捷栏最前面的空位
-        for (int i = 0; i < 9; i++) {
-            if (inventory.getItem(i).isEmpty()) {
-                inventory.setItem(i, ball.copy());
-                ball.setCount(0);
-                return true;
-            }
-        }
-
-        // ② 主手（**到此为止 —— 副手一律不碰**；作者 2026-10-15 选定）
-        //
-        // ⚠️⚠️ 原来这里还有一站「副手空 → 把球放进副手」，已撤掉。理由：
-        //
-        //     副手在这套机制里是**装填位**。唯一该往那儿放东西的是
-        //     `BallAmmoAutoLoader`（主手是弩 + 装备了收纳袋 + 轮盘里选过种类 + 副手空
-        //     ⇒ 从袋子里抽**选中那个种类**的球补上）。
-        //
-        //     回收流程（本方法）也往副手塞，玩家就会看到
-        //     「**没在轮盘选过弹药，副手却被塞了球**」—— 而且塞进去的正是**刚飞回来的那颗**
-        //     （它可能根本不是当前选中的种类）。
-        //
-        //     正确顺序是：**回收 → 进袋子 → 再由自动补弹按「选中的种类」决定要不要上副手**。
-        //     也就是说：副手上出现球，唯一的来源就是「在轮盘里选过那种球」。
-        if (player.getMainHandItem().isEmpty()) {
-            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ball.copy());
-            ball.setCount(0);
+        if (ball.isEmpty()) {
             return true;
         }
-
-        // ③ 收纳袋的中转槽 —— 身上可能不止一个袋子（背饰 / 腰带 / 护符各一个），挨个试
-        for (ItemStack pouch : allPouchStacks(player)) {
-            if (BallPouchItem.insertToTransit(pouch, ball)) {
-                BallPouchHelper.syncPouchToClient(player);   // 入袋成功 → 通知客户端刷新 HUD（作者 2026-12-15）
+        if (isPickupToPouchEnabled(player)) {
+            if (insertIntoAnyPouch(player, ball)) {
                 return true;
+            }
+            return giveToInventoryOnly(player, ball);
+        }
+        if (giveToInventoryOnly(player, ball)) {
+            return true;
+        }
+        return insertIntoAnyPouch(player, ball);
+    }
+
+    /**
+     * 只往玩家背包安置一颗球（绝不触碰收纳袋）：
+     * 用过的球先并入背包已有球堆或封成壳；满耐久散球先合并同组件堆叠；随后依次找快捷栏 0..8 → 主手 → 背包 9..35。
+     */
+    public static boolean giveToInventoryOnly(Player player, ItemStack ball) {
+        if (ball.isEmpty()) {
+            return true;
+        }
+        Inventory inventory = player.getInventory();
+
+        // A. 用过的非球堆散球：优先并入已有同档球堆；若仍未放完则封壳后按球堆放进空位
+        if (!BallClusterItem.isCluster(ball) && BallClusterTier.of(ball).isClustered()) {
+            if (BallClusterItem.mergeIntoExisting(player, ball)) {
+                inventory.setChanged();
+                return true;
+            }
+            ItemStack shell = BallClusterItem.clusterize(ball.copy());
+            if (BallClusterItem.isCluster(shell)) {
+                if (placeInEmptySlot(player, inventory, shell, true)) {
+                    ball.setCount(0);
+                    return true;
+                }
+                return false;
             }
         }
 
-        // ④ 背包里最前面的位置
+        // B. 球堆壳：先并进背包里已有的同类未满壳，剩余再占空位
+        if (BallClusterItem.isCluster(ball)) {
+            if (mergeClusterIntoInventory(inventory, ball)) {
+                ball.setCount(0);
+                return true;
+            }
+            return placeInEmptySlot(player, inventory, ball, true);
+        }
+
+        // C. 满耐久 / 无耐久散球：先合并已有同种同组件堆叠，再占空位
+        mergeLooseIntoInventory(inventory, ball);
+        if (ball.isEmpty()) {
+            return true;
+        }
+        return placeInEmptySlot(player, inventory, ball, true);
+    }
+
+    /** 依次尝试快捷栏 0..8 空格 → 主手空（绝不碰副手）→ 背包 9..35 空格。 */
+    private static boolean placeInEmptySlot(Player player, Inventory inventory, ItemStack stack, boolean allowMainHand) {
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getItem(i).isEmpty()) {
+                inventory.setItem(i, stack.copy());
+                stack.setCount(0);
+                return true;
+            }
+        }
+        if (allowMainHand && player.getMainHandItem().isEmpty()) {
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack.copy());
+            stack.setCount(0);
+            return true;
+        }
         for (int i = 9; i < 36; i++) {
             if (inventory.getItem(i).isEmpty()) {
-                inventory.setItem(i, ball.copy());
-                ball.setCount(0);
+                inventory.setItem(i, stack.copy());
+                stack.setCount(0);
                 return true;
             }
         }
         return false;
+    }
+
+    private static int remainingCount(ItemStack ball) {
+        if (ball.isEmpty()) {
+            return 0;
+        }
+        return BallClusterItem.isCluster(ball) ? BallClusterItem.contents(ball).size() : ball.getCount();
+    }
+
+    private static boolean isDepleted(ItemStack ball) {
+        return ball.isEmpty() || (BallClusterItem.isCluster(ball) && BallClusterItem.contents(ball).isEmpty());
     }
 
     // ===== 二、空气动力球回收 =====
@@ -300,77 +328,20 @@ public final class BallPouchHelper {
         //
         // ⚠️ `withAdded` 会静默失败（满 64 / 不匹配），必须核对返回值 ——
         //    加不进去就当没成，继续试下一个（这是 1.1.0.21 修「丢球」时立的规矩）。
-        if (BallClusterItem.isCluster(ball)) {
-            boolean allMerged = false;
-            for (int i = 0; i < 36 && !BallClusterItem.contents(ball).isEmpty(); i++) {
-                ItemStack slot = inventory.getItem(i);
-                if (!BallClusterItem.isCluster(slot)) {
-                    continue;
-                }
-                BallClusterContents existing = BallClusterItem.contents(slot);
-                ItemStack probe = BallClusterItem.asBall(ball);
-                if (probe.isEmpty() || !existing.hasRoom() || !existing.matches(probe)) {
-                    continue;
-                }
-                boolean touched = false;
-                while (existing.hasRoom() && !BallClusterItem.contents(ball).isEmpty()) {
-                    ItemStack one = BallClusterItem.takeOne(ball);
-                    if (one.isEmpty()) {
-                        break;
-                    }
-                    BallClusterContents after = existing.withAdded(one);
-                    if (after == existing) {
-                        BallClusterItem.setContents(ball, BallClusterItem.contents(ball).withAdded(one));
-                        break;
-                    }
-                    existing = after;
-                    touched = true;
-                }
-                if (touched) {
-                    BallClusterItem.setContents(slot, existing);
-                }
-                if (BallClusterItem.contents(ball).isEmpty()) {
-                    allMerged = true;
-                    break;
-                }
-            }
-            if (allMerged) {
-                ball.setCount(0);
-                return pristine || pouches.isEmpty()
-                        ? Delivery.INVENTORY
-                        : Delivery.INVENTORY_TRANSIT_FULL;
-            }
+        if (BallClusterItem.isCluster(ball) && mergeClusterIntoInventory(inventory, ball)) {
+            ball.setCount(0);
+            return pristine || pouches.isEmpty()
+                    ? Delivery.INVENTORY
+                    : Delivery.INVENTORY_TRANSIT_FULL;
         }
 
         // ===== ②-0b ★ 散球（非球堆）也先合并到已有同种同组件的堆叠（作者 2026-12-15）=====
         // 满耐久的普通球回收回来是一颗独立 ItemStack —— 原来这里直接找空格，于是每颗都占一个格。
-        if (!BallClusterItem.isCluster(ball) && ball.getMaxStackSize() > 1) {
-            boolean merged = false;
-            for (int i = 0; i < 36; i++) {
-                ItemStack slot = inventory.getItem(i);
-                if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, ball)) {
-                    continue;
-                }
-                int cap = slot.getMaxStackSize();
-                if (slot.getCount() >= cap) {
-                    continue;
-                }
-                int move = Math.min(cap - slot.getCount(), ball.getCount());
-                slot.grow(move);
-                ball.shrink(move);
-                merged = true;
-                if (ball.isEmpty()) {
-                    break;
-                }
-            }
-            if (merged) {
-                inventory.setChanged();
-            }
-            if (ball.isEmpty()) {
-                return pristine || pouches.isEmpty()
-                        ? Delivery.INVENTORY
-                        : Delivery.INVENTORY_TRANSIT_FULL;
-            }
+        mergeLooseIntoInventory(inventory, ball);
+        if (ball.isEmpty()) {
+            return pristine || pouches.isEmpty()
+                    ? Delivery.INVENTORY
+                    : Delivery.INVENTORY_TRANSIT_FULL;
         }
 
         for (int i = 0; i < 36; i++) {
@@ -385,6 +356,70 @@ public final class BallPouchHelper {
         }
         // ③ 实在没地方 → 交给调用方掉成掉落物
         return Delivery.NOWHERE;
+    }
+
+    /** 将球堆壳里的球尽可能并入背包 0..35 已有的同类未满球堆，返回是否已全部并完。 */
+    private static boolean mergeClusterIntoInventory(Inventory inventory, ItemStack ball) {
+        for (int i = 0; i < 36 && !BallClusterItem.contents(ball).isEmpty(); i++) {
+            ItemStack slot = inventory.getItem(i);
+            if (!BallClusterItem.isCluster(slot)) {
+                continue;
+            }
+            BallClusterContents existing = BallClusterItem.contents(slot);
+            ItemStack probe = BallClusterItem.asBall(ball);
+            if (probe.isEmpty() || !existing.hasRoom() || !existing.matches(probe)) {
+                continue;
+            }
+            boolean touched = false;
+            while (existing.hasRoom() && !BallClusterItem.contents(ball).isEmpty()) {
+                ItemStack one = BallClusterItem.takeOne(ball);
+                if (one.isEmpty()) {
+                    break;
+                }
+                BallClusterContents after = existing.withAdded(one);
+                if (after == existing) {
+                    BallClusterItem.setContents(ball, BallClusterItem.contents(ball).withAdded(one));
+                    break;
+                }
+                existing = after;
+                touched = true;
+            }
+            if (touched) {
+                BallClusterItem.setContents(slot, existing);
+            }
+            if (BallClusterItem.contents(ball).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 将非球堆散球先合并到背包 0..35 已有的同种同组件未满堆叠（0..8 快捷栏天然排在前面）。 */
+    private static void mergeLooseIntoInventory(Inventory inventory, ItemStack ball) {
+        if (BallClusterItem.isCluster(ball) || ball.getMaxStackSize() <= 1 || ball.isEmpty()) {
+            return;
+        }
+        boolean merged = false;
+        for (int i = 0; i < 36; i++) {
+            ItemStack slot = inventory.getItem(i);
+            if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, ball)) {
+                continue;
+            }
+            int cap = slot.getMaxStackSize();
+            if (slot.getCount() >= cap) {
+                continue;
+            }
+            int move = Math.min(cap - slot.getCount(), ball.getCount());
+            slot.grow(move);
+            ball.shrink(move);
+            merged = true;
+            if (ball.isEmpty()) {
+                break;
+            }
+        }
+        if (merged) {
+            inventory.setChanged();
+        }
     }
 
     /**

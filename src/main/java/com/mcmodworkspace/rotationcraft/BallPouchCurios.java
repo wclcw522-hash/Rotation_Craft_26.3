@@ -101,6 +101,9 @@ public final class BallPouchCurios {
      * 收不下的球原样留在地上，不会被吞掉。</p>
      */
     public static void autoCollect(LivingEntity wearer, ItemStack pouch) {
+        if (wearer instanceof Player player && !BallPouchHelper.isPickupToPouchEnabled(player)) {
+            return;
+        }
         // 限流：每 10 刻扫一次足够，逐刻遍历实体列表没必要
         if (wearer.tickCount % Config.pouchCollectIntervalTicks() != 0) {
             return;

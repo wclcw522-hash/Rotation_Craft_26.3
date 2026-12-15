@@ -2839,24 +2839,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 把飞行中消耗掉的耐久写回物品 —— 这就是「全局耐久」
         BallItem.applyToughness(stack, this.getToughness());
 
-        // ===== 【球堆】交付前**默认套成球堆**（作者 2026-10-15 纠正的方向）=====
-        //
-        // ⚠️⚠️ 这里必须排在**交付之前** —— 我原先写的是「袋子优先、袋子收不下才套壳」，
-        //    结果带着袋子时袋子永远收得下、套壳那段永远不执行，**球堆成了死代码**
-        //    （作者原话：「球堆这个机制就没用」）。
-        //
-        //    作者要的是「回收时**默认**变成球堆」—— 套壳在前，之后不管进袋子还是进背包，
-        //    玩家拿到的都是「一格装一堆」。
-        //
-        //    满耐久的球会被 clusterize 原样返回（它们本来就能叠成一堆，不需要壳）。
-        // 先并进背包里**已有的**同档球堆（作者 2026-11-02：优先已有，不新建）
-        if (player != null && com.mcmodworkspace.rotationcraft.BallClusterItem
-                .mergeIntoExisting(player, stack)) {
-            this.discard();
-            return;
-        }
-        stack = com.mcmodworkspace.rotationcraft.BallClusterItem.clusterize(stack);
-
+        // 统一交给 BallPouchHelper.giveToPlayer 按「拾取入袋」开关与球堆规则安置：
+        // · 开关开启（默认）：优先进收纳袋，袋满/无袋时才并入背包已有球堆或封壳进背包；
+        // · 开关关闭：优先并入/放入背包，背包也全满时再兜底进收纳袋。
         if (!stack.isEmpty() && BallPouchHelper.giveToPlayer(player, stack)) {
             this.discard();
             return;

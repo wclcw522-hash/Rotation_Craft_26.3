@@ -314,6 +314,19 @@ public final class ModAttachments {
                     .sync(ByteBufCodecs.VAR_INT)
                     .build());
 
+    /**
+     * <b>拾取优先入袋开关</b>（默认 {@code true}）：
+     * 控制右键拾起实体球、地面掉落物拾取以及副手/饰品自动收集是否优先放入收纳袋；
+     * 空气动力/磁引手环等回归的球不受此开关影响，始终优先进入收纳袋。
+     */
+    public static final Supplier<AttachmentType<Boolean>> POUCH_PICKUP_PRIORITY = ATTACHMENTS.register(
+            "pouch_pickup_priority",
+            () -> AttachmentType.builder(() -> true)
+                    .serialize(Codec.BOOL.fieldOf("pouch_pickup_priority"))
+                    .sync(ByteBufCodecs.BOOL)
+                    .copyOnDeath()
+                    .build());
+
     public static void register(IEventBus modEventBus) {
         ATTACHMENTS.register(modEventBus);
     }
