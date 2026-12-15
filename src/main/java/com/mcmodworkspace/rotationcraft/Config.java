@@ -325,6 +325,7 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_RETURN_BONUS;
     private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_ACTIVE_SPEED;
     private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_ACTIVE_RADIUS;
+    private static final ModConfigSpec.IntValue MAGNETIC_BRACELET_DRAIN_INTERVAL_TICKS;
     private static final ModConfigSpec.IntValue THUNDER_MIN_BOLTS;
     private static final ModConfigSpec.IntValue THUNDER_MAX_BOLTS;
     private static final ModConfigSpec.DoubleValue THUNDER_TOTAL_DAMAGE;
@@ -864,6 +865,8 @@ public final class Config {
                 .defineInRange("magneticBraceletActiveSpeed", 0.10D, 0.0D, 5.0D);
         MAGNETIC_BRACELET_ACTIVE_RADIUS = b.comment("磁引手环长按右键主动吸引的半径（格）")
                 .defineInRange("magneticBraceletActiveRadius", 32.0D, 1.0D, 128.0D);
+        MAGNETIC_BRACELET_DRAIN_INTERVAL_TICKS = b.comment("磁引手环吸引球时，每颗球每消耗 1 点耐久的时间间隔（刻，默认 100 = 5 秒；每次吸引第 1 刻立刻扣首点）")
+                .defineInRange("magneticBraceletDrainIntervalTicks", 100, 1, 20000);
 
 
         b.comment("【引雷】").push("thunder");
@@ -1171,6 +1174,9 @@ public final class Config {
 
     /** 磁引手环长按右键主动吸引的半径（格） */
     public static double magneticBraceletActiveRadius() { return MAGNETIC_BRACELET_ACTIVE_RADIUS.get(); }
+
+    /** 磁引手环吸引球时每颗球每消耗 1 点耐久的间隔（刻，默认 100 = 5 秒） */
+    public static int magneticBraceletDrainIntervalTicks() { return MAGNETIC_BRACELET_DRAIN_INTERVAL_TICKS.get(); }
     public static int thunderMinBolts() { return THUNDER_MIN_BOLTS.get(); }
     /**
      * 闪电数上限 —— <b>会与下限做交叉校验</b>（外部评审 2026-12-04 指出的崩溃点）。

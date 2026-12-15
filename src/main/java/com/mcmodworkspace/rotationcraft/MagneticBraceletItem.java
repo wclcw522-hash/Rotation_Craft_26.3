@@ -33,10 +33,10 @@ import net.minecraft.world.phys.AABB;
  * 与球类蓄力、流星锤蓄力完全一致。</p>
  *
  * <h2>耐久（作者 2026-12-15 新增）</h2>
- * <p>手环有 <b>500</b> 点耐久，可附魔【耐久】与【经验修补】。吸引球会扣耐久：</p>
+ * <p>手环有 <b>800</b> 点耐久，可附魔【耐久】与【经验修补】。吸引球会扣耐久：</p>
  * <ul>
  *   <li><b>被动吸引</b>：回归途中按 {@link #shouldDrainDurabilityAtTick} 的节奏扣
- *       （第 1 刻扣首点，之后每 20 刻 1 点）；</li>
+ *       （第 1 刻扣首点，之后每 100 刻 1 点）；</li>
  *   <li><b>主动吸引</b>：每颗球<b>各自独立</b>计时扣费（同样走那个节奏）—— 所以吸引 3 颗球就是 3 倍消耗。</li>
  * </ul>
  * <p>全部走原版 {@code ItemStack.hurtAndBreak} —— 自动享受【耐久】的概率免扣、
@@ -117,13 +117,13 @@ public class MagneticBraceletItem extends Item {
      * <b>持续吸引的第 {@code pullTick} 刻是否应扣 1 点耐久</b>。
      *
      * <p>节奏：<b>第 1 刻立刻扣首点</b>（保底至少消耗 1 点 —— 不能白吸），
-     * 之后<b>每满 20 刻（1 秒）</b>再扣 1 点。</p>
+     * 之后<b>每满 100 刻（5 秒）</b>再扣 1 点。</p>
      *
      * <ul>
      *   <li>吸引 0.2 秒（4 刻）→ 扣 1 点</li>
-     *   <li>吸引 1.0 秒（20 刻）→ 扣 1 点</li>
-     *   <li>吸引 1.05 秒（21 刻）→ 扣 2 点</li>
-     *   <li>吸引 2.5 秒（50 刻）→ 扣 3 点</li>
+     *   <li>吸引 5.0 秒（100 刻）→ 扣 1 点</li>
+     *   <li>吸引 5.05 秒（101 刻）→ 扣 2 点</li>
+     *   <li>吸引 12.5 秒（250 刻）→ 扣 3 点</li>
      * </ul>
      *
      * <p>多颗球并发时各自独立计时、分别扣费（每颗球有自己的 {@code pullTick} 序列）。</p>
@@ -133,7 +133,7 @@ public class MagneticBraceletItem extends Item {
     public static boolean shouldDrainDurabilityAtTick(int pullTick) {
         // 口径已抽到零依赖的 MagneticBraceletDrain（本类继承 Item，类初始化要 MC Bootstrap，
         // 纯单测里调不了这个静态方法 —— 所以真正的判定搬到那边，这里保留为转发）
-        return MagneticBraceletDrain.shouldDrainAtTick(pullTick);
+        return MagneticBraceletDrain.shouldDrainAtTick(pullTick, Config.magneticBraceletDrainIntervalTicks());
     }
 
     /**

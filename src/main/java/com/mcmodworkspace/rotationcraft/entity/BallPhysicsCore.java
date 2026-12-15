@@ -785,7 +785,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     /**
      * <b>磁引手环被动吸引已持续的刻数</b>（作者 2026-12-15）。
      *
-     * <p>只服务「每满 20 刻扣 1 点耐久」的节奏（见 {@code MagneticBraceletItem#shouldDrainDurabilityAtTick}）。
+     * <p>只服务「每满 100 刻扣 1 点耐久」的节奏（见 {@code MagneticBraceletItem#shouldDrainDurabilityAtTick}）。
      * 不持久化 —— 球被打断重来就从 0 重新数。</p>
      */
     int braceletPassiveDrainTicks;

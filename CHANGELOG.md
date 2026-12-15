@@ -5,6 +5,39 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.27 —— 【磁引手环】耐久 500→800、扣费间隔 20 刻→100 刻并接入配置（2026-12-15）
+
+### 一、耐久 500 → 800
+
+`ModItems.MAGNETIC_BRACELET` 的 `.durability(500)` 改为 **`.durability(800)`**（`.enchantable(14)` 不变）。
+
+### 二、扣费间隔 20 刻（1 秒）→ 100 刻（5 秒），并接进配置
+
+新增配置项 `misc.magneticBraceletDrainIntervalTicks`（默认 **100**，范围 1..20000）：
+
+```
+磁引手环吸引球时，每颗球每消耗 1 点耐久的时间间隔（刻，默认 100 = 5 秒；每次吸引第 1 刻立刻扣首点）
+```
+
+- `MagneticBraceletDrain.INTERVAL_TICKS` 20 → **100**；
+- 新增两参 `shouldDrainAtTick(int pullTick, int intervalTicks)`（`step = Math.max(1, intervalTicks)`，`<=0` 安全兜底）；
+  单参版本转发到它，默认口径不变；
+- `MagneticBraceletItem.shouldDrainDurabilityAtTick(int)` 改为**读配置后转发**；
+- 节奏示例：第 1 刻扣首点，之后每满 100 刻再扣 1 点 ——
+  0.1~5.0s 扣 1 点、5.05~10.0s 扣 2 点、10.05~15.0s 扣 3 点。
+
+### 三、同步
+
+- 注释同步：`ModItems` 顶部 `+0.25` → `+0.20` 与 `500` → `800`；`MagneticBraceletItem` 类注释的 500/20 刻示例；
+  `BallPhysicsCore` L788 注释「每满 20 刻」→「每满 100 刻」。
+- 语言文件与 JEI 信息页**不动**（`jei.rotation_craft.info.magnetic_bracelet` 保持原文）。
+
+### 验证
+
+- `gradle test` **65 个用例全绿**（原 63 + 新增 2 个自定义间隔用例：自定义 10 刻间隔、`interval <= 0` 兜底）；
+- `gradle build` 零错误；配置项 **224 → 225**。
+
+**未实机核验**：手环吸球 5 秒才掉第 2 点耐久的体感、800 耐久的实际寿命。
 ## 1.2.3.26 —— 修主动磁吸被方块阻挡 + 磁引手环描述移入 JEI 信息页（2026-12-15）
 
 ### 一、主动磁吸穿墙（补 5 处漏判）

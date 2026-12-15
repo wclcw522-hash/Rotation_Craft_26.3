@@ -46,6 +46,7 @@ class ConfigSanityTest {
         assertEquals(0.20D, Config.magneticBraceletReturnBonus(), 1.0E-9D, "misc.magneticBraceletReturnBonus");
         assertEquals(0.10D, Config.magneticBraceletActiveSpeed(), 1.0E-9D, "misc.magneticBraceletActiveSpeed");
         assertEquals(32.0D, Config.magneticBraceletActiveRadius(), 1.0E-9D, "misc.magneticBraceletActiveRadius");
+        assertEquals(100, Config.magneticBraceletDrainIntervalTicks(), "misc.magneticBraceletDrainIntervalTicks");
     }
 
     @Test
