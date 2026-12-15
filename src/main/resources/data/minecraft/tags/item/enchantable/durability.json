@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "rotation_craft:flail"
+    "rotation_craft:flail",
+    "rotation_craft:magnetic_bracelet"
   ]
 }

@@ -782,6 +782,31 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     double returnSpeedBonus;
 
+    /**
+     * <b>磁引手环被动吸引已持续的刻数</b>（作者 2026-12-15）。
+     *
+     * <p>只服务「每满 20 刻扣 1 点耐久」的节奏（见 {@code MagneticBraceletItem#shouldDrainDurabilityAtTick}）。
+     * 不持久化 —— 球被打断重来就从 0 重新数。</p>
+     */
+    int braceletPassiveDrainTicks;
+
+    // ===== 长按右键主动吸引（作者 2026-12-15）=====
+
+    /** 主动吸引的有效截止时刻（游戏刻）—— 超过它就算「松手了」 */
+    long activePullUntilTick;
+
+    /** 当前拉着这颗球的玩家 UUID */
+    java.util.UUID activePullerId;
+
+    /** 主动吸引用的回归速度倍率（默认 0.1） */
+    double activePullSpeed;
+
+    /** 主动吸引已持续的刻数 —— 既用于「越飞越快」，也用于耐久节奏 */
+    int activePullTicks;
+
+    /** 主动吸引的飞行方向（隔几刻重算一次，与 returnDirection 同一套思路） */
+    Vec3 activePullDirection;
+
     /** 正在回家的路上（回归期间免重力，免得飞一半掉下去） */
     protected boolean homingBack;
 
@@ -2125,6 +2150,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             return;
         }
         // ===== 【滚雪球 N】子球维护（作者 2026-11-27）=====
+
+        // ===== 磁引手环「长按右键主动吸引」（作者 2026-12-15）=====
+        // 放在普通落定静止逻辑之前 —— 否则一颗已经停稳的球长按右键根本起不来。
+        if (BallReturnHelper.tickActiveMagneticPull(this)) {
+            return;
+        }
         // ⚠️ 必须在 **ballTickPost**（每刻都跑），不能放 rollTraitsOnce（每颗球只跑一次）。
         //    放在这里是因为位置与速度都已是本刻最终值，子球绕转的平面才跟得上母球真实方向。
         //
@@ -3261,8 +3292,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 而投射物自己的射线检测照样会命中方块并回调到这里 ——
         // 于是球回归时仍会撞墙、被弹开甚至撞碎，表现就是「虚化没实现」。
         // 穿墙的耐久代价由 chargeForPhasing 独立记账，不受这里影响。
-        if (this.homingBack) {
+        if (this.homingBack || this.isActiveMagneticPulling()) {
             return;
+            // （主动吸引期间同样虚化穿墙 —— 否则长按右键的球一路被墙弹回来）
         }
 
         // ===== 【粘附】首次碰撞进入吸附（作者 2026-12-06）=====
@@ -4292,7 +4324,48 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (!this.returnToOwner) {
             return 0.0D;
         }
+
         return Math.max(0.0D, this.baseReturnSpeed + this.returnSpeedBonus);
+    }
+    /**
+     * <b>刷新「主动磁吸」标记</b>（作者 2026-12-15）—— 长按右键每刻对半径内的球调一次。
+     *
+     * <p>「第 {@code pullTick} 刻」是<b>每颗球各自独立</b>的：上一次拉动已经断了
+     * （{@code gameTime > activePullUntilTick}）或者换了拉动者，计数就归零 ——
+     * 于是松手再按，耐久会重新从「第 1 刻」开始扣。</p>
+     *
+     * @return 这一颗球本次连续吸引的刻数（首次调用返回 1，立刻触发首点耐久消耗）
+     */
+    public int refreshActiveMagneticPull(net.minecraft.world.entity.player.Player puller,
+                                        long gameTime, double speed) {
+        if (gameTime > this.activePullUntilTick
+                || this.activePullerId == null
+                || !puller.getUUID().equals(this.activePullerId)) {
+            this.activePullTicks = 0;
+        }
+        this.activePullerId = puller.getUUID();
+        this.activePullSpeed = speed;
+        this.activePullUntilTick = gameTime + 2L;   // 2 刻宽限：长按是连续的，松手两刻后自动失效
+        return ++this.activePullTicks;
+    }
+
+    /**
+     * <b>此刻是否正被磁引手环「主动吸引」</b>（作者 2026-12-15）。
+     *
+     * <p>判据 = 有拉动者 + 标记还没过期。过期即「松手」，球会自己恢复重力下落。</p>
+     */
+    public boolean isActiveMagneticPulling() {
+        return this.level() != null
+                && this.level().getGameTime() <= this.activePullUntilTick
+                && this.activePullerId != null;
+    }
+
+    /**
+     * <b>是否正在「被动回归」路上</b>（作者 2026-12-15，供磁引手环判定用）——
+     * 原本 {@code homingBack} 是 protected，根包里的 {@code MagneticBraceletItem} 读不到。
+     */
+    public boolean isHomingBack() {
+        return this.homingBack;
     }
 
     /**

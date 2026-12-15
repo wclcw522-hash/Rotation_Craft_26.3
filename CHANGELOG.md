@@ -5,6 +5,56 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.25 —— 【磁引手环】耐久 500 + 附魔 + 长按右键主动吸引（2026-12-15）
+
+三块内容：**耐久与附魔**、**被动吸引 0.2 倍并扣耐久**、**长按右键主动吸引半径 32 格（0.1 倍）**。
+
+### 一、基础属性：耐久 500 + 可附魔
+
+- 注册改为 `props.durability(500).enchantable(14)`；
+- `data/minecraft/tags/item/enchantable/durability.json` 追加 `rotation_craft:magnetic_bracelet`
+  （原版【耐久】与【经验修补】都由这个标签控制，不会串进锋利/效率这类武器工具附魔）；
+- 所有扣耐久统一走 `ItemStack.hurtAndBreak` —— 自动享受【耐久】的概率免扣、归零播碎裂音效并销毁。
+
+### 二、被动吸引：回归速度 0.25 → 0.20，并开始扣耐久
+
+- 配置 `misc.magneticBraceletReturnBonus` 默认值改为 **0.20**；
+- 扣费节奏（被动 / 主动共用）：**第 1 刻立刻扣首点**（保底至少 1 点，不能白吸），
+  之后**每满 20 刻（1 秒）**再扣 1 点。实测序列：0.2 秒扣 1 点、1.0 秒扣 1 点、1.05 秒扣 2 点、2.5 秒扣 3 点；
+- 扣的是「生效的那一件」（与 `isWornBy` 同优先级：副手优先，其次 Curios 的 bracelet / hands / ring），
+  多件不叠加也不重复扣；
+- 手环没了（玩家摘下 / 耐久刚到 0 碎了）→ 收回 `returnSpeedBonus`；球本身不带【忠诚】/【空气动力球】就停止回归自然落地，
+  带的话继续按 `baseReturnSpeed` 飞回；
+- 交付瞬间若 `braceletPassiveDrainTicks == 0`（球本来就离主人极近、第 1 刻直接进门）→ 补扣首点。
+
+### 三、长按右键主动吸引（半径 32 格，0.1 倍速度）
+
+- 覆写 `use` / `getUseDuration` / `getUseAnimation`（**`ItemUseAnimation.BOW`**，与球类蓄力、流星锤蓄力一致）/ `onUseTick`；
+- 扫描半径内的 `BallProjectile`，**排除**：流星锤锤头、死亡的、多重射击附属弹、正在【粘附】的、
+  以及「已经在向本玩家以更高速度回归」的（避免把 0.2 倍/1.0 倍拖慢成 0.1 倍，也避免双重扣耐久）；
+- 每颗球**各自独立**计时（`refreshActiveMagneticPull` 返回本球本次连续吸引的刻数）——
+  吸 3 颗球就是 3 倍消耗；松手 2 刻后标记自动过期；
+- 飞行途中：`setSettled(false)` + `noPhysics` + `noGravity`（**没有 0.5 秒落地等待**，长按立刻飘起）、
+  方向走 `chooseReturnDirection`、穿墙扣耐久走 `chargeForPhasing`；
+- 速度 = `min(RETURN_MAX_SPEED, RETURN_BASE_SPEED + activePullTicks × RETURN_ACCEL) × activePullSpeed`（默认 0.1）；
+- 松手 / 玩家下线 / 死亡 / 换维度 / 手里不再是手环 → 立刻恢复重力与碰撞；
+- `onHit` 顶部补判 `|| isActiveMagneticPulling()` —— 主动吸引期间同样虚化穿墙，不然一路被墙弹回来；
+- 新配置：`misc.magneticBraceletActiveSpeed`（0.10，0~5）、`misc.magneticBraceletActiveRadius`（32.0，1~128）。
+
+### 为可测性做的一处小重构
+
+扣费口径抽到零依赖的 `MagneticBraceletDrain`（`MagneticBraceletItem#shouldDrainDurabilityAtTick` 保留为一行转发）。
+原因：`MagneticBraceletItem` 继承 `Item`，**类初始化会触发 `Item.<clinit>` 需要 MC Bootstrap**
+（实测 `IllegalArgumentException: Not bootstrapped`，调用点在 `Item.java:116`）—— 纯单测里连静态方法都调不了。
+
+### 验证
+
+- `gradle test` **63 个用例全绿**（原 55 + 新增 8 个 `MagneticBraceletTest`：扣费点、累计、边界）；
+- `gradle build` 零错误；
+- 配置项 222 → 224。
+
+**未实机核验**：长按右键的手感（拉弓动画、32 格半径、0.1 倍速度）、耐久掉落节奏的实际体感、
+以及【耐久】附魔的概率免扣 —— 都要进游戏看。
 ## 1.2.3.24 —— 紧急热修：【粘附】+【尖啸】每刻无限尖啸（2026-12-09）
 
 ### 根因

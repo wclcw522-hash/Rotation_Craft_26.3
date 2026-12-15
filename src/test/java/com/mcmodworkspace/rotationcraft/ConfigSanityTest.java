@@ -43,7 +43,9 @@ class ConfigSanityTest {
     @Test
     @DisplayName("磁引手环回归加成 0.25")
     void magneticBraceletDefault() {
-        assertEquals(0.25D, Config.magneticBraceletReturnBonus(), 1.0E-9D, "misc.magneticBraceletReturnBonus");
+        assertEquals(0.20D, Config.magneticBraceletReturnBonus(), 1.0E-9D, "misc.magneticBraceletReturnBonus");
+        assertEquals(0.10D, Config.magneticBraceletActiveSpeed(), 1.0E-9D, "misc.magneticBraceletActiveSpeed");
+        assertEquals(32.0D, Config.magneticBraceletActiveRadius(), 1.0E-9D, "misc.magneticBraceletActiveRadius");
     }
 
     @Test

@@ -323,6 +323,8 @@ public final class Config {
     private static final ModConfigSpec.IntValue CLUSTER_DROP_PICKUP_DELAY;
     private static final ModConfigSpec.DoubleValue CLUSTER_SCATTER_RADIUS;
     private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_RETURN_BONUS;
+    private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_ACTIVE_SPEED;
+    private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_ACTIVE_RADIUS;
     private static final ModConfigSpec.IntValue THUNDER_MIN_BOLTS;
     private static final ModConfigSpec.IntValue THUNDER_MAX_BOLTS;
     private static final ModConfigSpec.DoubleValue THUNDER_TOTAL_DAMAGE;
@@ -856,8 +858,12 @@ public final class Config {
                 .defineInRange("clusterDropPickupDelay", 40, 0, 20000);
         CLUSTER_SCATTER_RADIUS = b.comment("球堆拆散扔出时各堆之间的微小随机偏移（格）。默认 0.05 —— 只用来错开原版的合并判定，不是「散开半径」")
                 .defineInRange("clusterScatterRadius", 0.05D, 0.0D, 8.0D);
-        MAGNETIC_BRACELET_RETURN_BONUS = b.comment("磁引手环在球出手时提供的回归速度倍率加成。默认 0.25 —— 原本不回归的球会以标准速度的 1/4 飞回来，已会回归的球变成 1.25 倍速")
-                .defineInRange("magneticBraceletReturnBonus", 0.25D, 0.0D, 5.0D);
+        MAGNETIC_BRACELET_RETURN_BONUS = b.comment("磁引手环在球出手时提供的回归速度倍率加成。默认 0.20 —— 原本不回归的球会以标准速度的 1/5 飞回来（0.2 倍回归速度），已会回归的球变成 1.2 倍速")
+.defineInRange("magneticBraceletReturnBonus", 0.20D, 0.0D, 5.0D);
+        MAGNETIC_BRACELET_ACTIVE_SPEED = b.comment("磁引手环长按右键主动吸引时的回归速度倍率")
+                .defineInRange("magneticBraceletActiveSpeed", 0.10D, 0.0D, 5.0D);
+        MAGNETIC_BRACELET_ACTIVE_RADIUS = b.comment("磁引手环长按右键主动吸引的半径（格）")
+                .defineInRange("magneticBraceletActiveRadius", 32.0D, 1.0D, 128.0D);
 
 
         b.comment("【引雷】").push("thunder");
@@ -1160,6 +1166,11 @@ public final class Config {
     public static int clusterDropPickupDelay() { return CLUSTER_DROP_PICKUP_DELAY.get(); }
     public static double clusterScatterRadius() { return CLUSTER_SCATTER_RADIUS.get(); }
     public static double magneticBraceletReturnBonus() { return MAGNETIC_BRACELET_RETURN_BONUS.get(); }
+    /** 磁引手环长按右键主动吸引时的回归速度倍率 */
+    public static double magneticBraceletActiveSpeed() { return MAGNETIC_BRACELET_ACTIVE_SPEED.get(); }
+
+    /** 磁引手环长按右键主动吸引的半径（格） */
+    public static double magneticBraceletActiveRadius() { return MAGNETIC_BRACELET_ACTIVE_RADIUS.get(); }
     public static int thunderMinBolts() { return THUNDER_MIN_BOLTS.get(); }
     /**
      * 闪电数上限 —— <b>会与下限做交叉校验</b>（外部评审 2026-12-04 指出的崩溃点）。

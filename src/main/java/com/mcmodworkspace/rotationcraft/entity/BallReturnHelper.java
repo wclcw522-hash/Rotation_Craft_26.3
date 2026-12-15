@@ -6,6 +6,7 @@ import com.mcmodworkspace.rotationcraft.BallExtraTraits;
 import com.mcmodworkspace.rotationcraft.BallItem;
 import com.mcmodworkspace.rotationcraft.BallMagic;
 import com.mcmodworkspace.rotationcraft.BallPouchHelper;
+import com.mcmodworkspace.rotationcraft.MagneticBraceletItem;
 import com.mcmodworkspace.rotationcraft.Config;
 import com.mcmodworkspace.rotationcraft.ModAdvancements;
 import com.mcmodworkspace.rotationcraft.ModEnchantments;
@@ -117,6 +118,11 @@ public final class BallReturnHelper {
         if (toOwner.length() <= BallPhysicsCore.RETURN_ARRIVE_DISTANCE) {
             if (ball.level() instanceof ServerLevel serverLevel) {
                 // ⚠️ 必须走实例调用 —— FlailHeadEntity 覆写了 deliverToOwner
+                // ⚠️ 球本来就离主人极近、第 1 刻直接进门交付 —— 那时还没走到扣费循环，
+                //    这里补扣首点，严格保证「每球每次吸引至少消耗 1 点」（作者 2026-12-15）。
+                if (ball.returnSpeedBonus > 0.0D && ball.braceletPassiveDrainTicks == 0) {
+                    MagneticBraceletItem.damageWornBracelet(serverLevel, living, 1);
+                }
                 ball.deliverToOwner(serverLevel, living);
             }
             return true;
@@ -183,6 +189,31 @@ public final class BallReturnHelper {
         // ⚠️ 作者 2026-12-07：起步速度、加速度、速度上限**整体**按 effectiveReturnSpeed 等比缩放。
         //    所以 0.25 倍就是标准速度的 1/4（磁引手环给不回归的球），
         //    1.25 倍就是比标准更快（附魔/忠诚 + 手环）。
+        // ===== 磁引手环被动吸引扣耐久（作者 2026-12-15）=====
+        // 手环单独就能让不回归的球飘回来（returnSpeedBonus > 0）—— 那份不白给，按节奏扣耐久。
+        // ⚠️ 排除 FlailHeadEntity：锤头有自己的绳子回归，不吃手环这份加成。
+        if (ball.returnSpeedBonus > 0.0D && !(ball instanceof FlailHeadEntity)
+                && ball.level() instanceof ServerLevel braceLevel) {
+            int drainTick = ++ball.braceletPassiveDrainTicks;
+            if (MagneticBraceletItem.shouldDrainDurabilityAtTick(drainTick)) {
+                boolean worn = MagneticBraceletItem.damageWornBracelet(braceLevel, living, 1);
+                if (!worn) {
+                    // 手环没了（玩家摘下 / 耐久刚到 0 碎了）—— 收回这份加成
+                    ball.returnSpeedBonus = 0.0D;
+                    ball.braceletPassiveDrainTicks = 0;
+                    if (ball.baseReturnSpeed <= 0.0D) {
+                        // 球本来就不带【忠诚】/【空气动力球】⇒ 失去唯一回归来源，停手让它自然落地
+                        ball.returnToOwner = false;
+                        ball.homingBack = false;
+                        ball.noPhysics = false;
+                        ball.setNoGravity(false);
+                        return false;
+                    }
+                    // 带【忠诚】/【空气动力球】的球继续按 baseReturnSpeed 飞回（不 return）
+                }
+            }
+        }
+
         double returnScale = ball.effectiveReturnSpeed();
         if (returnScale <= 0.0D) {
             return false;   // 没有回归速度就不该走到这里（兜底，防御性）
@@ -398,5 +429,98 @@ public final class BallReturnHelper {
             ball.spawnAtLocation(level, stack, 0.1F);
         }
         ball.discard();
+    }
+    // ============================================================
+    //  磁引手环「长按右键主动吸引」（作者 2026-12-15）
+    // ============================================================
+
+    /**
+     * <b>磁引手环「长按右键主动吸引」的每刻驱动</b>（作者 2026-12-15）。
+     *
+     * <p>与被动回归（{@link #homingToOwner0}）是<b>两套独立逻辑</b>：</p>
+     * <ul>
+     *   <li>被动回归：球自己按 {@code effectiveReturnSpeed()} 飞回来，有 0.5 秒落地缓冲、有超时上限；</li>
+     *   <li>主动吸引：玩家长按右键时每刻被 {@code refreshActiveMagneticPull} 刷新标记，
+     *       速度按 {@code 0.1} 倍算（{@code Config.magneticBraceletActiveSpeed}）——
+     *       <b>没有落地缓冲</b>（长按立刻飘起），松手 <b>2 刻</b>后自动恢复重力。</li>
+     * </ul>
+     *
+     * <p>⚠️ 玩家查找用的是 {@code Level.getPlayerInAnyDimension} 而不是
+     * {@code getPlayerByUUID} —— 后者在 26.3 的 ServerLevel 上<b>不存在</b>（已 javap 核实）。
+     * 跨维度拿到人之后再用 {@code puller.level() != serverLevel} 判「换维度」。</p>
+     *
+     * @return {@code true} = 本刻已由主动吸引接管（调用方应当早退，不要再跑常规物理）
+     */
+    static boolean tickActiveMagneticPull(BallPhysicsCore ball) {
+        if (ball.activePullUntilTick <= 0L) {
+            return false;   // 从没被主动吸过 —— 零开销短路（绝大多数球走这条）
+        }
+        if (!(ball.level() instanceof ServerLevel serverLevel)) {
+            return false;
+        }
+        long now = serverLevel.getGameTime();
+
+        // ① 已经松手（超过截止时刻）⇒ 立刻收尾，恢复重力与碰撞
+        if (now > ball.activePullUntilTick) {
+            stopActivePull(ball);
+            return false;
+        }
+
+        // ② 拉动者还在不在
+        Player puller = serverLevel.getPlayerInAnyDimension(ball.activePullerId);
+        if (puller == null
+                || !puller.isAlive()
+                || puller.isSpectator()
+                || puller.level() != serverLevel          // 换维度了
+                || !puller.isUsingItem()                   // 松手了
+                || !MagneticBraceletItem.isBracelet(puller.getUseItem())) {   // 手里已经不是手环
+            stopActivePull(ball);
+            return false;
+        }
+
+        Vec3 target = puller.getEyePosition();
+        Vec3 toPuller = target.subtract(ball.position());
+        if (toPuller.length() <= BallPhysicsCore.RETURN_ARRIVE_DISTANCE) {
+            // 到家了 —— 先清标记再交付（走实例调用，保住 FlailHeadEntity 的多态）
+            clearActivePull(ball);
+            ball.deliverToOwner(serverLevel, puller);
+            return true;
+        }
+
+        // ③ 飞行途中：虚化 + 无重力，**不做 0.5 秒落地等待**（长按立刻飘起）
+        ball.setSettled(false);
+        ball.noPhysics = true;
+        ball.setNoGravity(true);
+
+        // 方向隔几刻重算一次（与 returnDirection 同一套思路，免得逐刻横跳）
+        if (ball.activePullDirection == null
+                || ball.activePullTicks % BallPhysicsCore.RETURN_RETARGET_INTERVAL == 0) {
+            ball.activePullDirection = chooseReturnDirection(ball, puller, toPuller);
+        }
+        // 速度公式与被动回归完全一致，只是整体再乘 activePullSpeed（默认 0.1）
+        double nextSpeed = Math.min(BallPhysicsCore.RETURN_MAX_SPEED,
+                BallPhysicsCore.RETURN_BASE_SPEED + ball.activePullTicks * BallPhysicsCore.RETURN_ACCEL)
+                * ball.activePullSpeed;
+        ball.setDeltaMovement(ball.activePullDirection.scale(nextSpeed));
+
+        // 穿墙记账——与被动回归同一套（每穿一段实心扣 1 点球耐久）
+        chargeForPhasing(ball);
+        return true;
+    }
+
+    /** 退出主动吸引并恢复重力与碰撞 */
+    private static void stopActivePull(BallPhysicsCore ball) {
+        ball.noPhysics = false;
+        ball.setNoGravity(false);
+        clearActivePull(ball);
+    }
+
+    /** 清掉主动吸引的全部临时状态 */
+    private static void clearActivePull(BallPhysicsCore ball) {
+        ball.activePullUntilTick = 0L;
+        ball.activePullerId = null;
+        ball.activePullSpeed = 0.0D;
+        ball.activePullTicks = 0;
+        ball.activePullDirection = null;
     }
 }

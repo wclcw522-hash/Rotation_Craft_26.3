@@ -407,7 +407,10 @@ public final class ModItems {
      * <p>堆叠上限 1 —— 它是饰品，不是材料。</p>
      */
     public static final DeferredItem<Item> MAGNETIC_BRACELET = ITEMS.registerItem(
-            "magnetic_bracelet", props -> new MagneticBraceletItem(props.stacksTo(1)));
+            "magnetic_bracelet", props -> new MagneticBraceletItem(props
+                    // 作者 2026-12-15：手环现在有耐久（500）并能被附魔（【耐久】/【经验修补】）
+                    .durability(500)
+                    .enchantable(14)));
 
     /**
      * <b>「球堆」</b>—— 见 {@link BallClusterItem}。
