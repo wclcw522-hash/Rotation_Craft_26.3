@@ -73,7 +73,7 @@ public class BallPouchMenu extends AbstractContainerMenu {
     public static final int PLAYER_INSET = 54;
 
     /** 单格步长（原版槽位间距） */
-    private static final int SLOT_STEP = 18;
+    public static final int SLOT_STEP = 18;
 
     /** 顶部标题区高度（与原版容器一致：17 像素） */
     public static final int TOP_TITLE_HEIGHT = 17;
@@ -91,7 +91,7 @@ public class BallPouchMenu extends AbstractContainerMenu {
     public static final int SECTION_TITLE_HEIGHT = 17;
 
     /** 屏幕左右内边距 */
-    private static final int SIDE_PADDING = 8;
+    public static final int SIDE_PADDING = 8;
 
     /** 原版容器里「槽位区结束」到「玩家背包开始」之间的间隔 */
     private static final int PLAYER_GAP = 14;
@@ -152,13 +152,17 @@ public class BallPouchMenu extends AbstractContainerMenu {
         this.ammoRows = rowsFor(this.tier.ammoSlots());
         this.transitRows = rowsFor(this.tier.transitSlots());
 
-        // ① 弹药段 —— 按行占位，超出的格子禁用
+        // ① 弹药段 —— 有效槽位按行水平居中连成一体；未解锁占位槽位彻底移出可见界面
+        int ammoTotal = this.tier.ammoSlots();
         int ammoPositions = this.ammoRows * POUCH_COLUMNS;
         for (int i = 0; i < ammoPositions; i++) {
-            boolean unlocked = i < this.tier.ammoSlots();
-            this.addSlot(new Slot(container, i,
-                    SIDE_PADDING + (i % POUCH_COLUMNS) * 18,
-                    AMMO_TOP + (i / POUCH_COLUMNS) * 18) {
+            boolean unlocked = i < ammoTotal;
+            int row = i / POUCH_COLUMNS;
+            int col = i % POUCH_COLUMNS;
+            int rowCount = rowSlotCount(ammoTotal, row);
+            int slotX = unlocked ? SIDE_PADDING + centeredRowOffsetX(rowCount) + col * SLOT_STEP : -10000;
+            int slotY = unlocked ? AMMO_TOP + row * SLOT_STEP : -10000;
+            this.addSlot(new Slot(container, i, slotX, slotY) {
                 @Override
                 public boolean isActive() {
                     return unlocked;
@@ -173,14 +177,18 @@ public class BallPouchMenu extends AbstractContainerMenu {
             });
         }
 
-        // ② 转运段 —— 前面先让出第二个标题区（写「中转区」），它同时就是两段的分隔
+        // ② 转运段 —— 前面先让出第二个标题区（写「中转区」），有效槽位同样按行水平居中
+        int transitTotal = this.tier.transitSlots();
         int transitTop = transitTop();
         int transitPositions = this.transitRows * POUCH_COLUMNS;
         for (int j = 0; j < transitPositions; j++) {
-            boolean unlocked = j < this.tier.transitSlots();
-            this.addSlot(new Slot(container, BallPouchContainer.AMMO_SLOTS + j,
-                    SIDE_PADDING + (j % POUCH_COLUMNS) * 18,
-                    transitTop + (j / POUCH_COLUMNS) * 18) {
+            boolean unlocked = j < transitTotal;
+            int row = j / POUCH_COLUMNS;
+            int col = j % POUCH_COLUMNS;
+            int rowCount = rowSlotCount(transitTotal, row);
+            int slotX = unlocked ? SIDE_PADDING + centeredRowOffsetX(rowCount) + col * SLOT_STEP : -10000;
+            int slotY = unlocked ? transitTop + row * SLOT_STEP : -10000;
+            this.addSlot(new Slot(container, BallPouchContainer.AMMO_SLOTS + j, slotX, slotY) {
                 @Override
                 public boolean isActive() {
                     return unlocked;
@@ -261,6 +269,17 @@ public class BallPouchMenu extends AbstractContainerMenu {
         // 与原版容器一致的宽度：左右内边距 + (列数-1) 个步长 + 最后一格的 16 像素宽
         // 9 列 ⇒ 16 + 8*18 + 16 = 176（与回退前的硬编码值完全一致）
         return SIDE_PADDING * 2 + (POUCH_COLUMNS - 1) * SLOT_STEP + 16;
+    }
+
+    /** 指定段内第 {@code row} 行实际拥有的有效槽位数 */
+    public static int rowSlotCount(int totalSlots, int row) {
+        int remain = totalSlots - row * POUCH_COLUMNS;
+        return Math.max(0, Math.min(POUCH_COLUMNS, remain));
+    }
+
+    /** 某行仅含 {@code rowCount} 个有效槽位时，相对左起满行首格的水平居中偏移（像素，恒为整数） */
+    public static int centeredRowOffsetX(int rowCount) {
+        return (POUCH_COLUMNS - rowCount) * (SLOT_STEP / 2);
     }
 
     private static int rowsFor(int slots) {

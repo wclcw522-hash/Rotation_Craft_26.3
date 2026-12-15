@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.Slot;
 
 /**
  * 收纳袋的界面。
@@ -37,9 +36,9 @@ import net.minecraft.world.inventory.Slot;
  * 标题区取纹理最顶上那 17 像素（实心）、槽位区取 v=17 起、玩家背包取 v=126 起。
  * 行数随等级变，所以按段取、每段高度按实际行数算。</p>
  *
- * <h2>用不到的格子盖灰</h2>
- * <p>每段行数按格数向上取整，末行常常用不满（如 2 级 12 格 = 第 2 行只占 3 格）。
- * 那些位置在 {@link BallPouchMenu} 里标成「不激活」，这里从右往左涂成银灰色。</p>
+ * <h2>按行居中绘制有效槽位</h2>
+ * <p>每段行数按格数向上取整，末行（或低等级整段）常不满 15 格（如 1 级只有 9 格、2 级只有 12 格）。
+ * 这些行只绘制实际解锁数量且连成一体水平居中，左右留白填原版底灰，不露出任何禁用格痕迹。</p>
  *
  * <h2>2026-10-17 的渲染重构（外观与行为零变化）</h2>
  * <p>把原来「一个 60 行的 {@code extractBackground} 从头画到尾」拆成按段推进的小步骤，
@@ -80,13 +79,10 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     private static final int PLAYER_V = 125;
     private static final int PLAYER_H = 96;
 
-    /** 盖住未解锁格子用的银灰色（与容器边框同色系） */
-    private static final int LOCKED_COLOR = 0xFFC6C6C6;
-
-    /** 标题栏右侧计数：未满时的柔和次级深灰 */
+    /** 标题栏计数：未满时的柔和次级深灰 */
     private static final int COUNT_COLOR = 0xFF707070;
 
-    /** 标题栏右侧计数：已满时的低饱和暗砖红 */
+    /** 标题栏计数：已满时的低饱和暗砖红 */
     private static final int FULL_COUNT_COLOR = 0xFF943A3A;
 
     /** 标题文字颜色 */
@@ -96,8 +92,8 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     private static final int TITLE_INSET_X = 8;
     private static final int TITLE_INSET_Y = 6;
 
-    /** 未解锁格子的遮罩尺寸（槽位内容 16×16 + 两侧各 1 像素边框 = 18×18） */
-    private static final int LOCK_MASK = 18;
+    /** 格数统计紧跟在标题文字右侧时的水平间距 */
+    private static final int COUNT_GAP = 5;
 
     public BallPouchScreen(BallPouchMenu menu, Inventory inventory, Component title) {
         // 尺寸必须走构造参数 —— 26.x 里 imageWidth / imageHeight 是 final 字段。
@@ -226,25 +222,22 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
         drawTopTitleBar(graphics, x, y);
         y += TITLE_HEIGHT;
 
-        // ② 弹药段
-        final int ammoHeight = this.menu.ammoRows() * 18;
-        drawSlotRows(graphics, x, y, ammoHeight);
+        // ② 弹药段（按行绘制：满行贴全宽，不满行底灰居中贴连续有效槽位）
+        final int ammoHeight = this.menu.ammoRows() * BallPouchMenu.SLOT_STEP;
+        drawSectionSlotRows(graphics, x, y, this.menu.tier().ammoSlots(), this.menu.ammoRows());
         y += ammoHeight;
 
-        // ③ 中段分隔标题条（「中转区」文字改在 extractLabels 里画 —— 作者 2026-12-15）
+        // ③ 中段分隔标题条（「中转区」文字画在 extractLabels 里）
         drawSectionTitleBar(graphics, x, y);
         y += BallPouchMenu.SECTION_TITLE_HEIGHT;
 
         // ④ 转运段
-        final int transitHeight = this.menu.transitRows() * 18;
-        drawSlotRows(graphics, x, y, transitHeight);
+        final int transitHeight = this.menu.transitRows() * BallPouchMenu.SLOT_STEP;
+        drawSectionSlotRows(graphics, x, y, this.menu.tier().transitSlots(), this.menu.transitRows());
         y += transitHeight;
 
         // ⑤ 玩家背包区（纹理里位置固定）
         drawPlayerArea(graphics, x, y);
-
-        // ⑥ 未解锁的格子 → 柔和浅凹槽
-        shadeLockedSlots(graphics, x);
     }
 
     /**
@@ -276,16 +269,38 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     }
 
     /**
-     * 从纹理的槽位区取 {@code height} 像素高的一段贴到 (x, y)。
-     *
-     * <p>守卫理由同上 —— 正常窗口下不触发。</p>
+     * 按行绘制一段槽位背景：
+     * <ul>
+     *   <li>满行（15 格）直接整行 blit；</li>
+     *   <li>不满行先用中段干净直边框底板铺纯底灰与左右边框，再把该行 {@code rowCount} 个连续凹槽居中贴上，
+     *       彻底不露出任何禁用槽位痕迹。</li>
+     * </ul>
      */
-    private void drawSlotRows(GuiGraphicsExtractor graphics, int x, int y, int height) {
-        if (height <= 0 || !isRowVisible(y, height)) {
-            return;
+    private void drawSectionSlotRows(GuiGraphicsExtractor graphics, int x, int startY, int totalSlots, int rows) {
+        final int step = BallPouchMenu.SLOT_STEP;
+        for (int row = 0; row < rows; row++) {
+            final int rowY = startY + row * step;
+            if (!isRowVisible(rowY, step)) {
+                continue;
+            }
+            final int rowCount = BallPouchMenu.rowSlotCount(totalSlots, row);
+            if (rowCount >= BallPouchMenu.POUCH_COLUMNS) {
+                graphics.blit(RenderPipelines.GUI_TEXTURED, CONTAINER_TEXTURE,
+                        x, rowY, 0.0F, (float) SLOTS_V, this.imageWidth, step, TEX_W, TEX_H);
+                continue;
+            }
+            // 用干净直边框纯底灰条铺满 18px 行底板（17px + 1px）
+            graphics.blit(RenderPipelines.GUI_TEXTURED, CONTAINER_TEXTURE,
+                    x, rowY, 0.0F, (float) SECTION_TITLE_V, this.imageWidth, TITLE_HEIGHT, TEX_W, TEX_H);
+            graphics.blit(RenderPipelines.GUI_TEXTURED, CONTAINER_TEXTURE,
+                    x, rowY + TITLE_HEIGHT, 0.0F, (float) SECTION_TITLE_V, this.imageWidth, 1, TEX_W, TEX_H);
+            if (rowCount > 0) {
+                final int frameX = x + (BallPouchMenu.SIDE_PADDING - 1) + BallPouchMenu.centeredRowOffsetX(rowCount);
+                graphics.blit(RenderPipelines.GUI_TEXTURED, CONTAINER_TEXTURE,
+                        frameX, rowY, (float) (BallPouchMenu.SIDE_PADDING - 1), (float) SLOTS_V,
+                        rowCount * step, step, TEX_W, TEX_H);
+            }
         }
-        graphics.blit(RenderPipelines.GUI_TEXTURED, CONTAINER_TEXTURE,
-                x, y, 0.0F, (float) SLOTS_V, this.imageWidth, height, TEX_W, TEX_H);
     }
 
     /** 贴玩家背包区（含快捷栏）。守卫理由同上。 */
@@ -297,48 +312,16 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
                 x, y, 0.0F, (float) PLAYER_V, this.imageWidth, PLAYER_H, TEX_W, TEX_H);
     }
 
-    /**
-     * 把未解锁的格子盖成银灰色。
-     *
-     * <p>盖的是「槽位框」那一整块：原版槽位内容区 16×16、外面还有 1 像素边框，
-     * 所以从 {@code slot.x - 1} 起盖 18×18 正好铺满，相邻槽位之间不留缝。</p>
-     *
-     * <p>守卫：遮罩中心落在窗口外就跳过（同上，正常窗口下不触发）。</p>
-     */
-    private void shadeLockedSlots(GuiGraphicsExtractor graphics, int x) {
-        for (Slot slot : this.menu.slots) {
-            if (slot.isActive() || slot.x < 0) {
-                continue;
-            }
-            final int sx = x + slot.x - 1;
-            final int sy = this.topPos + slot.y - 1;
-            if (!isRowVisible(sy, LOCK_MASK)) {
-                continue;
-            }
-            // 先清掉原版深凹槽，再绘制低对比度的原版灰阶浅凹槽
-            graphics.fill(sx, sy, sx + LOCK_MASK, sy + LOCK_MASK, LOCKED_COLOR);
-            graphics.fill(sx, sy, sx + 17, sy + 1, 0xFFB5B5B5);            // 顶边 1px（柔和微凹阴影）
-            graphics.fill(sx, sy, sx + 1, sy + 17, 0xFFB5B5B5);            // 左边 1px
-            graphics.fill(sx + 1, sy + 17, sx + 18, sy + 18, 0xFFD3D3D3);  // 底边 1px（柔和微高光）
-            graphics.fill(sx + 17, sy + 1, sx + 18, sy + 18, 0xFFD3D3D3);  // 右边 1px
-            graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0xFFBFBFBF);   // 内部 16×16（比底板略沉 1 度）
-            graphics.fill(sx + 17, sy, sx + 18, sy + 1, 0xFFC4C4C4);       // 右上角过渡点
-            graphics.fill(sx, sy + 17, sx + 1, sy + 18, 0xFFC4C4C4);       // 左下角过渡点
-        }
-    }
-
     @Override
     protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         super.extractLabels(graphics, mouseX, mouseY);
 
         // 注意：extractLabels 已处于 pose.translate(leftPos, topPos) 的本地坐标系中，坐标绝不可再加 leftPos / topPos
-        graphics.text(this.font,
-                Component.translatable("container.rotation_craft.ball_pouch.transit"),
-                TITLE_INSET_X,
-                this.menu.sectionTitleTop() + TITLE_INSET_Y,
-                TITLE_COLOR, false);
+        final Component transitTitle = Component.translatable("container.rotation_craft.ball_pouch.transit");
+        final int transitLabelY = this.menu.sectionTitleTop() + TITLE_INSET_Y;
+        graphics.text(this.font, transitTitle, TITLE_INSET_X, transitLabelY, TITLE_COLOR, false);
 
-        // ===== 格数占用计数（标题栏右侧）=====
+        // ===== 格数占用计数（紧跟在标题文字右侧，避开 JEI 等右侧面板）=====
         final int ammoTotal = this.menu.tier().ammoSlots();
         final int transitTotal = this.menu.tier().transitSlots();
         final int ammoPositions = this.menu.ammoRows() * BallPouchMenu.POUCH_COLUMNS;
@@ -356,18 +339,16 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
             }
         }
 
-        // 顶部标题栏右侧：弹药段
+        // 顶部标题旁：弹药段计数
         final String ammoText = ammoUsed + "/" + ammoTotal;
-        graphics.text(this.font, ammoText,
-                this.imageWidth - TITLE_INSET_X - this.font.width(ammoText),
-                this.titleLabelY,
+        final int ammoCountX = this.titleLabelX + this.font.width(this.title) + COUNT_GAP;
+        graphics.text(this.font, ammoText, ammoCountX, this.titleLabelY,
                 ammoUsed >= ammoTotal ? FULL_COUNT_COLOR : COUNT_COLOR, false);
 
-        // 中段标题栏右侧：中转段
+        // 中段标题旁：中转段计数
         final String transitText = transitUsed + "/" + transitTotal;
-        graphics.text(this.font, transitText,
-                this.imageWidth - TITLE_INSET_X - this.font.width(transitText),
-                this.menu.sectionTitleTop() + TITLE_INSET_Y,
+        final int transitCountX = TITLE_INSET_X + this.font.width(transitTitle) + COUNT_GAP;
+        graphics.text(this.font, transitText, transitCountX, transitLabelY,
                 transitUsed >= transitTotal ? FULL_COUNT_COLOR : COUNT_COLOR, false);
     }
 
