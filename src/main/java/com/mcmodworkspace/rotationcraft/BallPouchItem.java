@@ -757,7 +757,7 @@ public class BallPouchItem extends Item {
     /** 玩家所有袋子里，某种球的最低剩余耐久；一颗都没有时返回 {@link Integer#MAX_VALUE} */
     public static int lowestToughnessInPouches(Player player, ItemStack wanted) {
         int lowest = Integer.MAX_VALUE;
-        for (ItemStack pouch : BallPouchHelper.allPouchStacks(player)) {
+        for (ItemStack pouch : BallPouchHelper.equippedPouchStacks(player)) {
             BallPouchContents contents = contents(pouch);
             lowest = Math.min(lowest, lowestToughness(contents.transit(), wanted));
             lowest = Math.min(lowest, lowestToughness(contents.ammo(), wanted));

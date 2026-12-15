@@ -5,6 +5,39 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.32 —— 收纳袋供弹装备位收紧（2026-12-16）
+
+**核心口径**：收纳袋只有在**供弹装备位** —— **副手**、**Curios 饰品栏**、以及主手拉弩装填瞬间被临时暂存到隐藏槽（`POUCH_STASH`）的那只副手袋子 —— 才能开弹药轮盘、给弩供弹、显示弹药 HUD 格。放在普通背包 / 快捷栏 / 主手里的收纳袋**不算装备态**。
+
+> 回收 / 拾取入袋、右键打开袋子菜单、一键整理球堆仍然照常对背包里的收纳袋生效。
+
+### 一、`BallPouchHelper` 新增两个口径方法
+
+- 保留原 `allPouchStacks(Player)` 不变（回收 / 菜单 `stillValid` / 一键整理用）；
+- 新增 `public static List<ItemStack> equippedPouchStacks(Player player)`：只收集 副手 + `stashedPouches`（去重）+ Curios（去重），**不扫描背包 0..35**；
+- 新增 `public static boolean hasEquippedPouch(Player player)`：`player != null && !equippedPouchStacks(player).isEmpty()`。
+
+### 二、轮盘入口与服务端选弹校验
+
+- `BallPouchKeys.tickRadialMenu`：长按 R 达标后先查 `hasEquippedPouch`，不满足则 `radialOpened = true; return;`（本轮不再重复尝试、松手重置）；顶部注释改为「仅副手或饰品栏装备收纳袋时可展开」；诊断日志计数改为装备位袋子数；
+- `RadialMenuScreen.tick()`：防滞留 —— `player == null || !hasEquippedPouch(player)` 时立即 `onClose()`；
+- `SelectAmmoPayload.handle`：空 ammo 仍放行（清空 + 收回副手球）；选具体弹药前服务端兜底 `if (!hasEquippedPouch(player)) return;`。
+
+### 三、弹药统计 / 自动供弹 / 换旧球全部切到 `equippedPouchStacks`
+
+- `BallAmmoSelection.inventory` 与 `countOf`；
+- `BallAmmoAutoLoader.onPlayerTick`：`equippedPouches` 为空时 return，并把 `SELECTED_AMMO_COUNT` 清零（防 HUD 残留）；抽球循环遍历 `equippedPouches`；`borrowFromPouch` 候补名单改 `equippedPouchStacks`；`recallOffhandBall` 改 `if (!hasEquippedPouch(player)) return;`（脱袋后不再擅自收走副手球）；`diagnose` 计数同步；
+- `BallAmmo.swapOffhandForOlderInPouch`、`BallPouchItem.lowestToughnessInPouches` 同口径。
+
+### 四、`BallPouchHud` 立刻隐藏 + 装填不闪烁
+
+新增 `wasEquippedForHud` 静态字段：`render` 中在 `ammo` 之后计算 `hasEquipped` 与 `chargingWithBorrowed`（上一帧装备着 && 正在用主手物品 && 副手是球/球堆 —— 覆盖拉弩装填那 ~1 秒副手被借出的球占着、`POUCH_STASH` 又不向客户端同步的窗口）；两者皆否时 `wasEquippedForHud = false; return;`（立刻隐藏），否则保持显示。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误。
+
+**未实机核验**：未装 Curios 时背包/快捷栏/主手袋子长按 R 打不开轮盘、HUD 消失、停供弹；副手/饰品栏正常；移回背包立即失效；装填瞬间 HUD 不闪。
 ## 1.2.3.31 —— 收纳袋拨动开关修复与精简（2026-12-16）
 
 ### 一、修复左键点不动（MC 26.3 鼠标键编号）

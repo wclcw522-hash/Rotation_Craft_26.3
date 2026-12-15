@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.client;
 
+import com.mcmodworkspace.rotationcraft.BallPouchHelper;
 import com.mcmodworkspace.rotationcraft.BallAmmoSelection;
 import com.mcmodworkspace.rotationcraft.BallTooltip;
 import com.mcmodworkspace.rotationcraft.network.SelectAmmoPayload;
@@ -179,6 +180,11 @@ public class RadialMenuScreen extends Screen {
      */
     @Override
     public void tick() {
+        // 防滞留（作者 2026-12-16）：袋子离开供弹装备位 → 立刻关闭轮盘
+        if (minecraft.player == null || !BallPouchHelper.hasEquippedPouch(minecraft.player)) {
+            this.onClose();
+            return;
+        }
         super.tick();
         if (!radialHeld()) {
             confirmAndClose();

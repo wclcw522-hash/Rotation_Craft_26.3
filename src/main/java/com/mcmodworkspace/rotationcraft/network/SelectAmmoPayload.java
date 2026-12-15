@@ -65,6 +65,10 @@ public record SelectAmmoPayload(List<ItemStack> ammo) implements CustomPacketPay
             reclaimOffhandAmmo(player);
             return;
         }
+        // 服务端兜底（作者 2026-12-16）：选具体弹药前必须仍在供弹装备位（副手 / 饰品栏 / 暂存槽）
+        if (!com.mcmodworkspace.rotationcraft.BallPouchHelper.hasEquippedPouch(player)) {
+            return;
+        }
         ItemStack ball = payload.ammo().get(0);
         ItemStack kind = com.mcmodworkspace.rotationcraft.BallClusterItem.isCluster(ball)
                 ? com.mcmodworkspace.rotationcraft.BallClusterItem.asBall(ball)

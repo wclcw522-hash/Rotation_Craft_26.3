@@ -97,7 +97,7 @@ public final class BallAmmoSelection {
      */
     public static List<AmmoKind> inventory(Player player) {
         List<AmmoKind> kinds = new ArrayList<>();
-        for (ItemStack pouch : BallPouchHelper.allPouchStacks(player)) {
+        for (ItemStack pouch : BallPouchHelper.equippedPouchStacks(player)) {
             BallPouchContents contents = BallPouchItem.contents(pouch);
             collect(contents.ammo(), kinds);
             collect(contents.transit(), kinds);
@@ -160,7 +160,7 @@ public final class BallAmmoSelection {
             return 0;
         }
         int total = 0;
-        for (ItemStack pouch : BallPouchHelper.allPouchStacks(player)) {
+        for (ItemStack pouch : BallPouchHelper.equippedPouchStacks(player)) {
             BallPouchContents contents = BallPouchItem.contents(pouch);
             total += countSegment(contents.ammo(), key);
             total += countSegment(contents.transit(), key);

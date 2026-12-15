@@ -222,8 +222,12 @@ public final class BallAmmoAutoLoader {
         //    本机制的定位是「袋子里的弹药自动补到副手」（见类注释第 18-19 行：
         //    「弹药直接从收纳袋里取」）—— 没有袋子，就没有「自动补弹」这件事可言，
         //    副手该由玩家自己管。
-        List<ItemStack> allPouches = BallPouchHelper.allPouchStacks(player);
-        if (allPouches.isEmpty()) {
+        List<ItemStack> equippedPouches = BallPouchHelper.equippedPouchStacks(player);
+        if (equippedPouches.isEmpty()) {
+            // 没有供弹装备位的袋子 —— 停止供弹，并清掉 HUD 的残留计数（作者 2026-12-16）
+            if (player.getData(ModAttachments.SELECTED_AMMO_COUNT.get()) != 0) {
+                player.setData(ModAttachments.SELECTED_AMMO_COUNT.get(), 0);
+            }
             return;
         }
 
@@ -254,7 +258,7 @@ public final class BallAmmoAutoLoader {
 
         // ④ 先抽一颗目标种类的球（抽不到就整段不动，别白换掉副手那颗）
         ItemStack taken = ItemStack.EMPTY;
-        for (ItemStack pouch : allPouches) {
+        for (ItemStack pouch : equippedPouches) {
             taken = BallPouchItem.takeLowestDurability(pouch, wanted);
             if (!taken.isEmpty()) {
                 break;
@@ -320,7 +324,7 @@ public final class BallAmmoAutoLoader {
         if (!BallAmmo.isBall(offhand) && !BallClusterItem.isCluster(offhand)) {
             return;
         }
-        if (BallPouchHelper.allPouchStacks(player).isEmpty()) {
+        if (!BallPouchHelper.hasEquippedPouch(player)) {
             return;   // 没袋子 —— 不擅自挪玩家的东西
         }
         ItemStack old = offhand.copy();
@@ -415,7 +419,7 @@ public final class BallAmmoAutoLoader {
         boolean tookFromStashed = !taken.isEmpty();
 
         if (!tookFromStashed) {
-            for (ItemStack candidate : BallPouchHelper.allPouchStacks(player)) {
+            for (ItemStack candidate : BallPouchHelper.equippedPouchStacks(player)) {
                 if (candidate == stashedRef) {
                     continue;
                 }
@@ -481,7 +485,7 @@ public final class BallAmmoAutoLoader {
                 offhand.isEmpty() ? "空" : offhand.getHoverName().getString(),
                 BallPouchItem.remainingToughness(offhand),
                 BallPouchItem.lowestToughnessInPouches(player, wanted),
-                BallPouchHelper.allPouchStacks(player).size());
+                BallPouchHelper.equippedPouchStacks(player).size());
     }
 
     /**

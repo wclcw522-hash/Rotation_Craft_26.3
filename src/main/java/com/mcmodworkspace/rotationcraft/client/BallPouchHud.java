@@ -1,5 +1,8 @@
 package com.mcmodworkspace.rotationcraft.client;
 
+import com.mcmodworkspace.rotationcraft.BallClusterItem;
+import com.mcmodworkspace.rotationcraft.BallAmmo;
+import com.mcmodworkspace.rotationcraft.BallPouchHelper;
 import com.mcmodworkspace.rotationcraft.BallAmmoSelection;
 import com.mcmodworkspace.rotationcraft.RotationCraft;
 import net.minecraft.client.DeltaTracker;
@@ -65,6 +68,12 @@ public final class BallPouchHud implements GuiLayer {
     private static final Identifier LAYER_ID =
             Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "pouch_hud");
 
+    /**
+     * 上一帧 HUD 判定时是否「处于装备态」（含装填瞬间借球）—— 作者 2026-12-16。
+     * 用来避免副手拿袋子拉弩装填那 ~1 秒里 HUD 闪一下消失。
+     */
+    private static boolean wasEquippedForHud = false;
+
     @SubscribeEvent
     public static void onRegisterLayers(RegisterGuiLayersEvent event) {
         event.registerAboveAll(LAYER_ID, new BallPouchHud());
@@ -101,6 +110,19 @@ public final class BallPouchHud implements GuiLayer {
         if (ammo.isEmpty()) {
             return;
         }
+
+        // ===== 供弹装备位判断（作者 2026-12-16）=====
+        // 只有副手 / 饰品栏 / 暂存槽的袋子才显示 HUD；装填瞬间副手被借出的球占着，别让它闪一下消失。
+        boolean hasEquipped = BallPouchHelper.hasEquippedPouch(player);
+        boolean chargingWithBorrowed = wasEquippedForHud
+                && player.isUsingItem()
+                && player.getUseItem() == player.getMainHandItem()
+                && (BallAmmo.isBall(player.getOffhandItem()) || BallClusterItem.isCluster(player.getOffhandItem()));
+        if (!hasEquipped && !chargingWithBorrowed) {
+            wasEquippedForHud = false;
+            return;
+        }
+        wasEquippedForHud = hasEquipped || chargingWithBorrowed;
 
         int screenWidth = minecraft.getWindow().getGuiScaledWidth();
         int screenHeight = minecraft.getWindow().getGuiScaledHeight();

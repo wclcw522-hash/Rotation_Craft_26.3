@@ -211,7 +211,7 @@ public final class BallAmmo {
             return;   // 副手已经不是满耐久了 —— 先用它
         }
 
-        java.util.List<ItemStack> pouches = BallPouchHelper.allPouchStacks(player);
+        java.util.List<ItemStack> pouches = BallPouchHelper.equippedPouchStacks(player);
         if (pouches.isEmpty()) {
             return;
         }

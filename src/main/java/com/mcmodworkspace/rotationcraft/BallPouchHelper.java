@@ -582,6 +582,48 @@ public final class BallPouchHelper {
         return out;
     }
 
+    /**
+     * <b>供弹装备位的收纳袋</b>（作者 2026-12-16）—— 只有这三处算：
+     * <ol>
+     *   <li>副手；</li>
+     *   <li>装填期间临时暂存到隐藏槽的那只副手袋子（{@link #stashedPouches}）；</li>
+     *   <li>Curios 饰品栏（未装 Curios 时自然为空）。</li>
+     * </ol>
+     *
+     * <p>⚠️ <b>绝不扫描背包 0..35（含主手与快捷栏）</b> —— 放在背包/快捷栏/主手里的袋子不算装备态，
+     * 不能开弹药轮盘、不能给弩供弹、HUD 也不显示。回收/拾取入袋、菜单 stillValid、一键整理
+     * 这些仍走 {@link #allPouchStacks}。</p>
+     */
+    public static List<ItemStack> equippedPouchStacks(Player player) {
+        List<ItemStack> out = new ArrayList<>();
+        if (player == null) {
+            return out;
+        }
+        // 副手
+        ItemStack offhand = player.getOffhandItem();
+        if (isPouch(offhand)) {
+            out.add(offhand);
+        }
+        // 装填期间暂存的副手袋子（POUCH_STASH 不向客户端同步，但服务端要统计）
+        for (ItemStack stashed : stashedPouches(player)) {
+            if (!containsSameStack(out, stashed)) {
+                out.add(stashed);
+            }
+        }
+        // 饰品栏（没装 Curios 时返回空列表，自动跳过）
+        for (ItemStack worn : BallPouchCurios.findAllWornPouches(player)) {
+            if (!containsSameStack(out, worn)) {
+                out.add(worn);
+            }
+        }
+        return out;
+    }
+
+    /** 供弹装备位（副手 / 暂存槽 / 饰品栏）上有没有收纳袋 */
+    public static boolean hasEquippedPouch(Player player) {
+        return player != null && !equippedPouchStacks(player).isEmpty();
+    }
+
     // ===== 装填期间的袋子暂存（作者 2026-11-12 指定） =====
 
     /**
