@@ -5,6 +5,34 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.31 —— 收纳袋拨动开关修复与精简（2026-12-16）
+
+### 一、修复左键点不动（MC 26.3 鼠标键编号）
+
+- `mouseClicked` 的判据 `local.button() == 0` → **`InputConstants.MOUSE_BUTTON_LEFT`**（26.3 里该常量 = **1**，原版 `isValidClickButton` 也判 1）——
+  写死 0 导致左键永远点不到开关。
+
+### 二、开关缩到约 1 个物品格大小（18 × 10）并去掉上下文字
+
+- 布局常量：`SWITCH_W 28 → 18`、`SWITCH_H 14 → 10`、`SWITCH_Y_OFFSET 34 → 35`，`SWITCH_CENTER_X` 251 不变（`SWITCH_X = 242`）、新增 `SWITCH_HIT_PAD = 2`（热区 22×14）；
+  删掉 `SWITCH_TITLE_Y_OFFSET` / `SWITCH_STATE_Y_OFFSET` / `SWITCH_HIT_LEFT` / `SWITCH_HIT_RIGHT` / `SWITCH_HIT_TOP_OFFSET` / `SWITCH_HIT_BOTTOM_OFFSET` / `SWITCH_ON_TEXT_COLOR`；
+- `isInsidePickupSwitch` 按 18×10 外扩 2px 热区重写；
+- `drawPickupPrioritySwitch` 重写：**只画 18×10 原版风格拨动开关**（外框 373737/FFFFFF/8B8B8B；轨道开绿 `68A35A/5B8F4E`、关灰 `888888/7B7B7B`、顶部 1px 凹影；滑块 8×8 开右 `sx+9` 关左 `sx+1`、`E4E4E4/D6D6D6` 底 + 白高光 + 555555 阴影 + B4B4B4 竖向纹理），不再绘制上下文字。
+
+### 三、Tooltip 精简为一行
+
+- `extractTooltip` 删 `descLine` / `noteLine` 与 `import java.util.List`，只保留 `titleLine`（开启绿字 / 关闭灰字），改用 `setTooltipForNextFrame(font, titleLine, mouseX, mouseY)`。
+
+### 四、清理语言条目
+
+- zh/en 各删 5 个不再使用的 key：`gui.rotation_craft.pouch.pickup_priority` / `pickup_on` / `pickup_off`、`tooltip.rotation_craft.pouch.pickup_desc` / `pickup_note`；保留 `pickup_title_on` / `pickup_title_off`（各剩 262 键）。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误；
+- 语言 JSON 合法。
+
+**未实机核验**：左键点开关是否响应、开关观感、tooltip 一行显示、关闭后右键拾取优先进背包。
 ## 1.2.3.29 —— 收纳袋界面自然化精修（2026-12-15）
 
 **布局一个像素都没动** —— 界面宽 284（15 列袋子 + 居中 9 列玩家背包）、总高度、两段标题结构与所有槽位坐标保持不变。只修拼贴穿帮 + 打磨视觉。

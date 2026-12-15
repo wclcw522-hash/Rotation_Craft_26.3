@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mcmodworkspace.rotationcraft.BallPouchMenu;
 import com.mcmodworkspace.rotationcraft.ModAttachments;
 import com.mcmodworkspace.rotationcraft.network.TogglePouchPickupPayload;
@@ -15,8 +16,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-
-import java.util.List;
 
 /**
  * 收纳袋的界面。
@@ -106,17 +105,11 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
 
     /** 物品栏右侧空白处的「拾取入袋」拨动开关布局（仅在收纳袋界面出现） */
     private static final int SWITCH_CENTER_X = 251;
-    private static final int SWITCH_W = 28;
-    private static final int SWITCH_H = 14;
-    private static final int SWITCH_X = SWITCH_CENTER_X - SWITCH_W / 2;
-    private static final int SWITCH_Y_OFFSET = 34;
-    private static final int SWITCH_TITLE_Y_OFFSET = 22;
-    private static final int SWITCH_STATE_Y_OFFSET = 52;
-    private static final int SWITCH_HIT_LEFT = 229;
-    private static final int SWITCH_HIT_RIGHT = 273;
-    private static final int SWITCH_HIT_TOP_OFFSET = 20;
-    private static final int SWITCH_HIT_BOTTOM_OFFSET = 62;
-    private static final int SWITCH_ON_TEXT_COLOR = 0xFF3F6F36;
+    private static final int SWITCH_W = 18;
+    private static final int SWITCH_H = 10;
+    private static final int SWITCH_X = SWITCH_CENTER_X - SWITCH_W / 2; // 242
+    private static final int SWITCH_Y_OFFSET = 35;                     // 位于玩家主背包 3 行（13..66）正中央
+    private static final int SWITCH_HIT_PAD = 2;                       // 热区外扩 2px 容错（22×14）
 
     public BallPouchScreen(BallPouchMenu menu, Inventory inventory, Component title) {
         // 尺寸必须走构造参数 —— 26.x 里 imageWidth / imageHeight 是 final 字段。
@@ -181,7 +174,9 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         final MouseButtonEvent local = toLocalMouseEvent(event);
-        if (local.button() == 0 && isInsidePickupSwitch(local.x() - this.leftPos, local.y() - this.topPos)) {
+        // ⚠️ MC 26.3 的 InputConstants.MOUSE_BUTTON_LEFT == 1（不是 0）—— 原版 isValidClickButton 也判 1；
+        //    之前写死 0 导致左键永远点不到开关（作者 2026-12-16 报的「点不动」）。
+        if (local.button() == InputConstants.MOUSE_BUTTON_LEFT && isInsidePickupSwitch(local.x() - this.leftPos, local.y() - this.topPos)) {
             togglePickupPriority();
             return true;
         }
@@ -390,16 +385,13 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
             return;
         }
         if (isInsidePickupSwitch(mouseX - this.leftPos, mouseY - this.topPos)) {
+            // 悬停只保留一行（开启绿字 / 关闭灰字）—— 作者 2026-12-16 精简
             final boolean enabled = isPickupPriorityEnabled();
             final Component titleLine = Component.translatable(enabled
                             ? "tooltip.rotation_craft.pouch.pickup_title_on"
                             : "tooltip.rotation_craft.pouch.pickup_title_off")
                     .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.GRAY);
-            final Component descLine = Component.translatable("tooltip.rotation_craft.pouch.pickup_desc")
-                    .withStyle(ChatFormatting.GRAY);
-            final Component noteLine = Component.translatable("tooltip.rotation_craft.pouch.pickup_note")
-                    .withStyle(ChatFormatting.DARK_GRAY);
-            graphics.setComponentTooltipForNextFrame(this.font, List.of(titleLine, descLine, noteLine), mouseX, mouseY);
+            graphics.setTooltipForNextFrame(this.font, titleLine, mouseX, mouseY);
         }
     }
 
@@ -419,10 +411,9 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     }
 
     private boolean isInsidePickupSwitch(double localX, double localY) {
-        final int playerAreaY = this.imageHeight - PLAYER_H;
-        return localX >= SWITCH_HIT_LEFT && localX <= SWITCH_HIT_RIGHT
-                && localY >= playerAreaY + SWITCH_HIT_TOP_OFFSET
-                && localY <= playerAreaY + SWITCH_HIT_BOTTOM_OFFSET;
+        final int switchY = (this.imageHeight - PLAYER_H) + SWITCH_Y_OFFSET;
+        return localX >= SWITCH_X - SWITCH_HIT_PAD && localX <= SWITCH_X + SWITCH_W + SWITCH_HIT_PAD
+                && localY >= switchY - SWITCH_HIT_PAD && localY <= switchY + SWITCH_H + SWITCH_HIT_PAD;
     }
 
     private void drawPickupPrioritySwitch(GuiGraphicsExtractor graphics, int localMouseX, int localMouseY) {
@@ -430,12 +421,7 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
         final boolean enabled = isPickupPriorityEnabled();
         final boolean hovered = isInsidePickupSwitch(localMouseX, localMouseY);
 
-        // 1. 顶部小标题「拾取入袋」
-        final Component header = Component.translatable("gui.rotation_craft.pouch.pickup_priority");
-        final int headerX = SWITCH_CENTER_X - this.font.width(header) / 2;
-        graphics.text(this.font, header, headerX, playerAreaY + SWITCH_TITLE_Y_OFFSET, TITLE_COLOR, false);
-
-        // 2. 原版像素风横向拨动开关（28×14）
+        // 只画一个约 1 格大小的原版风格横向拨动开关（18×10）；上下文字全部去掉（作者 2026-12-16）
         final int sx = SWITCH_X;
         final int sy = playerAreaY + SWITCH_Y_OFFSET;
 
@@ -447,7 +433,7 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
         graphics.fill(sx + SWITCH_W - 1, sy, sx + SWITCH_W, sy + 1, 0xFF8B8B8B);
         graphics.fill(sx, sy + SWITCH_H - 1, sx + 1, sy + SWITCH_H, 0xFF8B8B8B);
 
-        // 轨道内底（26×12）与顶部 1px 微凹阴影
+        // 轨道内底（16×8）与顶部 1px 微凹阴影
         final int trackColor = enabled
                 ? (hovered ? 0xFF68A35A : 0xFF5B8F4E)
                 : (hovered ? 0xFF888888 : 0xFF7B7B7B);
@@ -455,26 +441,18 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
         graphics.fill(sx + 1, sy + 1, sx + SWITCH_W - 1, sy + SWITCH_H - 1, trackColor);
         graphics.fill(sx + 1, sy + 1, sx + SWITCH_W - 1, sy + 2, trackTopShadow);
 
-        // 立体滑块钮（12×12）
-        final int knobX = enabled ? (sx + 15) : (sx + 1);
+        // 立体滑块钮（8×8）：开启居右、关闭居左
+        final int knobX = enabled ? (sx + 9) : (sx + 1);
         final int knobY = sy + 1;
-        final int knobW = 12;
-        final int knobH = 12;
+        final int knobW = 8;
+        final int knobH = 8;
         final int knobFace = hovered ? 0xFFE4E4E4 : 0xFFD6D6D6;
         graphics.fill(knobX, knobY, knobX + knobW, knobY + knobH, knobFace);
         graphics.fill(knobX, knobY, knobX + knobW - 1, knobY + 1, 0xFFFFFFFF);
         graphics.fill(knobX, knobY, knobX + 1, knobY + knobH - 1, 0xFFFFFFFF);
         graphics.fill(knobX + 1, knobY + knobH - 1, knobX + knobW, knobY + knobH, 0xFF555555);
         graphics.fill(knobX + knobW - 1, knobY + 1, knobX + knobW, knobY + knobH, 0xFF555555);
-        graphics.fill(knobX + 4, knobY + 3, knobX + 5, knobY + 9, 0xFFB4B4B4);
-        graphics.fill(knobX + 7, knobY + 3, knobX + 8, knobY + 9, 0xFFB4B4B4);
-
-        // 3. 底部状态小字「开启 / 关闭」
-        final Component state = Component.translatable(
-                enabled ? "gui.rotation_craft.pouch.pickup_on" : "gui.rotation_craft.pouch.pickup_off");
-        final int stateX = SWITCH_CENTER_X - this.font.width(state) / 2;
-        graphics.text(this.font, state, stateX, playerAreaY + SWITCH_STATE_Y_OFFSET,
-                enabled ? SWITCH_ON_TEXT_COLOR : COUNT_COLOR, false);
+        graphics.fill(knobX + 3, knobY + 2, knobX + 4, knobY + 6, 0xFFB4B4B4);
     }
 
     /**

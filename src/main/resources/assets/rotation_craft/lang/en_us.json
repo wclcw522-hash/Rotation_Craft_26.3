@@ -260,11 +260,6 @@
   "jade.rotation_craft.heat_value": "Heat: %1$s",
   "entity.rotation_craft.shock_arc": "Shock Lightning Arc",
   "jei.rotation_craft.info.magnetic_bracelet": "Automatically retrieves balls when held in the offhand or equipped in a curio slot, or hold right-click to pull balls in bulk.",
-  "gui.rotation_craft.pouch.pickup_priority": "Auto-Bag",
-  "gui.rotation_craft.pouch.pickup_on": "ON",
-  "gui.rotation_craft.pouch.pickup_off": "OFF",
   "tooltip.rotation_craft.pouch.pickup_title_on": "Auto-Bag Pickups: ON",
-  "tooltip.rotation_craft.pouch.pickup_title_off": "Auto-Bag Pickups: OFF",
-  "tooltip.rotation_craft.pouch.pickup_desc": "Controls whether right-clicked balls and dropped balls go into the pouch first",
-  "tooltip.rotation_craft.pouch.pickup_note": "Returning balls are unaffected and always go into the pouch first"
+  "tooltip.rotation_craft.pouch.pickup_title_off": "Auto-Bag Pickups: OFF"
 }

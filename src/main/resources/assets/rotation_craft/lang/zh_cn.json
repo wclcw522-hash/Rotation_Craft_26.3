@@ -260,11 +260,6 @@
   "jade.rotation_craft.heat_value": "热量：%1$s",
   "entity.rotation_craft.shock_arc": "电击闪电链",
   "jei.rotation_craft.info.magnetic_bracelet": "放置在副手或饰品栏中时自动回收球，或按住右键批量回收球。",
-  "gui.rotation_craft.pouch.pickup_priority": "拾取入袋",
-  "gui.rotation_craft.pouch.pickup_on": "开启",
-  "gui.rotation_craft.pouch.pickup_off": "关闭",
   "tooltip.rotation_craft.pouch.pickup_title_on": "拾取优先入袋：开启",
-  "tooltip.rotation_craft.pouch.pickup_title_off": "拾取优先入袋：关闭",
-  "tooltip.rotation_craft.pouch.pickup_desc": "控制右键拾起的实体球与掉落物是否优先放入收纳袋",
-  "tooltip.rotation_craft.pouch.pickup_note": "回归的球不受此开关影响，始终优先进入收纳袋"
+  "tooltip.rotation_craft.pouch.pickup_title_off": "拾取优先入袋：关闭"
 }
