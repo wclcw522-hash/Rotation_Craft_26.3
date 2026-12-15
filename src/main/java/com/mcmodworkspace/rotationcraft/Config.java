@@ -851,8 +851,8 @@ public final class Config {
                 .defineInRange("anvilMaxRepairCost", 30, 0, 2000);
         ANVIL_REPAIR_BONUS_RATIO = b.comment("铁砧修理的额外耐久比例")
                 .defineInRange("anvilRepairBonusRatio", 0.12D, 0.0D, 1.0D);
-        POUCH_COLLECT_INTERVAL_TICKS = b.comment("收纳袋自动吸球的间隔（刻）")
-                .defineInRange("pouchCollectIntervalTicks", 10, 1, 2000);
+        POUCH_COLLECT_INTERVAL_TICKS = b.comment("收纳袋自动吸球的间隔（刻，默认 2 = 0.1 秒）")
+                .defineInRange("pouchCollectIntervalTicks", 2, 1, 2000);
         POUCH_COLLECT_RADIUS = b.comment("收纳袋的吸球半径（格）")
                 .defineInRange("pouchCollectRadius", 2.0D, 0.0D, 64.0D);
         CLUSTER_DROP_PICKUP_DELAY = b.comment("球堆掉落物多久后才能被捡（刻）")

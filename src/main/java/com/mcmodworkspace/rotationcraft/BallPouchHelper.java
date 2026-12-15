@@ -300,11 +300,30 @@ public final class BallPouchHelper {
 
     private static Delivery deliverReturned0(Player player, ItemStack ball) {
         List<ItemStack> pouches = allPouchStacks(player);
+        // ⚠️ 顺序改为「供弹装备位优先」（作者 2026-12-16）：
+        //    副手 / 主手（pouchInHand）→ equippedPouchStacks（副手/暂存/饰品栏）→ 背包 0..35 其余。
+        //    原来按 allPouchStacks 的「背包 0..35 在前、副手在后」顺序，背包里只要还有一只袋子
+        //    就会抢先接走磁引手环吸回来的球。
+        List<ItemStack> orderedPouches = new ArrayList<>(pouches.size());
+        ItemStack inHandPouch = pouchInHand(player);
+        if (!inHandPouch.isEmpty()) {
+            orderedPouches.add(inHandPouch);
+        }
+        for (ItemStack equipped : equippedPouchStacks(player)) {
+            if (!containsSameStack(orderedPouches, equipped)) {
+                orderedPouches.add(equipped);
+            }
+        }
+        for (ItemStack pouch : pouches) {
+            if (!containsSameStack(orderedPouches, pouch)) {
+                orderedPouches.add(pouch);
+            }
+        }
         // 满耐久 → 备用区；用过的 → 中转区
         boolean pristine = BallPouchItem.isPristine(ball);
 
         // ① 塞进袋子里对应的那一段 —— 挨个袋子试（背饰 / 腰带 / 护符可能各戴了一个）
-        for (ItemStack pouch : pouches) {
+        for (ItemStack pouch : orderedPouches) {
             boolean inserted = pristine
                     ? BallPouchItem.insertToAmmo(pouch, ball)
                     : BallPouchItem.insertToTransit(pouch, ball);

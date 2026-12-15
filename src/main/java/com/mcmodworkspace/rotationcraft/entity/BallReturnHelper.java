@@ -115,7 +115,9 @@ public final class BallReturnHelper {
 
         Vec3 target = living.getEyePosition();
         Vec3 toOwner = target.subtract(ball.position());
-        if (toOwner.length() <= BallPhysicsCore.RETURN_ARRIVE_DISTANCE) {
+        boolean arrived = toOwner.length() <= BallPhysicsCore.RETURN_ARRIVE_DISTANCE
+                || living.getBoundingBox().inflate(0.85D).contains(ball.position());
+        if (arrived) {
             if (ball.level() instanceof ServerLevel serverLevel) {
                 // ⚠️ 必须走实例调用 —— FlailHeadEntity 覆写了 deliverToOwner
                 // ⚠️ 球本来就离主人极近、第 1 刻直接进门交付 —— 那时还没走到扣费循环，
@@ -407,11 +409,6 @@ public final class BallReturnHelper {
         //    玩家拿到的都是「一格装一堆」。
         //
         //    满耐久的球会被 clusterize 原样返回（它们本来就能叠成一堆，不需要壳）。
-        // 先并进背包里**已有的**同档球堆（作者 2026-11-02：优先已有，不新建）
-        if (owner instanceof Player ownerP && BallClusterItem.mergeIntoExisting(ownerP, stack)) {
-            ball.discard();
-            return;
-        }
         stack = BallClusterItem.clusterize(stack);
 
         boolean diagIsShell = BallClusterItem.isCluster(stack);
@@ -478,11 +475,13 @@ public final class BallReturnHelper {
             return false;
         }
 
-        Vec3 target = puller.getEyePosition();
+        // 瞄准躯干偏上（作者 2026-12-16）——配「包围盒外扩 0.85 格」判定：
+        // 光看眼睛（+1.62）时，停在脚边 1 格的球斜距 1.90 > 1.8，0.1× 主动吸引会慢爬半天。
+        Vec3 target = puller.getBoundingBox().getCenter().add(0.0D, 0.25D, 0.0D);
         Vec3 toPuller = target.subtract(ball.position());
-        if (toPuller.length() <= BallPhysicsCore.RETURN_ARRIVE_DISTANCE) {
-            // 到家了 —— 先清标记再交付（走实例调用，保住 FlailHeadEntity 的多态）
-            clearActivePull(ball);
+        boolean arrived = toPuller.length() <= BallPhysicsCore.RETURN_ARRIVE_DISTANCE
+                || puller.getBoundingBox().inflate(0.85D).contains(ball.position());
+        if (arrived) {
             ball.deliverToOwner(serverLevel, puller);
             return true;
         }

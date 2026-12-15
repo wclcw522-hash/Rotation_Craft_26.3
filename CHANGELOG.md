@@ -5,6 +5,36 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.33 —— 磁引手环与收纳袋兼容修复 + 清理悬空误判（2026-12-16）
+
+### 一、`BallReturnHelper`：删背包球堆提前截胡 + 到达判定优化
+
+- `deliverToOwner` 里删掉 `if (owner instanceof Player ownerP && BallClusterItem.mergeIntoExisting(ownerP, stack)) { ball.discard(); return; }` 截胡块 —— 根因：`deliverReturned0` 内部本来就先塞收纳袋再考虑背包球堆，提前 `mergeIntoExisting` 让背包里只要有一个同档球堆，磁引手环/空气动力球吸回来的球就会跳过副手收纳袋直接进背包；
+- **到达判定放宽**（主动 `tickActiveMagneticPull` 与被动 `homingToOwner0` 同步）：
+  `toPuller.length() <= RETURN_ARRIVE_DISTANCE || puller.getBoundingBox().inflate(0.85D).contains(ball.position())` —— 原来只看球到眼睛（+1.62）的斜距，脚边 1 格的球斜距 1.90 > 1.8 会在 0.1× 主动吸引下慢爬半天；
+- 主动吸引瞄准点从眼睛下移到**玩家躯干偏上**（`getBoundingBox().getCenter().add(0, 0.25, 0)`）。
+
+### 二、`BallPouchHelper.deliverReturned0`：回归入袋优先装备位
+
+- 不再按 `allPouchStacks` 的「背包 0..35 在前、副手在后」顺序塞球；
+- 改为 `pouchInHand`（主手/副手）→ `equippedPouchStacks`（副手/暂存/饰品栏）→ 背包其余收纳袋（用 `containsSameStack` 引用去重跳过已试过的）；
+- 效果：副手拿收纳袋 + 主手磁引手环吸球时，背包里有其他备用袋也不截胡；`Delivery.INVENTORY_TRANSIT_FULL` 口径不变。
+
+### 三、收纳袋自动捡球间隔 + 悬空停滞误判
+
+1. `misc.pouchCollectIntervalTicks` 默认值 `10` → **`2`**（0.1 秒，范围仍 1..2000）；注释同步为「默认 2 = 0.1 秒」—— 消除体感上「收纳袋捡球有内置 CD」的顿挫，同时保留节流；`ConfigSanityTest` 无该断言（已查）。
+2. `BallPhysicsCore.tickNoGravityStall()` 的 `hovering` 条件加 `&& !this.isActiveMagneticPulling()` —— 0.1× 主动吸引起步速度 `0.045 < 0.05` 不再被误判为悬空停滞而强解无重力。
+
+### 附：启动脚本 `_tools/start-mc-26-3.bat`
+
+`timeout /t 5 >nul` → **`timeout /t 5 /nobreak >nul`**，并追加 `exit /b` 保证批处理立即退出 —— 修「MC 退出后窗口提示 5 秒后关闭却卡在那」。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误；
+- 启动脚本已改为 `/nobreak` + `exit /b`（下轮测试会同时结束残留 cmd 窗口）。
+
+**未实机核验**：副手收纳袋 + 磁引手环吸球是否全部优先进袋、脚边 1~2 格的球是否瞬间入袋、走近多颗球是否连贯收入、关闭「拾取入袋」开关后回归球是否仍优先入袋。
 ## 1.2.3.32 —— 收纳袋供弹装备位收紧（2026-12-16）
 
 **核心口径**：收纳袋只有在**供弹装备位** —— **副手**、**Curios 饰品栏**、以及主手拉弩装填瞬间被临时暂存到隐藏槽（`POUCH_STASH`）的那只副手袋子 —— 才能开弹药轮盘、给弩供弹、显示弹药 HUD 格。放在普通背包 / 快捷栏 / 主手里的收纳袋**不算装备态**。

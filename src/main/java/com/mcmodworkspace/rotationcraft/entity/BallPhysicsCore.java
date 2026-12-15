@@ -615,6 +615,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         boolean hovering = this.isNoGravity()
                 && !this.isShriekFlying()
                 && !this.homingBack
+                && !this.isActiveMagneticPulling()   // 0.1× 主动吸引起步速度 0.045 < 0.05，别误判成悬空停滞（作者 2026-12-16）
                 && !this.isInWater()
                 && this.getDeltaMovement().lengthSqr() < 0.0025D;   // 速度 < 0.05 格/刻
         if (!hovering) {
