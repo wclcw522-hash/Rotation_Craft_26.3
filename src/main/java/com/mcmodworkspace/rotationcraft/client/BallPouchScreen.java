@@ -57,8 +57,8 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
      * （作者 2026-10-17 报的「两个 9 格接起来」就是这么来的）。</p>
      *
      * <p>这张图由 {@code GenPouchTexture} 按 15 列的真实几何逐格生成：
-     * 宽 = 8×2 + 14×18 + 16 = <b>284</b>，高 = 17 + 6×18 + 96 = <b>221</b>，
-     * 分段为「标题 v=0 / 槽位 v=17 / 玩家 v=125」。几何和原版公式一致，只是列数不同。</p>
+     * 宽 = 8×2 + 14×18 + 16 = <b>284</b>，高 = 17 + 6×18 + 96 + 17 = <b>238</b>，
+     * 分段为「顶部标题 v=0 / 槽位 v=17 / 玩家 v=125 / 中段直边框标题 v=221」。几何和原版公式一致，只是列数不同。</p>
      */
     private static final Identifier CONTAINER_TEXTURE =
             Identifier.fromNamespaceAndPath("rotation_craft", "textures/gui/ball_pouch.png");
@@ -83,11 +83,11 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     /** 盖住未解锁格子用的银灰色（与容器边框同色系） */
     private static final int LOCKED_COLOR = 0xFFC6C6C6;
 
-    /** 标题栏右侧计数：未满时的柔和次级深灰（作者 2026-12-15） */
-    private static final int COUNT_COLOR = 0xFF6E6E6E;
+    /** 标题栏右侧计数：未满时的柔和次级深灰 */
+    private static final int COUNT_COLOR = 0xFF707070;
 
-    /** 标题栏右侧计数：已满时的低饱和暗砖红（作者 2026-12-15） */
-    private static final int FULL_COUNT_COLOR = 0xFF8B3A3A;
+    /** 标题栏右侧计数：已满时的低饱和暗砖红 */
+    private static final int FULL_COUNT_COLOR = 0xFF943A3A;
 
     /** 标题文字颜色 */
     private static final int TITLE_COLOR = 0xFF404040;
@@ -245,9 +245,6 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
 
         // ⑥ 未解锁的格子 → 柔和浅凹槽
         shadeLockedSlots(graphics, x);
-
-        // ⑦ 当前正在打开的那只收纳袋所在槽位 → 极淡锁定提示
-        shadeOpenPouchSlot(graphics, x);
     }
 
     /**
@@ -318,37 +315,15 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
             if (!isRowVisible(sy, LOCK_MASK)) {
                 continue;
             }
-            // 先清掉原版深凹槽（作者 2026-12-15 精修：改成原版风格的低对比浅凹槽）
+            // 先清掉原版深凹槽，再绘制低对比度的原版灰阶浅凹槽
             graphics.fill(sx, sy, sx + LOCK_MASK, sy + LOCK_MASK, LOCKED_COLOR);
-            graphics.fill(sx, sy, sx + 17, sy + 1, 0xFFB0B0B0);            // 顶边 1px（柔和微凹阴影）
-            graphics.fill(sx, sy, sx + 1, sy + 17, 0xFFB0B0B0);            // 左边 1px
-            graphics.fill(sx + 1, sy + 17, sx + 18, sy + 18, 0xFFD4D4D4);  // 底边 1px（柔和微高光）
-            graphics.fill(sx + 17, sy + 1, sx + 18, sy + 18, 0xFFD4D4D4);  // 右边 1px
-            graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0xFFBEBEBE);   // 内部 16×16（比底板沉 1 度）
-            graphics.fill(sx + 17, sy, sx + 18, sy + 1, 0xFFBEBEBE);       // 右上角点
-            graphics.fill(sx, sy + 17, sx + 1, sy + 18, 0xFFBEBEBE);       // 左下角点
-        }
-    }
-
-    /**
-     * <b>当前正在打开的那只收纳袋所在槽位 → 极淡锁定提示</b>（作者 2026-12-15）。
-     *
-     * <p>⚠️ 只用 <b>引用相等</b>（{@code slot.getItem() == this.menu.pouch()}）判。
-     * 客户端那份 pouch 是网络反序列化新对象，引用往往恒不相等 —— 那就什么都不画，
-     * <b>宁缺毋滥</b>：绝不用 isSameItem 把背包里另一只同级袋子也染灰。</p>
-     */
-    private void shadeOpenPouchSlot(GuiGraphicsExtractor graphics, int x) {
-        final var slots = this.menu.slots;
-        final int from = this.menu.pouchSlotCount();
-        for (int i = from; i < slots.size(); i++) {
-            Slot slot = slots.get(i);
-            if (slot.x < 0) {
-                continue;
-            }
-            if (slot.getItem() == this.menu.pouch()) {
-                graphics.fill(x + slot.x, this.topPos + slot.y,
-                        x + slot.x + 16, this.topPos + slot.y + 16, 0x28000000);
-            }
+            graphics.fill(sx, sy, sx + 17, sy + 1, 0xFFB5B5B5);            // 顶边 1px（柔和微凹阴影）
+            graphics.fill(sx, sy, sx + 1, sy + 17, 0xFFB5B5B5);            // 左边 1px
+            graphics.fill(sx + 1, sy + 17, sx + 18, sy + 18, 0xFFD3D3D3);  // 底边 1px（柔和微高光）
+            graphics.fill(sx + 17, sy + 1, sx + 18, sy + 18, 0xFFD3D3D3);  // 右边 1px
+            graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0xFFBFBFBF);   // 内部 16×16（比底板略沉 1 度）
+            graphics.fill(sx + 17, sy, sx + 18, sy + 1, 0xFFC4C4C4);       // 右上角过渡点
+            graphics.fill(sx, sy + 17, sx + 1, sy + 18, 0xFFC4C4C4);       // 左下角过渡点
         }
     }
 
@@ -356,11 +331,11 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
     protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         super.extractLabels(graphics, mouseX, mouseY);
 
-        // 中转区标题（原来画在 extractBackground 里 —— 作者 2026-12-15 挪到这一层）
+        // 注意：extractLabels 已处于 pose.translate(leftPos, topPos) 的本地坐标系中，坐标绝不可再加 leftPos / topPos
         graphics.text(this.font,
                 Component.translatable("container.rotation_craft.ball_pouch.transit"),
-                this.leftPos + TITLE_INSET_X,
-                this.topPos + this.menu.sectionTitleTop() + TITLE_INSET_Y,
+                TITLE_INSET_X,
+                this.menu.sectionTitleTop() + TITLE_INSET_Y,
                 TITLE_COLOR, false);
 
         // ===== 格数占用计数（标题栏右侧）=====
@@ -384,15 +359,15 @@ public class BallPouchScreen extends AbstractContainerScreen<BallPouchMenu> {
         // 顶部标题栏右侧：弹药段
         final String ammoText = ammoUsed + "/" + ammoTotal;
         graphics.text(this.font, ammoText,
-                this.leftPos + this.imageWidth - TITLE_INSET_X - this.font.width(ammoText),
-                this.topPos + this.titleLabelY,
+                this.imageWidth - TITLE_INSET_X - this.font.width(ammoText),
+                this.titleLabelY,
                 ammoUsed >= ammoTotal ? FULL_COUNT_COLOR : COUNT_COLOR, false);
 
         // 中段标题栏右侧：中转段
         final String transitText = transitUsed + "/" + transitTotal;
         graphics.text(this.font, transitText,
-                this.leftPos + this.imageWidth - TITLE_INSET_X - this.font.width(transitText),
-                this.topPos + this.menu.sectionTitleTop() + TITLE_INSET_Y,
+                this.imageWidth - TITLE_INSET_X - this.font.width(transitText),
+                this.menu.sectionTitleTop() + TITLE_INSET_Y,
                 transitUsed >= transitTotal ? FULL_COUNT_COLOR : COUNT_COLOR, false);
     }
 

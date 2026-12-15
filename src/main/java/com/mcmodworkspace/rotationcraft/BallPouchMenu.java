@@ -75,8 +75,11 @@ public class BallPouchMenu extends AbstractContainerMenu {
     /** 单格步长（原版槽位间距） */
     private static final int SLOT_STEP = 18;
 
-    /** 弹药段距顶部的距离 —— 与原版箱子一致（标题栏 17 像素） */
-    private static final int AMMO_TOP = 17;
+    /** 顶部标题区高度（与原版容器一致：17 像素） */
+    public static final int TOP_TITLE_HEIGHT = 17;
+
+    /** 弹药段首行槽位内容区顶部 y（17 标题栏 + 1 像素槽位外框上沿 = 18，与原版 ChestMenu 对齐） */
+    private static final int AMMO_TOP = TOP_TITLE_HEIGHT + 1;
 
     /**
      * 两段之间的第二个标题区高度（同样是原版标题栏那 17 像素）。
@@ -171,7 +174,7 @@ public class BallPouchMenu extends AbstractContainerMenu {
         }
 
         // ② 转运段 —— 前面先让出第二个标题区（写「中转区」），它同时就是两段的分隔
-        int transitTop = AMMO_TOP + this.ammoRows * 18 + SECTION_TITLE_HEIGHT;
+        int transitTop = transitTop();
         int transitPositions = this.transitRows * POUCH_COLUMNS;
         for (int j = 0; j < transitPositions; j++) {
             boolean unlocked = j < this.tier.transitSlots();
@@ -199,7 +202,8 @@ public class BallPouchMenu extends AbstractContainerMenu {
         }
 
         // ③ 玩家背包（3 行主背包 + 1 行快捷栏）—— 正在打开的这只袋子锁死不可拿走/丢弃
-        int playerTop = transitTop + this.transitRows * 18 + PLAYER_GAP;
+        int playerAreaTop = sectionTitleTop() + SECTION_TITLE_HEIGHT + this.transitRows * SLOT_STEP;
+        int playerTop = playerAreaTop + PLAYER_GAP;
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < PLAYER_COLUMNS; col++) {
                 int invSlot = col + row * PLAYER_COLUMNS + PLAYER_COLUMNS;
@@ -275,10 +279,10 @@ public class BallPouchMenu extends AbstractContainerMenu {
      * 所以槽位区永远是 9 的整数倍宽度。</p>
      */
     public int guiHeight() {
-        return AMMO_TOP
-                + this.ammoRows * 18
+        return TOP_TITLE_HEIGHT
+                + this.ammoRows * SLOT_STEP
                 + SECTION_TITLE_HEIGHT
-                + this.transitRows * 18
+                + this.transitRows * SLOT_STEP
                 + PLAYER_AREA_HEIGHT;
     }
 
@@ -287,14 +291,14 @@ public class BallPouchMenu extends AbstractContainerMenu {
         return AMMO_TOP;
     }
 
-    /** 转运段顶部 y */
+    /** 转运段首行槽位内容区顶部 y（外框上沿 -1 与底图槽位区严丝合缝） */
     public int transitTop() {
-        return AMMO_TOP + this.ammoRows * 18 + SECTION_TITLE_HEIGHT;
+        return sectionTitleTop() + SECTION_TITLE_HEIGHT + 1;
     }
 
     /** 第二个标题区（「中转区」）的顶部 y */
     public int sectionTitleTop() {
-        return AMMO_TOP + this.ammoRows * 18;
+        return TOP_TITLE_HEIGHT + this.ammoRows * SLOT_STEP;
     }
 
     /** 弹药段行数 */
