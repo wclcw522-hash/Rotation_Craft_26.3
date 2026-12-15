@@ -70,7 +70,7 @@ public class BallPouchMenu extends AbstractContainerMenu {
      *
      * <p>底图 {@code ball_pouch.png} 里玩家区就是按这个位置居中画的，两边必须一致。</p>
      */
-    private static final int PLAYER_INSET = 54;
+    public static final int PLAYER_INSET = 54;
 
     /** 单格步长（原版槽位间距） */
     private static final int SLOT_STEP = 18;

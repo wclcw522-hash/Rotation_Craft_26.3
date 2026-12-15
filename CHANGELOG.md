@@ -5,6 +5,37 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.29 —— 收纳袋界面自然化精修（2026-12-15）
+
+**布局一个像素都没动** —— 界面宽 284（15 列袋子 + 居中 9 列玩家背包）、总高度、两段标题结构与所有槽位坐标保持不变。只修拼贴穿帮 + 打磨视觉。
+
+### 一、底图 ball_pouch.png 重制（284 × 221 → 284 × 238）
+
+- **顶边缺框**：y=0..3 的中间平灰区改成延展原版顶边框像素（`src.getRGB(8, y)`）—— 黑色外描边 + 白色内高光贯通左右圆角；
+- **底边断框**：玩家区最后 4 行两侧留白改成延展原版底边框像素（`src.getRGB(8, SRC_PLAYER_V + y)`）—— 底部阴影 + 黑底线从左下圆角连到右下圆角；
+- **新增中段分隔标题条**（v=221..237，17 高）：左右 4px 取原版槽位区的竖直直边框，彻底消除腰部圆角豁口；末行拷贝顶部第 1 行槽位顶边，与中转区首行槽位严丝合缝；
+- 生成器 `GenPouchTexture.java` 同步更新。
+
+### 二、BallPouchMenu
+
+- `PLAYER_INSET` 改 `public static final`（供 Screen 复用，不重复硬编码）；
+- 所有槽位坐标、guiWidth/guiHeight、交互逻辑一个字节都没动。
+
+### 三、BallPouchScreen
+
+- `TEX_H = 238`、新增 `SECTION_TITLE_V = 221`、删 `TEXTURE_SIZE`；
+- `drawTitleBar` 改名 `drawTopTitleBar`（v=0，顶部备用区）；新增 `drawSectionTitleBar`（v=221，中转区）—— 替换第二次 `drawTitleBar` 调用；
+- 构造器设 `inventoryLabelX = TITLE_INSET_X + PLAYER_INSET`（= 62）—— 「物品栏」标签左缘与居中后的玩家背包第一格严丝合缝；
+- 「中转区」文字从 `extractBackground` 挪到 `extractLabels`；同时新增**格数占用计数**（`ammoUsed/ammoTotal`、`transitUsed/transitTotal`），画在两条标题栏右侧：未满柔和深灰 `0xFF6E6E6E`、满格低饱和暗砖红 `0xFF8B3A3A`，无阴影；
+- 未解锁格子的纯平银灰硬盖 → **原版风格低对比浅凹槽**：顶/左 `0xFFB0B0B0`、底/右 `0xFFD4D4D4`、内部 16×16 `0xFFBEBEBE`；
+- 新增当前打开的收纳袋所在槽位极淡锁定提示（`0x28000000`，仅引用相等才画，不用 isSameItem 误伤）。
+
+### 验证
+
+- `gradle test` 全绿（65 用例）；`gradle build` 零错误；
+- 贴图尺寸实测 284×238，像素抽样确认顶/底/中段边框连续。
+
+**未实机核验**：实机观感（各等级末行交界、计数实时刷新、窗口缩小时不崩）。
 ## 1.2.3.28 —— 副手收纳袋自动捡球 + 收纳袋交互安全 + 满耐久球回归不堆叠修复（2026-12-15）
 
 ### 一、副手收纳袋自动捡球 & 加固过滤
