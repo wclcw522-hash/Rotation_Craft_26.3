@@ -114,7 +114,7 @@ public class BallProjectile extends BallPhysicsCore {
     /** 回归途中、父类 tick 之前的「恼鬼三件套」压设 */
     @Override
     protected void homingPhysicsPre() {
-        if (!this.homingBack) {
+        if (!this.homingBack && !this.isActiveMagneticPulling()) {   // 主动磁吸同样压设（作者 2026-12-15）
             return;
         }
         this.noPhysics = true;
@@ -128,7 +128,7 @@ public class BallProjectile extends BallPhysicsCore {
     /** 回归途中、父类 tick 之后的「恼鬼三件套」压设 */
     @Override
     protected void homingPhysicsPost() {
-        if (!this.homingBack) {
+        if (!this.homingBack && !this.isActiveMagneticPulling()) {   // 主动磁吸同样压设（作者 2026-12-15）
             return;
         }
         if (!this.noPhysics) {

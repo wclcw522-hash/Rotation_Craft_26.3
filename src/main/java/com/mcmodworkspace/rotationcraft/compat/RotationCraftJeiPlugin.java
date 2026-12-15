@@ -534,4 +534,19 @@ public class RotationCraftJeiPlugin implements IModPlugin {
             }
         };
     }
+
+    // ============================================================
+    //  JEI 信息页（蓝底白感叹号标签页）—— 作者 2026-12-15
+    //
+    //  磁引手环的物品本体不再显示 appendHoverText 那两行说明，改成在这里注册一条
+    //  「信息页」：JEI 里对着手环按 U 就能看到。
+    //  ⚠️ 保持零硬依赖 —— 所有 JEI 符号都只出现在本类里，没装 JEI 时 JVM 不加载它。
+    // ============================================================
+
+    @Override
+    public void registerRecipes(mezz.jei.api.registration.IRecipeRegistration registration) {
+        registration.addIngredientInfo(
+                ModItems.MAGNETIC_BRACELET.get(),
+                net.minecraft.network.chat.Component.translatable("jei.rotation_craft.info.magnetic_bracelet"));
+    }
 }

@@ -3,7 +3,6 @@ package com.mcmodworkspace.rotationcraft;
 import com.mcmodworkspace.rotationcraft.entity.BallProjectile;
 import com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity;
 
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -13,12 +12,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
-import net.minecraft.world.item.TooltipFlag;
-import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
-import java.util.function.Consumer;
 
 /**
  * <b>磁引手环</b>（{@code rotation_craft:magnetic_bracelet}）—— 作者 2026-12-07 指定。
@@ -254,23 +250,5 @@ public class MagneticBraceletItem extends Item {
                 }
             }
         }
-    }
-
-    // ===================== Tooltip =====================
-
-    /**
-     * 功能说明。
-     *
-     * <p>⚠️ 26.3 的签名是 {@code appendHoverText(ItemStack, TooltipContext, TooltipDisplay, Consumer, TooltipFlag)}
-     * —— 比 1.21 那套多了 {@code TooltipDisplay}，少了 {@code Level}。已按 26.3 字节码核实。</p>
-     */
-    @Override
-    public void appendHoverText(ItemStack stack,
-                                Item.TooltipContext context,
-                                TooltipDisplay display,
-                                Consumer<Component> tooltip,
-                                TooltipFlag flag) {
-        tooltip.accept(Component.translatable("tooltip.rotation_craft.magnetic_bracelet.desc"));
-        tooltip.accept(Component.translatable("tooltip.rotation_craft.magnetic_bracelet.slot"));
     }
 }

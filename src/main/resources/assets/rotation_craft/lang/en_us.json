@@ -248,8 +248,6 @@
   "advancements.rotation_craft.catch_creeper_bullet.title": "I Can Even Catch Bullets!",
   "advancements.rotation_craft.catch_creeper_bullet.description": "Not Hax, Pure Skill!",
   "item.rotation_craft.magnetic_bracelet": "Magnetic Bracelet",
-  "tooltip.rotation_craft.magnetic_bracelet.desc": "While worn, thrown balls fly back to you (+20% return speed); hold right-click to pull balls within 32 blocks at 0.1x return speed.",
-  "tooltip.rotation_craft.magnetic_bracelet.slot": "Hold in the offhand, or equip in a bracelet / hands / ring curio slot. Drains 1 durability/s per pulled ball (min 1 per pull).",
   "tooltip.rotation_craft.entry.stick": "[Stick %1$s]: sticks to the target and deals continuous damage",
   "item.rotation_craft.ball_cluster": "Ball Cluster",
   "entity.rotation_craft.flail_head": "Flail Head",
@@ -260,5 +258,6 @@
   "config.jade.plugin_rotation_craft.ball_heat": "Rotation Craft · Ball Heat",
   "jade.rotation_craft.heat_bar": "Heat: %1$s / %2$s",
   "jade.rotation_craft.heat_value": "Heat: %1$s",
-  "entity.rotation_craft.shock_arc": "Shock Lightning Arc"
+  "entity.rotation_craft.shock_arc": "Shock Lightning Arc",
+  "jei.rotation_craft.info.magnetic_bracelet": "Automatically retrieves balls when held in the offhand or equipped in a curio slot, or hold right-click to pull balls in bulk."
 }

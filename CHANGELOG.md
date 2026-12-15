@@ -5,6 +5,36 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.26 —— 修主动磁吸被方块阻挡 + 磁引手环描述移入 JEI 信息页（2026-12-15）
+
+### 一、主动磁吸穿墙（补 5 处漏判）
+
+根因：原版 `ThrowableProjectile.tick()` 检测到方块时会无条件把球的位置钉在碰撞表面。
+被动回归靠 `homingBack` 在几处做「虚化压设 + 位移回补」，而主动吸引 `isActiveMagneticPulling()` 漏接了这几处。
+
+补上 5 处：
+
+1. `BallPhysicsCore.ballTickPost()` 位移回补：`if (this.homingBack)` → `if (this.homingBack || this.isActiveMagneticPulling())`
+2. `BallPhysicsCore.isAffectedByBlocks()`：加 `&& !this.isActiveMagneticPulling()`
+3. `BallPhysicsCore.getDefaultGravity()`：加 `|| this.isActiveMagneticPulling()`
+4. `BallProjectile.homingPhysicsPre()` / `homingPhysicsPost()`：早退判据 `if (!this.homingBack)` → `if (!this.homingBack && !this.isActiveMagneticPulling())`
+5. `BallPhysicsCore.hitTargetOrDeflectSelf()`：加同一豁免 —— 它比 `onHit` **更早**执行，不豁免的话球会被 deflect 回来（清单里没列这处，是同一条穿墙链上的必要一环）
+
+`BallReturnHelper.tickActiveMagneticPull` 里的 `chargeForPhasing` 照常、`stopActivePull` 恢复 `noPhysics = false` 与 `setNoGravity(false)`，无需改动。
+
+### 二、磁引手环描述移入 JEI 信息页
+
+- `MagneticBraceletItem` **删掉 `appendHoverText` 覆写**（连带 `Component` / `Consumer` / `TooltipFlag` / `TooltipDisplay` 四个 import）—— 物品本体不再显示额外说明；
+- `compat/RotationCraftJeiPlugin.java` 新增 `registerRecipes(IRecipeRegistration)`，用 JEI 的 `addIngredientInfo(ItemLike, Component...)` 注册**蓝底白感叹号信息页**；所有 JEI 符号仍关在这个类里，没装 JEI 时不受影响；
+- 语言 zh/en：删 `tooltip.rotation_craft.magnetic_bracelet.desc` / `.slot`，新增 `jei.rotation_craft.info.magnetic_bracelet`
+  （zh「放置在副手或饰品栏中时自动回收球，或按住右键批量回收球。」）。
+
+### 验证
+
+- `gradle test` 全绿（63 用例）；`gradle build` 零错误；
+- 语言文件 JSON 合法（各 260 键：261 − 2 + 1）。
+
+**未实机核验**：长按右键时球穿过墙/方块是否顺畅（不撞回、不被 deflect）、JEI 里对着手环按 U 是否出现信息页。
 ## 1.2.3.25 —— 【磁引手环】耐久 500 + 附魔 + 长按右键主动吸引（2026-12-15）
 
 三块内容：**耐久与附魔**、**被动吸引 0.2 倍并扣耐久**、**长按右键主动吸引半径 32 格（0.1 倍）**。

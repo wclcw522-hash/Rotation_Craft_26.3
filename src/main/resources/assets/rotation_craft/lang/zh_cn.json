@@ -248,8 +248,6 @@
   "advancements.rotation_craft.catch_creeper_bullet.title": "子弹我都抓得住！",
   "advancements.rotation_craft.catch_creeper_bullet.description": "这不是歪↗瓜↘",
   "item.rotation_craft.magnetic_bracelet": "磁引手环",
-  "tooltip.rotation_craft.magnetic_bracelet.desc": "佩戴时，让投出的球自己飞回来（回归速度 +20%）；长按右键主动吸引半径 32 格内的球（0.1 倍回归速度）。",
-  "tooltip.rotation_craft.magnetic_bracelet.slot": "放在副手，或饰品栏的手镯 / 手饰 / 戒指槽位。每吸引一颗球每秒消耗 1 点耐久（每次至少 1 点）。",
   "tooltip.rotation_craft.entry.stick": "【粘附 %1$s】：吸附目标造成连续伤害",
   "item.rotation_craft.ball_cluster": "球堆",
   "entity.rotation_craft.flail_head": "流星锤头",
@@ -260,5 +258,6 @@
   "config.jade.plugin_rotation_craft.ball_heat": "旋转工艺 · 球体热量",
   "jade.rotation_craft.heat_bar": "热量：%1$s / %2$s",
   "jade.rotation_craft.heat_value": "热量：%1$s",
-  "entity.rotation_craft.shock_arc": "电击闪电链"
+  "entity.rotation_craft.shock_arc": "电击闪电链",
+  "jei.rotation_craft.info.magnetic_bracelet": "放置在副手或饰品栏中时自动回收球，或按住右键批量回收球。"
 }

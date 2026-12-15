@@ -1390,6 +1390,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 判定用 homingTicks > 0 兜底 —— 只要这颗球已经起飞过，就一直是回归状态，
         // 哪怕中间某一刻拿不到主人（下线、维度切换）也不该突然被重力拽下去。
         if (this.isSettled() || this.homingBack || this.isReturning()
+                || this.isActiveMagneticPulling()   // 主动磁吸也断重力（作者 2026-12-15）
                 || (this.isRolling() && this.hasSupportBelow())) {
             return 0.0D;
         }
@@ -1418,7 +1419,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     @Override
     protected boolean isAffectedByBlocks() {
-        return !this.homingBack && super.isAffectedByBlocks();
+        return !this.homingBack && !this.isActiveMagneticPulling() && super.isAffectedByBlocks();
     }
 
     /**
@@ -2140,7 +2141,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // hitTargetOrDeflectSelf 也好，都拦不住它。
         //
         // 所以这里按「本刻起点 + 本刻速度」把正确位置补回去。
-        if (this.homingBack) {
+        if (this.homingBack || this.isActiveMagneticPulling()) {   // 主动磁吸同样补位移（作者 2026-12-15）
             Vec3 wanted = tickStartPos.add(tickStartVel);
             if (this.position().distanceToSqr(wanted) > 1.0E-6D) {
                 this.setPos(wanted.x, wanted.y, wanted.z);
@@ -3271,7 +3272,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     @Override
     protected ProjectileDeflection hitTargetOrDeflectSelf(HitResult hitResult) {
-        if (this.homingBack) {
+        if (this.homingBack || this.isActiveMagneticPulling()) {   // 主动磁吸同样不偏转（作者 2026-12-15）
             return ProjectileDeflection.NONE;
         }
         return super.hitTargetOrDeflectSelf(hitResult);
