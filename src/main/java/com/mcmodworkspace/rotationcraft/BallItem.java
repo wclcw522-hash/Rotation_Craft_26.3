@@ -26,25 +26,18 @@ import java.util.function.Consumer;
  * <p>原版箭躲过这一劫是因为 {@code AbstractArrow} 在自己的构造里主动把它移除了。
  * 我们的球<b>可以被捡回来</b>，所以同样必须洗掉，见 {@link #stripIntangible(ItemStack)}。</p>
  *
- * <h2>全局耐久（自定义组件 + 原版耐久条）</h2>
+ * <h2>全局耐久（自定义组件 + 原版 / NeoForge 耐久接口）</h2>
  * 球的耐久是「还能承受几次碰撞」，记在 {@link ModComponents#TOUGHNESS_LEFT} 上，
  * <b>不用</b>原版的 {@code MAX_DAMAGE} / {@code DAMAGE} —— 因为 MC 禁止
  * 「有耐久 + 可堆叠」共存（详见 {@link ModComponents} 的说明）。
  *
- * <p>但<b>耐久条的渲染完全复用原版那套</b>：原版画条前会问物品三个问题
- * （{@link #isBarVisible} / {@link #getBarWidth} / {@link #getBarColor}），
- * 只要覆写它们、把答案换成我们自定义组件里的数值即可 —— 外观和原版一模一样，
- * 不需要自己写任何渲染代码。</p>
+ * <p>2026-12-16 起改为覆写 NeoForge 的 {@code Item} 耐久钩子（getMaxDamage / getDamage /
+ * setDamage / isDamaged），原版耐久条与 F3+H 由原版 {@code Item} 默认实现自动绘制 ——
+ * 不再手绘耐久条（isBarVisible / getBarWidth / getBarColor 已删除）。</p>
  */
 public class BallItem extends Item {
 
-    /** 耐久条配色，与原版一致 */
-    private static final int COLOR_HIGH = 0xFF00E000;
-    private static final int COLOR_MID = 0xFFFFD000;
-    private static final int COLOR_LOW = 0xFFFF3000;
 
-    /** 原版耐久条的满宽 */
-    private static final int BAR_FULL_WIDTH = 13;
 
     public BallItem(Properties properties) {
         super(properties);
@@ -266,7 +259,7 @@ public class BallItem extends Item {
     // ⚠️ 长度必须取 {@link BallCharge#USE_DURATION} —— 与 BallThrowHandler.onStartUsing
     //    给球设的完全一致，否则条画满了但等级还没到。
     //
-    // 原版粘液球不是 BallItem，它走 ItemStackBarMixin 那条（同样的判据）。
+    // 原版粘液球不是 BallItem，它走 ItemStackDurabilityMixin 那条（同样的判据）。
 
     @Override
     public int getUseDuration(ItemStack stack, net.minecraft.world.entity.LivingEntity entity) {
@@ -280,69 +273,68 @@ public class BallItem extends Item {
                 : net.minecraft.world.item.ItemUseAnimation.NONE;
     }
 
-    // ===== 以下是原版耐久条框架的三个钩子 =====
-    // 原版渲染物品耐久条时不看 MAX_DAMAGE 组件，而是直接问物品：
-    // 「要不要画？」「画多宽？」「什么颜色？」—— 覆盖它们就能白拿原版的画法与外观。
+
+    // ===== 原版 / NeoForge 标准耐久接口（作者 2026-12-16）=====
     //
-    // ⚠️ 作者 2026-12-05：这三条逻辑抽成 public static，供两类「不是 BallItem」的调用方复用 ——
-    //   · 原版粘液球（靠 ItemStackBarMixin 挂到 ItemStack 的钩子上）
-    //   · 球堆（BallClusterItem 覆写，传的是 contents(stack).lowest()）
-    //   单一事实源，别处不要再复制一份。
+    // 球类（BallItem / ComboBallItem）在 MC 26.3 仍是 64 堆叠 ⇒ 不能写原版 MAX_DAMAGE / DAMAGE
+    // （引擎硬校验：可堆叠不能带最大耐久），所以底层继续用 TOUGHNESS_LEFT 存。
+    // 把「读 / 写 / 是否可损 / 是否已损」四件事接到 NeoForge 的 Item 耐久钩子上 ——
+    // 原版耐久条、F3+H、其它读标准 ItemStack 耐久 API 的模组就能自动识别。
 
-    @Override
-    public boolean isBarVisible(ItemStack stack) {
-        return isBallBarVisible(stack);
+    /** 球的耐久上限（0 = 无耐久条：不坚固 / 永久坚固）—— 供原版接口与混入复用 */
+    public static int ballMaxDamage(ItemStack stack) {
+        return maxToughness(stack);
     }
 
-    @Override
-    public int getBarWidth(ItemStack stack) {
-        return ballBarWidth(stack);
+    /** 这颗球是不是「可损的」（有耐久上限，且没被 UNBREAKABLE 封掉） */
+    public static boolean isBallDamageable(ItemStack stack) {
+        return !stack.isEmpty() && maxToughness(stack) > 0
+                && !stack.has(DataComponents.UNBREAKABLE);
     }
 
-    @Override
-    public int getBarColor(ItemStack stack) {
-        return ballBarColor(stack);
-    }
-
-    /**
-     * <b>这个球要不要画耐久条</b> —— 上限取自 {@code profile.toughness()}，
-     * 剩余取自 {@code TOUGHNESS_LEFT} 组件，<b>不要求 item 是 {@code BallItem}</b>。
-     *
-     * <p>「不坚固」（{@code toughness <= 0}，含 {@code TOUGH_FOREVER = -1}）一律不画。</p>
-     */
-    public static boolean isBallBarVisible(ItemStack stack) {
-        int max = maxToughness(stack);
-        return max > 0 && remainingToughness(stack, max) < max;
-    }
-
-    /**
-     * <b>耐久条宽度</b>（0..{@link #BAR_FULL_WIDTH}）。
-     *
-     * <p>口径与 {@link #isBallBarVisible} 完全一致。上限为 0 时返回 0。</p>
-     */
-    public static int ballBarWidth(ItemStack stack) {
+    /** 已损失的耐久值（0 = 满） */
+    public static int ballDamageValue(ItemStack stack) {
         int max = maxToughness(stack);
         if (max <= 0) {
             return 0;
         }
         int left = Math.min(remainingToughness(stack, max), max);
-        return Math.round(BAR_FULL_WIDTH * left / (float) max);
+        return Math.max(0, max - left);
     }
 
     /**
-     * <b>耐久条颜色</b>：剩余 &gt; 50% 绿、&gt; 25% 黄、否则红。
-     *
-     * <p>上限为 0 时返回绿色（与原来的行为一致，调用方本来也不会画）。</p>
+     * 设置损失耐久值（写回 {@link ModComponents#TOUGHNESS_LEFT}）。
+     * <p>⚠️ 整组防白嫖：{@code count > 1} 的球禁止直接改耐久（防一次修整组）。</p>
      */
-    public static int ballBarColor(ItemStack stack) {
+    public static void setBallDamageValue(ItemStack stack, int damage) {
+        if (stack.isEmpty() || stack.getCount() != 1) {
+            return;   // 防呆：count > 1 的整组球禁止直接修改耐久（防一次修整组）
+        }
         int max = maxToughness(stack);
         if (max <= 0) {
-            return COLOR_HIGH;
+            return;
         }
-        float ratio = Math.min(remainingToughness(stack, max), max) / (float) max;
-        if (ratio > 0.5F) {
-            return COLOR_HIGH;
-        }
-        return ratio > 0.25F ? COLOR_MID : COLOR_LOW;
+        int clampedDamage = net.minecraft.util.Mth.clamp(damage, 0, max);
+        applyToughness(stack, max - clampedDamage);
+    }
+
+    @Override
+    public int getMaxDamage(ItemStack stack) {
+        return ballMaxDamage(stack);
+    }
+
+    @Override
+    public int getDamage(ItemStack stack) {
+        return ballDamageValue(stack);
+    }
+
+    @Override
+    public void setDamage(ItemStack stack, int damage) {
+        setBallDamageValue(stack, damage);
+    }
+
+    @Override
+    public boolean isDamaged(ItemStack stack) {
+        return isBallDamageable(stack) && ballDamageValue(stack) > 0;
     }
 }

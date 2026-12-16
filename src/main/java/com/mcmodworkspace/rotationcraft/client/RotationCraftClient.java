@@ -125,7 +125,7 @@ public final class RotationCraftClient {
      * 但它不是 {@code BallItem}，所以悬停时一条词条都没有 ——
      * 玩家看不出「已损坏的粘液球」和「满耐久的粘液球」有什么区别。</p>
      *
-     * <p>这里只补 tooltip；耐久条走 {@code ItemStackBarMixin}
+     * <p>这里只补 tooltip；耐久条走 {@code ItemStackDurabilityMixin}
      * （原版 {@code IItemDecorator} 在 26.2 不覆盖快捷栏 HUD）。</p>
      *
      * <p><b>插入位置</b>：插在索引 1（紧跟物品名下方）。

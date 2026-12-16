@@ -377,22 +377,31 @@ public class BallClusterItem extends Item {
     // 三个方法都委托给 {@link BallItem} 的静态工具方法，所以球堆里装的是普通模组球、
     // 组合球还是原版粘液球，口径完全一致。
 
+    // ===== 原版 / NeoForge 标准耐久接口（作者 2026-12-16）=====
+    // 球堆是容器壳，耐久映射到「堆内耐久最低的那颗球」（contents(stack).lowest()）。
+    // 外壳本身不可损/不可写（setDamage 空实现）—— 原版耐久条与 F3+H 走原版默认实现。
+
     @Override
-    public boolean isBarVisible(ItemStack stack) {
+    public int getMaxDamage(ItemStack stack) {
         ItemStack lowest = contents(stack).lowest();
-        return !lowest.isEmpty() && BallItem.isBallBarVisible(lowest);
+        return lowest.isEmpty() ? 0 : lowest.getMaxDamage();
     }
 
     @Override
-    public int getBarWidth(ItemStack stack) {
+    public int getDamage(ItemStack stack) {
         ItemStack lowest = contents(stack).lowest();
-        return lowest.isEmpty() ? 0 : BallItem.ballBarWidth(lowest);
+        return lowest.isEmpty() ? 0 : lowest.getDamageValue();
     }
 
     @Override
-    public int getBarColor(ItemStack stack) {
+    public boolean isDamaged(ItemStack stack) {
         ItemStack lowest = contents(stack).lowest();
-        return lowest.isEmpty() ? 0 : BallItem.ballBarColor(lowest);
+        return !lowest.isEmpty() && lowest.isDamaged();
+    }
+
+    @Override
+    public void setDamage(ItemStack stack, int damage) {
+        // 容器壳绝不允许外部直接改写耐久
     }
 
     /**

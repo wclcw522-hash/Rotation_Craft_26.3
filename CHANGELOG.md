@@ -5,6 +5,44 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.40 —— 全模组耐久系统统一接入原版耐久接口（2026-12-16）
+
+### 一、`BallItem` / `ComboBallItem` 接入 NeoForge 标准耐久钩子
+
+- 删除手写耐久条：`COLOR_HIGH` / `COLOR_MID` / `COLOR_LOW` / `BAR_FULL_WIDTH` 常量、覆写 `isBarVisible` / `getBarWidth` / `getBarColor`、静态 `isBallBarVisible` / `ballBarWidth` / `ballBarColor`；
+- 新增静态工具（供 `Item` 钩子与双端 Mixin 共用）：`ballMaxDamage` / `isBallDamageable`（`!stack.has(UNBREAKABLE)`）/ `ballDamageValue` / `setBallDamageValue`（`count != 1` 直接 return，整组防白嫖）；
+- 覆写 NeoForge `Item` 耐久钩子：`getMaxDamage` / `getDamage` / `setDamage` / `isDamaged`；
+- 底层仍用 `ModComponents.TOUGHNESS_LEFT`（**不写 `MAX_DAMAGE`**，避开 MC 26.3「可堆叠不可带最大耐久」硬校验）—— 原生 64 堆叠保持。
+
+### 二、`BallClusterItem`（球堆）映射堆内最低耐久那颗球
+
+- 删手写 `isBarVisible` / `getBarWidth` / `getBarColor`；
+- 覆写 `getMaxDamage` / `getDamage` / `isDamaged`（取 `contents(stack).lowest()` 的对应值）；`setDamage` 空实现（容器壳不可被外部改写）。
+
+### 三、`ItemStackBarMixin` → 双端 `ItemStackDurabilityMixin`
+
+- 新建 `mixin/ItemStackDurabilityMixin`（`@Mixin(ItemStack.class)`，全部 `require = 0`）：
+  - `isDamageableItem` RETURN：`BallItem` → `isBallDamageable`；`Items.SLIME_BALL` → `isBallDamageable`；`BallClusterItem` → `lowest.isDamageableItem()`；
+  - 仅 `SLIME_BALL`：`getMaxDamage` / `getDamageValue` / `isDamaged` → `BallItem` 工具；`setDamageValue` HEAD → `setBallDamageValue` + cancel；
+  - **删除**原三个 bar 注入；**完整保留** `getUseAnimation` / `getUseDuration`（粘液球拉弓蓄力动画）；
+- 删除旧 `mixin/client/ItemStackBarMixin.java`；`rotation_craft.mixins.json`：`client` 移出 `client.ItemStackBarMixin`，`mixins` 数组加入 `ItemStackDurabilityMixin`。
+
+### 四、`BallAnvilHandler` 防呆守卫（`!right.isEmpty()` 时）
+
+- 整组球（`isBall` 或 `SLIME_BALL`）`count > 1` → cancel；
+- `BallClusterItem` 出现在左右任一格 → cancel（单放球堆改名仍允许）；
+- 左右都是 `ComboBallItem` 且 `!isSameBall` → cancel；
+- 保留 1.2.3.39 的异种流星锤拦截与单颗球正常修复。
+
+### 五、核查
+
+- 全仓 `isBarVisible` / `getBarWidth` / `getBarColor` 自绘耐久条 **0 个**（仅注释提及）；`BallItem` / `ComboBallItem` 未加 `.durability(...)`、未写 `MAX_DAMAGE`。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误；新 jar 内仅 `ItemStackDurabilityMixin`，无旧 `ItemStackBarMixin`。
+
+**未实机核验**：原版渐变耐久条 / F3+H、粘液球与球堆、铁砧防呆与正常修复、粘液球拉弓动画、流星锤与磁引手环既有耐久行为。
 ## 1.2.3.39 —— 根除流星锤掉帧感 + 耐久接回原版（2026-12-16）
 
 ### 一、去掉 `Entity.commonTick()` 重复的插值调用（20 FPS 掉帧感根除）

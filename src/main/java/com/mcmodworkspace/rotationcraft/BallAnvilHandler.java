@@ -5,6 +5,7 @@ import java.util.List;
 
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -57,6 +58,29 @@ public final class BallAnvilHandler {
         }
         ItemStack left = event.getLeft();
         ItemStack right = event.getRight();
+
+        // ===== 标准耐久接口启用后的铁砧防呆守卫（作者 2026-12-16）=====
+        // 球与球堆现在对 ItemStack.isDamageableItem() 报 true —— 不拦的话原版 AnvilMenu 会误接管、
+        // 放出错误产物。以下只在右格非空时生效（单放物品 + 改名仍走原版）。
+        if (!right.isEmpty()) {
+            // ① 整组球（含原版粘液球）禁止在铁砧合修（防一次修整组白嫖）
+            if ((isBall(left) || left.is(Items.SLIME_BALL)) && left.getCount() > 1) {
+                event.setCanceled(true);
+                return;
+            }
+            // ② 球堆不得参与铁砧右侧合并（单放球堆 + right 为空时仍允许原版改名）
+            if (left.getItem() instanceof BallClusterItem || right.getItem() instanceof BallClusterItem) {
+                event.setCanceled(true);
+                return;
+            }
+            // ③ 不同构成的组合球不能互相合修
+            if (left.getItem() instanceof ComboBallItem
+                    && right.getItem() instanceof ComboBallItem
+                    && !isSameBall(left, right)) {
+                event.setCanceled(true);
+                return;
+            }
+        }
 
         // 左边必须是「单颗还能修的球」，右边必须是「同种的球」（禁止左边整组 64 颗一次免费修满）
         if (left.getCount() != 1 || !isDamagedBall(left) || !isBall(right)) {
