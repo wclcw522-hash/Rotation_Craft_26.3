@@ -1225,6 +1225,35 @@ public final class BallExtraTraits {
             entity.setDefaultPickUpDelay();
             target.level().addFreshEntity(entity);
         }
+        // 作者 2026-12-16：主手球被打掉后，把先前暂存的弓 / 金剑还回手里
+        if (target instanceof Mob mob) {
+            BallMobAI.restoreStashedMainHand(mob);
+        }
+        // 烈焰人球袋：同样掉落并清空（顺带清过载标志）
+        if (target instanceof net.minecraft.world.entity.monster.Blaze blaze) {
+            java.util.List<ItemStack> bag = blaze.getData(ModAttachments.BLAZE_BALLS.get());
+            if (bag != null && !bag.isEmpty()) {
+                blaze.setData(ModAttachments.BLAZE_BALLS.get(), java.util.List.of());
+                for (ItemStack item : bag) {
+                    ItemEntity entity = new ItemEntity(blaze.level(),
+                            blaze.getX(), blaze.getY() + 1.0D, blaze.getZ(), item.copy());
+                    entity.setDefaultPickUpDelay();
+                    blaze.level().addFreshEntity(entity);
+                }
+            }
+            BallMobAI.clearBlazeOverload(blaze);
+        }
+        // 掠夺者口袋球：同样掉落并清空
+        if (target instanceof net.minecraft.world.entity.monster.illager.Pillager pillager) {
+            ItemStack pocket = pillager.getData(ModAttachments.PILLAGER_POCKET_BALL.get());
+            if (pocket != null && !pocket.isEmpty()) {
+                pillager.setData(ModAttachments.PILLAGER_POCKET_BALL.get(), ItemStack.EMPTY);
+                ItemEntity entity = new ItemEntity(pillager.level(),
+                        pillager.getX(), pillager.getY() + 1.0D, pillager.getZ(), pocket.copy());
+                entity.setDefaultPickUpDelay();
+                pillager.level().addFreshEntity(entity);
+            }
+        }
     }
 
     /** 清掉攻击目标：光清 {@code setTarget} 不够，猪灵这类还会从脑记忆里把目标翻出来 */

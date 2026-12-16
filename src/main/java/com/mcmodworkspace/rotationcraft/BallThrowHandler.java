@@ -180,6 +180,11 @@ public final class BallThrowHandler {
      * 所以走不到 {@code onRightClickItem} 那条事件，只能自己调这里。
      * 投掷逻辑只有一份，不另写。
      */
+    /** 纯逻辑：手扔球的初始伤害（作者 2026-12-16：不再预乘速度比 —— 由 impactDamage 统一结算） */
+    public static float thrownBaseDamage(float profileDamage) {
+        return profileDamage;
+    }
+
     public static void throwBall(Player player, ItemStack stack, int chargeLevel) {
         Level level = player.level();
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
@@ -189,10 +194,9 @@ public final class BallThrowHandler {
         // 蓄力：每级 +10% 初速
         float velocity = baseVelocity * BallCharge.velocityMultiplier(chargeLevel);
         // 伤害公式（投掷路径）：初始伤害 × (最终速度 / 无蓄力投掷速度)
-        float damage = baseVelocity > 1.0E-6F
-                ? profile.damage() * (velocity / baseVelocity)
-                : profile.damage();
-
+        // 作者 2026-12-16：不在这里预乘速度比 —— 与 BallMobAI.throwBall / BallAmmo 保持单一口径，
+        // 由 impactDamage() 统一按 击中速度 / 基础物理速度 结算（原先「预乘 + 命中再乘」= 双重乘算）
+        float damage = thrownBaseDamage(profile.damage());
         // 投掷音效（照抄原版雪球：两端都播，客户端本地即时反馈）
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.SNOWBALL_THROW, SoundSource.NEUTRAL,

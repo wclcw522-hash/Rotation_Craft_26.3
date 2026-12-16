@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.ProjectileDamageLogic;
 import com.mcmodworkspace.rotationcraft.BallShockChain;
 import com.mcmodworkspace.rotationcraft.ShriekState;
 import com.mcmodworkspace.rotationcraft.BallShatterDrops;
@@ -704,6 +705,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     //    球一旦被回收就变回物品，下次掷出是新的实体、新的状态。
 
     /** 是否正在吸附在目标上 */
+    /** 吸附瞬间的速度（effectiveSpeed() 在粘附期间读它，避免速度被清零后伤害恒 0） */
+    double stickImpactSpeed;
     boolean stickActive;
     /** 脱离后的沉默标记：本实体不再吸附、不再触发任何词条，直到重新掷出 */
     boolean stickSilenced;
@@ -1268,7 +1271,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         return tickStartPos;
     }
 
-    void setSettled(boolean settled) {
+    public void setSettled(boolean settled) {
         // 【智慧x】**正在无视重力飞行**时不进入静止态（作者 2026-10-09 指定）。
         // 静止态的球会被「按在地上」（贴地、可被捡、触发静止特效），
         // 而此时它还在空中追目标 —— 必须拦住。
@@ -1705,6 +1708,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     @Override
     protected boolean canHitEntity(Entity target) {
+        // 作者 2026-12-16：出手前 2 刻只豁免与发射者自己碰撞，不豁免其他目标
+        if (ProjectileDamageLogic.spawnGraceBlocksHit(this.tickCount, target == this.getOwner())) {
+            return false;
+        }
         if (this.isSettled() && !this.homingBack) {
             return false;
         }
@@ -1865,6 +1872,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     public double effectiveSpeed() {
         if (this.shriekFired && !this.shriekDone) {
             return SHRIEK_EQUIVALENT_SPEED;
+        }
+        if (this.stickActive) {
+            // 粘附会把速度清零 —— 用吸附瞬间记下的速度（作者 2026-12-16）
+            return ProjectileDamageLogic.stickSpeedFor(this.stickImpactSpeed, this.profile().physicalVelocity());
         }
         return this.getDeltaMovement().length();
     }
@@ -2966,7 +2977,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
 
         // 出手后的 0.1 秒内不结算伤害：防止贴脸投掷、反弹回来把自己打死
-        if (this.tickCount < SPAWN_GRACE_TICKS) {
+        // 作者 2026-12-16：只豁免「与发射者自己」的碰撞 —— 其它目标从第 1 刻起正常结算伤害
+        if (ProjectileDamageLogic.spawnGraceBlocksHit(this.tickCount, hitResult.getEntity() == this.getOwner())) {
             RotationCraft.LOGGER.debug("[ball][伤害] 早退：出手宽限期内（tick={} < {}），目标={}",
                     this.tickCount, SPAWN_GRACE_TICKS, hitResult.getEntity().getName().getString());
             return;
@@ -3390,7 +3402,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                     this.piercingIgnoreEntityIds = new IntOpenHashSet(5);
                 }
                 if (this.piercingIgnoreEntityIds.size() >= this.getPierceLevel() + 1) {
-                    if (this.isTough()) {
+                    if (ProjectileDamageLogic.pierceExhaustedRebounds(this.isTough())) {
                         super.onHit(hitResult);
                         this.markEntityHitCooldown(entityHit.getEntity());
                         // 同上：善良已经反射过就不要覆盖
@@ -3400,6 +3412,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                             this.bounceBack();
                         }
                     } else {
+                    super.onHit(hitResult);   // 作者 2026-12-16：先结算伤害与词条，再碎裂
                         this.burst();
                     }
                     return;
@@ -4546,36 +4559,20 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     public DamageSource damageFromOwner() {
         Entity owner = this.getOwner();
-
-        // ===== 【穿甲】（作者 2026-10-16）=====
-        // 携带本词条的球造成的**所有**伤害都换成「无视护甲值、但仍吃保护附魔与抗性」的类型。
-        // 按作者原话「包括其他词条内未说明伤害类型的伤害」，它**优先于**下面【电击】那条
-        // 改类型的逻辑 —— 所以放在最前面。
-        // 类型定义与「为什么不能复用原版类型」见 BallDamageTypes 的类注释。
-        if (this.traitFired(TRAIT_PIERCE)) {
-            return BallDamageTypes.truePhysical(this.level(), this, owner);
-        }
-
-        // 【电击】：这颗球直接造成的伤害按**闪电类型**结算。
-        //
-        // ⚠️ 不能直接用 damageSources().lightningBolt() —— 那样会把归属丢掉，
-        //    于是击杀不计在投掷者头上、仇恨也记到「闪电」身上。
-        //    这里用 source(类型, 归属) 两样都保住：伤害类型是闪电，归属仍是投掷者。
-        // 【电击N】是数值类特性 —— 不再掷骰，直接读档位（作者 2026-12-20 重做）
-        if (this.profile().hasShock()) {
-            return this.damageSources().source(
-                    net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner);
-        }
-
-        if (owner instanceof Player player) {
-            return this.damageSources().playerAttack(player);
-        }
-        if (owner instanceof LivingEntity living) {
-            return this.damageSources().mobAttack(living);
-        }
-        // 找不到主人（比如它已下线）时退回投射物来源，总比没有来源好
-        return this.damageSources().thrown(this, null);
+        int slot = ProjectileDamageLogic.damageTypeSlot(this.traitFired(TRAIT_PIERCE), this.profile().hasShock(),
+                owner instanceof Player, owner instanceof LivingEntity);
+        return switch (slot) {
+            case 0 -> BallDamageTypes.truePhysical(this.level(), this, owner);
+            case 1 -> this.damageSources().source(
+                    net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, this, owner);
+            case 2 -> this.damageSources().source(
+                    net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK, this, owner);
+            case 3 -> this.damageSources().source(
+                    net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK, this, owner);
+            default -> this.damageSources().thrown(this, null);
+        };
     }
+
 
     /**
      * 回到主人身边：先结算那一下伤害，再把球放进发射者的背包。

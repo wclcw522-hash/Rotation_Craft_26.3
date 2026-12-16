@@ -5,6 +5,45 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.43 —— 投射物丢伤害根因修复 + 怪物投球全链路 Bug 专项大修（2026-12-16）
+
+### 一、投射物丢伤害与伤害口径
+
+- `BallPhysicsCore.damageFromOwner()`：电击 / 玩家 / 怪物一律改为三参 `source(key, this, owner)`（穿甲 `truePhysical` 与无主 `thrown(this,null)` 保留）—— `getDirectEntity()` 现在正确是球实体、`getEntity()` 是发射者；幻翼 `onPhantomAttackPlayer` 不再把普通球误判为近战取消；
+- `SPAWN_GRACE_TICKS(2)` 只豁免与发射者的碰撞：`canHitEntity` 与 `onHitEntity` 都加 `target == owner` 条件，幻翼俯冲投弹 / 苦力怕贴脸甩球 / 怪物近距投球 / 高初速弩命中从第 1 刻起正常结算；
+- 穿透额度耗尽且球不坚固（`!isTough()`）时，`burst()` 前先 `super.onHit(hitResult)` 结算伤害与词条；
+- `BallItem.applyToughness`：坚固球（max>0）受损值最低钳到 1（不再写 `TOUGHNESS_LEFT = 0` 被下次投掷当成「不坚固」哨兵）；
+- 【粘附】直接伤害：`beginStick` 清速度前把碰撞瞬间速度记进 `BallPhysicsCore.stickImpactSpeed`，`effectiveSpeed()` 在粘附期间用它（退回 `physicalVelocity()`）—— 不再恒 0，同时恢复粘附期间【电击N】闪电链；
+- `BallThrowHandler.throwBall`：初始伤害不再预乘速度比（改 `profile.damage()`，与 `BallMobAI.throwBall` / `BallAmmo` 单一速度比口径，由 `impactDamage()` 统一结算）。
+
+### 二、`BallMobAI` 怪物接球 / 捡球 / 投球
+
+- `pickUpDroppedBall` 非烈焰人只拆 1 颗（`copyWithCount(1)` → `equipBall`，`count<=1` 才 discard，否则 `shrink(1)` 留在地上）；
+- `tryCatchBall`：删除「主手非空就拒绝」→ 按类型判空位（Blaze 球袋未满 / Pillager 非球弹药且口袋空 / Creeper 空手且拒末影珍珠 / 其余 `!isBall(mainHand)` 持武器可收进暂存）；统一走 `equipBall`（烈焰人进袋、掠夺者进口袋、普通怪暂存武器、幻翼接球后写 `PHANTOM_LAST_PICKUP` + 进爬升阶段）；
+- 幻翼：CLIMB/BOMB 每刻 `hurtTime = 0`；失去目标时 RETREAT 与 CLIMB/BOMB 一律回普通（自动 `PhantomLocator.clear` 撤图标）；新增 `EntityLeaveLevelEvent` 清理（Phantom 三表 + `PhantomLocator.clear`；Blaze 清 `BLAZE_OVERLOAD`；Pillager 清射击缓存）；提前量改为 `min(leadTicks, dist / max(0.5, boosted))` 动态计算，并先算好加速后再 `setDeltaMovement`；
+- `BALL_CHARGE_END` 越界保护：`end - tickCount > 200` 视为区块重载后的陈旧时间戳并重置为 0（普通怪 / 嘎枝）；
+- 掠夺者弩换球：补 `setWeight`；同 tick 内多重射击连发共用缓存球栈副本并标 `setMultishotSide(true)`；原版 `Items.SNOWBALL` 改发原版 `Snowball` 实体（不再按 DEFAULT 3.0F 结算）；
+- `fireOneBlazeBall` 不再覆写烈焰人主手；`creakingBallTick` 补 `hasLineOfSight`；
+- 不可蓄力球（`chargeLevels<=0`）三处（烈焰人/普通怪/嘎枝）不再 `Math.max(1,…)`，直接 0 级出手；
+- `tryPickUpGoldBallOnly` 加 `traitFired(TRAIT_GOLD_SHINY)`；
+- `BallExtraTraits.dropBallsFromHands`：掉主手球后 `restoreStashedMainHand(mob)`，并掉落清空 `BLAZE_BALLS` / `PILLAGER_POCKET_BALL`（清 `BLAZE_OVERLOAD`）。
+
+### 三、苦力怕
+
+- 仅拒收原版 `Items.ENDER_PEARL`（组合球不受影响）：`isCollectibleBallEntity` / `isCollectibleDroppedBall` / `tryCatchBall` / `randomBallFor`；`CreeperBallBehavior` 删除末影珍珠苦力怕整套（`pearlCreeperTick` / `throwPearlOut` / `onPearlTick` / `onPearlGone` / `PEARL_BLAST_TAG` / `PEARL_TARGET`），主手硬塞原版末影珍珠直接忽略；
+- `CreeperBallBehavior` 其它：死亡分支补 `return`；爆炸半径走 `Config.creeperExplosionRadius() * (powered ? 2 : 1)`；`pushNearbyBalls` 超距 `continue` + 推球前 `ball.setSettled(false)`；`onExplosionStart` 前置 `removeHeadIcon`。`BallPhysicsCore.setSettled` 改 public。
+
+### 四、加固
+
+- `MobSeekBallGoal`：`getEndNode()` 判空防 NPE（迁入纯函数 `isPathUsable`）；`canUse` 暂存 `pendingBall` 给 `start` 复用；`canUse` 补 `isSealed`；`onEntityJoinLevel` 注入 Goal 时排除 `AbstractPiglin`；
+- `BlazeAttackGoalMixin` 两个 `@Inject` 加 `require = 0`；`blazeBurstMin() > 3` 时用 `@Unique` 独立计数把 `attackStep` 压回 2 以补足发数（默认 3 行为不变）；
+- `MobBallSpecials.onIncomingDamage` 增加 `getDirectEntity() == slime`（仅史莱姆近战本体触发）。
+
+### 五、验证
+
+- `gradle test` **83 用例全绿**（新增 `ProjectileDamageFixTest` 7 例，通过无 MC 依赖的 `ProjectileDamageLogic` 覆盖伤害类型档位 / 出手宽限只豁免 owner / 穿透耗尽分支 / 粘附速度不归零 / 手扔单次速度比 / 苦力怕末影珍珠过滤 / 空节点 Path 不 NPE）；`gradle build` 零错误。
+
+**未实机核验**：幻翼俯冲投 1 耐久球 / 不坚固雪球系稳定掉血且球正常碎裂、俯冲被打不断、丢目标定位栏图标消失；丢一组 64 颗球只捡 1 颗；持武器怪空中接球；【封印】掉球后原武器回到手里；苦力怕无视末影珍珠但收珍珠组合球；粘附组合球持续掉血并触发电击链。
 ## 1.2.3.42 —— 烈焰人攻击模式重构（兼容铁魔法）+ 怪物球/目标索敌追踪修缮（2026-12-16）
 
 ### 一、烈焰人：Mixin 接进原版 `BlazeAttackGoal`（保留原版，不碰铁魔法等模组）

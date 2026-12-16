@@ -105,17 +105,15 @@ public class BallItem extends Item {
     }
 
     public static ItemStack applyToughness(ItemStack stack, int remaining) {
-        int value = Math.max(0, remaining);
         int max = maxToughness(stack);
-        // ⚠️ 条件改成 max <= 0 || value >= max（作者 2026-12-15）——
-        //    原来的 max > 0 对永久坚固（-1）与不坚固（0，雪球系/末影珍珠/蜜饯球等）恒为 false，
-        //    于是这些无耐久条的球回收时被错误写入 TOUGHNESS_LEFT = 0：
-        //    既不能与全新球 isSameItemSameComponents 堆叠，又被 isPristine 误判成受损球。
-        if (max <= 0 || value >= max) {
+        if (max <= 0 || remaining >= max) {
             stack.remove(ModComponents.TOUGHNESS_LEFT.get());
-        } else {
-            stack.set(ModComponents.TOUGHNESS_LEFT.get(), value);
+            return stack;
         }
+        // 作者 2026-12-16：坚固球（max > 0）的受损值最低钳到 1 —— 写 0 会被下次投掷当成
+        // NOT_TOUGH（「不坚固」哨兵）⇒ 一碰就碎且不结算伤害。真正耗尽由调用方销毁物品。
+        int value = Math.max(1, remaining);
+        stack.set(ModComponents.TOUGHNESS_LEFT.get(), value);
         return stack;
     }
 

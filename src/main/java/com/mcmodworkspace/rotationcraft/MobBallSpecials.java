@@ -115,6 +115,10 @@ public final class MobBallSpecials {
         if (!(event.getSource().getEntity() instanceof Slime slime)) {
             return;
         }
+        // 作者 2026-12-16：仅史莱姆本体近战撞击才触发（排除投射物等间接伤害）
+        if (event.getSource().getDirectEntity() != slime) {
+            return;
+        }
         LivingEntity victim = event.getEntity();
         // 自己打自己（摔落 / 反伤之类）不算
         if (slime == victim) {

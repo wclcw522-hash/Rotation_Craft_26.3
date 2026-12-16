@@ -33,6 +33,7 @@ public class MobSeekBallGoal extends Goal {
     private static final double KEEP_RATIO = 0.65D;
 
     private final Mob mob;
+    private Entity pendingBall;
     private Entity targetBall;
     private LivingEntity combatTarget;
     private int seekTicks;
@@ -45,6 +46,9 @@ public class MobSeekBallGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        if (BallExtraTraits.isSealed(this.mob)) {
+            return false;   // 被封印期间不主动跑去追球（作者 2026-12-16）
+        }
         if (!needsBall(this.mob) || this.mob.tickCount < this.cooldownUntil) {
             return false;
         }
@@ -70,17 +74,25 @@ public class MobSeekBallGoal extends Goal {
             return false;
         }
         // 路径可达校验：防止隔墙死撞
-        if (!path.canReach()
-                && path.getEndNode().asBlockPos().distSqr(best.blockPosition()) > 4.0D) {
+        // 作者 2026-12-16：空节点判空放进纯函数，防 NPE 崩服
+        if (!isPathUsable(path.canReach(), path.getEndNode(), best.blockPosition())) {
             return false;
         }
+        this.pendingBall = best;   // 暂存给 start() 复用（不重新搜索）
         return true;
     }
 
     @Override
     public void start() {
         this.combatTarget = this.mob.getTarget();
-        this.targetBall = BallMobAI.findSeekableBall(this.mob, Config.mobSeekRadius());
+        // 作者 2026-12-16：复用 canUse() 校验过的那颗球（避免重新搜索选中另一颗隔墙不可达的球）
+        Entity pending = this.pendingBall;
+        if (pending != null && pending.isAlive() && BallMobAI.isBallStillSeekable(this.mob, pending)) {
+            this.targetBall = pending;
+        } else {
+            this.targetBall = BallMobAI.findSeekableBall(this.mob, Config.mobSeekRadius());
+        }
+        this.pendingBall = null;
         this.seekTicks = 0;
         if (this.targetBall != null) {
             this.mob.getNavigation().moveTo(this.targetBall, Config.mobSeekSpeed());
@@ -135,6 +147,15 @@ public class MobSeekBallGoal extends Goal {
     }
 
     /** 怪物当前是否处于「需要捡球」状态（普通怪主手无球；掠夺者非球弹药且口袋为空） */
+    /** 纯逻辑：路径是否可用（作者 2026-12-16：空节点不抛 NPE，直接判不可达） */
+    public static boolean isPathUsable(boolean canReach, net.minecraft.world.level.pathfinder.Node end,
+                                       net.minecraft.core.BlockPos ballPos) {
+        if (end == null) {
+            return false;
+        }
+        return canReach || end.asBlockPos().distSqr(ballPos) <= 4.0D;
+    }
+
     static boolean needsBall(Mob mob) {
         if (mob instanceof Pillager pillager) {
             if (Boolean.TRUE.equals(pillager.getExistingDataOrNull(ModAttachments.BALL_AMMO_MOB.get()))) {

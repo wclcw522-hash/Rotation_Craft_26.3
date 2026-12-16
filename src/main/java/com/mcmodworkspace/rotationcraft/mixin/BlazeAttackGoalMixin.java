@@ -8,6 +8,7 @@ import net.minecraft.world.entity.monster.Blaze;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -44,12 +45,16 @@ public abstract class BlazeAttackGoalMixin {
     @Shadow
     private int lastSeen;
 
+    /** 配置的 blazeBurstMin > 3 时，用于把一轮补足到配置发数的独立计数（作者 2026-12-16） */
+    @Unique
+    private int rotationcraft$burstShots;
+
     @Shadow
     private double getFollowDistance() {
         throw new AssertionError();
     }
 
-    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "tick", at = @At("HEAD"), cancellable = true, require = 0)
     private void rotationcraft$blazeBallAttack(CallbackInfo ci) {
         LivingEntity target = this.blaze.getTarget();
         boolean hasLos = target != null && target.isAlive()
@@ -77,6 +82,21 @@ public abstract class BlazeAttackGoalMixin {
             return;
         }
         if (BallMobAI.blazeBagSize(this.blaze) <= 0) {
+            // 作者 2026-12-16：burstMin > 3 时，别让原版在 attackStep 4→5 提前熄火 ——
+            // 把 attackStep 压回 2，让原版继续补烈焰弹，直到本轮独立计数达到 burstMin。
+            // 默认 burstMin = 3 时这一步完全不做，行为与原版 100% 相同。
+            int burstMin = Config.blazeBurstMin();
+            if (burstMin > 3) {
+                if (this.attackStep >= 4) {
+                    if (this.rotationcraft$burstShots < burstMin) {
+                        this.attackStep = 2;
+                    } else {
+                        this.rotationcraft$burstShots = 0;
+                    }
+                } else if (this.attackStep >= 1) {
+                    this.rotationcraft$burstShots++;
+                }
+            }
             return;   // 0 球：原版 / 铁魔法烈焰弹 100% 原样执行
         }
         if (this.attackStep == 0) {
@@ -104,7 +124,7 @@ public abstract class BlazeAttackGoalMixin {
     }
 
     /** 尊重 {@code Config.blazeChargeTicks()}：仅当配置值不是原版 60 时，在 TAIL 调整刚被原版设为 60 的 attackTime */
-    @Inject(method = "tick", at = @At("TAIL"))
+    @Inject(method = "tick", at = @At("TAIL"), require = 0)
     private void rotationcraft$tuneChargeTicks(CallbackInfo ci) {
         int configured = Config.blazeChargeTicks();
         if (configured != 60 && this.attackStep == 1 && this.attackTime == 60) {

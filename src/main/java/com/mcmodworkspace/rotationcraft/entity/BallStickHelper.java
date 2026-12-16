@@ -159,6 +159,8 @@ public final class BallStickHelper {
             return false;
         }
 
+        // 作者 2026-12-16：吸附会把速度清零，先记下碰撞瞬间速度（否则 impactDamage 恒 0）
+        ball.stickImpactSpeed = Math.max(ball.getDeltaMovement().length(), ball.profile().physicalVelocity());
         ball.stickActive = true;
         ball.stickDelayTicks = 10;          // 0.5 秒
         ball.stickHitsRemaining = value;

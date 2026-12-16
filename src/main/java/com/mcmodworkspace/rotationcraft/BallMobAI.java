@@ -35,6 +35,8 @@ import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.projectile.hurtingprojectile.SmallFireball;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.AABB;
@@ -308,6 +310,15 @@ public final class BallMobAI {
     /** 烈焰人攒满 12 球「过载瞬发」的一次性标志（瞬态，不入存档） */
     private static final Set<UUID> BLAZE_OVERLOAD = ConcurrentHashMap.newKeySet();
 
+    /** 怪物蓄力时间戳的合理上限（刻）—— 超过它视为区块重载后的陈旧时间戳（作者 2026-12-16） */
+    private static final int MAX_REASONABLE_CHARGE_TICKS = 200;
+
+    /** 掠夺者多重射击同一 tick 连发的球栈缓存（作者 2026-12-16） */
+    private record PillagerShotCache(int tickCount, ItemStack ammo) {
+    }
+
+    private static final java.util.Map<UUID, PillagerShotCache> PILLAGER_SHOT_CACHE = new HashMap<>();
+
     /**
      * 幻翼捡球的<b>内置冷却</b>（刻）—— 作者 2026-10-14 指定 30 秒。
      *
@@ -350,6 +361,7 @@ public final class BallMobAI {
         PHANTOM_PHASE.clear();
         PHANTOM_LAST_PICKUP.clear();
         BLAZE_OVERLOAD.clear();
+        PILLAGER_SHOT_CACHE.clear();
         RECENT_SHOTS.clear();
         displaySweptOnce = false;
     }
@@ -677,6 +689,10 @@ public final class BallMobAI {
         if (ball.isEmpty()) {
             return ball;
         }
+        // 作者 2026-12-16：苦力怕不接收原版末影珍珠（带珍珠组件的组合球不受影响）
+        if (creeperRejectsBall(mob instanceof Creeper, ball.is(Items.ENDER_PEARL))) {
+            return ItemStack.EMPTY;
+        }
         if (ball.is(ModItems.TIDAL_BALL.get())) {
             if (!(mob instanceof net.minecraft.world.entity.monster.zombie.Drowned)) {
                 return ItemStack.EMPTY;   // 非溺尸：这一发不发，下次生成再抽
@@ -756,9 +772,22 @@ public final class BallMobAI {
         if (BallExtraTraits.isSealed(mob)) {
             return false;
         }
-        // 手上已经拿着东西就腾不出手接
-        if (!mob.getMainHandItem().isEmpty()) {
-            return false;
+        // ===== 按生物类型判断「接球空位」（作者 2026-12-16：持武器怪也能接球）=====
+        if (mob instanceof Blaze blaze) {
+            if (blazeBag(blaze).size() >= Config.blazeMaxBalls()) {
+                return false;   // 球袋已满
+            }
+        } else if (!(mob instanceof Pillager)) {
+            if (mob instanceof Creeper) {
+                if (!mob.getMainHandItem().isEmpty()) {
+                    return false;   // 苦力怕要空手才接
+                }
+                if (creeperRejectsBall(true, ball.getItem().is(Items.ENDER_PEARL))) {
+                    return false;   // 苦力怕拒收原版末影珍珠（作者 2026-12-16）
+                }
+            } else if (BallAmmo.isBall(mob.getMainHandItem())) {
+                return false;   // 已经拿着球了不再重复接（持武器可收进 STASHED_MAINHAND 接球）
+            }
         }
 
         // 【接球】触发概率 —— 按难度读取配置中的接球概率（简单 0.05 / 普通 0.10 / 困难 0.25）
@@ -773,7 +802,11 @@ public final class BallMobAI {
         if (stack.isEmpty()) {
             return false;
         }
-        mob.setItemSlot(EquipmentSlot.MAINHAND, stack);
+        // 统一走 equipBall（作者 2026-12-16）：烈焰人→球袋（满 12 触发过载）/ 掠夺者→口袋 /
+        // 普通怪→暂存原武器并换球 / 苦力怕→主手
+        if (!equipBall(mob, stack, ball)) {
+            return false;
+        }
 
         // 记住是谁扔的，接着蓄力扔回去。
         // 苦力怕也照设 —— 它本来就会追玩家（原版索敌），这条与它的原版行为一致，
@@ -784,6 +817,11 @@ public final class BallMobAI {
         // 这一轮怎么蓄交给 tick 里的统一流程掷概率（30/40/20/10）
         mob.setData(ModAttachments.BALL_CHARGE_END.get(), 0);
         mob.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), -1);
+        // 幻翼接球后进爬升阶段（作者 2026-12-16：避免接球后跳过爬升原地低空投弹）
+        if (mob instanceof Phantom phantom) {
+            PHANTOM_LAST_PICKUP.put(phantom.getUUID(), phantom.tickCount);
+            setPhantomPhase(phantom, PHANTOM_PHASE_CLIMB);
+        }
 
         ball.discard();
         return true;
@@ -855,7 +893,8 @@ public final class BallMobAI {
             }
             if (BallBehavior.isGoldShiny(ball.getItem())
                     && !isGoldLureLocked(ball)
-                    && !isLoyal(ball)) {
+                    && !isLoyal(ball)
+                    && ball.traitFired(BallProjectile.TRAIT_GOLD_SHINY)) {
                 pickUpBall(mob, ball);
                 return;
             }
@@ -1006,10 +1045,18 @@ public final class BallMobAI {
             }
             return;
         }
-        if (!equipBall(mob, stack, null)) {
+        // 作者 2026-12-16：非烈焰人一律只拆 1 颗 —— 绝不把整组掉落球一口吞掉
+        ItemStack single = stack.copyWithCount(1);
+        if (!equipBall(mob, single, null)) {
             return;   // 手里有东西（且不是猪灵交易）→ 不抢
         }
-        dropped.discard();
+        if (dropped.getItem().getCount() <= 1) {
+            dropped.discard();
+        } else {
+            ItemStack rest = dropped.getItem().copy();
+            rest.shrink(1);
+            dropped.setItem(rest);
+        }
     }
 
     /**
@@ -1453,9 +1500,10 @@ public final class BallMobAI {
             return;
         }
         ItemStack ammo = bag.get(0).copy();
-        blaze.setItemSlot(EquipmentSlot.MAINHAND, ammo);
-        int maxLevel = Math.max(1, BallBehavior.profileFor(ammo).chargeLevels());
-        throwBall(blaze, ammo, target, maxLevel / BLAZE_CHARGE_LEVEL_DIVISOR, mobAimDrop(target));
+        // 作者 2026-12-16：不再覆写烈焰人主手（throwBall 直接用传入的 stack 并 shrink）
+        int rawLevels = BallBehavior.profileFor(ammo).chargeLevels();
+        int level = rawLevels <= 0 ? 0 : rawLevels / BLAZE_CHARGE_LEVEL_DIVISOR;
+        throwBall(blaze, ammo, target, level, mobAimDrop(target));
         blazePopBall(blaze);
     }
 
@@ -1672,6 +1720,7 @@ public final class BallMobAI {
                 && !(joinedEntity instanceof Slime)
                 && !(joinedEntity instanceof MagmaCube)
                 && !(joinedEntity instanceof Creaking)
+                && !(joinedEntity instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin)
                 && joinedEntity instanceof net.minecraft.world.entity.PathfinderMob pm) {
             ensureSeekBallGoal(pm);
         }
@@ -1712,9 +1761,23 @@ public final class BallMobAI {
         //
         // 作者原话：「其它掠夺者捡球后不是拿在手上而是放进背包，然后下一次上膛改为捡起的球」。
         // 所以口袋里有球就先打它（取走即清空，一颗一发），没有才回到原来的随机抽。
-        ItemStack ammo = pillagerPocketTake(pillager);
-        if (ammo.isEmpty()) {
-            ammo = randomBallFor(pillager, pillager.getRandom());
+        // 作者 2026-12-16：同一 tick 内的多重射击连发共用同一颗球（缓存球栈副本）——
+        // 否则只有第 1 支箭换成口袋球、后 2 支退回随机球，出现「1 球 + 2 箭」分裂。
+        ItemStack ammo;
+        boolean multishotSide = false;
+        PillagerShotCache shotCache = PILLAGER_SHOT_CACHE.get(pillager.getUUID());
+        if (shotCache != null && shotCache.tickCount() == pillager.tickCount) {
+            ammo = shotCache.ammo().copy();
+            multishotSide = true;
+        } else {
+            ammo = pillagerPocketTake(pillager);
+            if (ammo.isEmpty()) {
+                ammo = randomBallFor(pillager, pillager.getRandom());
+            }
+            if (!ammo.isEmpty()) {
+                PILLAGER_SHOT_CACHE.put(pillager.getUUID(),
+                        new PillagerShotCache(pillager.tickCount, ammo.copy()));
+            }
         }
         if (ammo.isEmpty()) {
             return;
@@ -1723,12 +1786,16 @@ public final class BallMobAI {
         BallProjectile ball = new BallProjectile(level, pillager, ammo);
         ball.setPos(arrow.position());
         ball.setDeltaMovement(arrow.getDeltaMovement());
+        ball.setWeight(BallBehavior.profileFor(ammo).weight());   // 作者 2026-12-16：补上重量（原来漏了）
         ball.setToughness(BallItem.remainingToughness(ammo, BallBehavior.profileFor(ammo).toughness()));
         ball.setBounce(BallBehavior.profileFor(ammo).bounce());
         ball.setFromCrossbow(true);
         // 弩弹药的伤害：基础伤害即可 —— 速度增伤由 impactDamage() 按「击中速度 / 基础物理速度」结算
         ball.setDamage(BallBehavior.profileFor(ammo).damage());
 
+        if (multishotSide) {
+            ball.setMultishotSide(true);   // 附属弹：不刷掉落 / 不重复变形
+        }
         level.addFreshEntity(ball);
         event.setCanceled(true); // 原版那支箭不要了
     }
@@ -1741,6 +1808,28 @@ public final class BallMobAI {
             }
         }
         mob.goalSelector.addGoal(2, new MobSeekBallGoal(mob));
+    }
+
+    /**
+     * 实体离开世界时清理运行态缓存（作者 2026-12-16）：防内存泄漏；
+     * 幻翼还要清定位栏图标，避免脏的 waypointIcon 被写进 NBT。
+     */
+    @SubscribeEvent
+    public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
+        Entity entity = event.getEntity();
+        if (event.getLevel().isClientSide()) {
+            return;
+        }
+        if (entity instanceof Phantom phantom) {
+            PHANTOM_PHASE.remove(phantom.getUUID());
+            PHANTOM_CLIMB_START.remove(phantom.getUUID());
+            PHANTOM_LAST_PICKUP.remove(phantom.getUUID());
+            PhantomLocator.clear(phantom);
+        } else if (entity instanceof Blaze blaze) {
+            BLAZE_OVERLOAD.remove(blaze.getUUID());
+        } else if (entity instanceof Pillager pillager) {
+            PILLAGER_SHOT_CACHE.remove(pillager.getUUID());
+        }
     }
 
     // ===== 蓄力与投掷 =====
@@ -1860,6 +1949,11 @@ public final class BallMobAI {
 
         int now = mob.tickCount;
         Integer end = mob.getExistingDataOrNull(ModAttachments.BALL_CHARGE_END.get());
+        // 作者 2026-12-16：区块重载后 tickCount 归零，陈旧时间戳会让怪物原地罚站 —— 超过合理上限即重置
+        if (end != null && end > 0 && end - mob.tickCount > MAX_REASONABLE_CHARGE_TICKS) {
+            end = 0;
+            mob.setData(ModAttachments.BALL_CHARGE_END.get(), 0);
+        }
         boolean charging = end != null && end > 0;
         boolean hasLos = mob.getSensing().hasLineOfSight(target);
 
@@ -1928,8 +2022,8 @@ public final class BallMobAI {
      * 用实体自己的 tickCount 记时刻，省得处理世界游戏刻长期运行的溢出。</p>
      */
     private static void startCharge(Mob mob, ItemStack stack) {
-        int maxLevel = Math.max(1, BallBehavior.profileFor(stack).chargeLevels());
-        int level = rollChargeLevel(mob, maxLevel);
+        int maxLevel = Math.max(0, BallBehavior.profileFor(stack).chargeLevels());
+        int level = maxLevel <= 0 ? 0 : rollChargeLevel(mob, maxLevel);
         mob.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), level);
         int ticks = level <= 0 ? 0 : BallCharge.ticksForLevel(level);
         mob.setData(ModAttachments.BALL_CHARGE_END.get(), mob.tickCount + ticks);
@@ -1978,6 +2072,31 @@ public final class BallMobAI {
     public static BallProjectile throwBall(Mob mob, ItemStack stack, @Nullable LivingEntity target,
                                            int chargeLevel, double aimDrop, double forwardOffset) {
         Level level = mob.level();
+
+        // ===== 原版雪球：交给原版 Snowball 实体（作者 2026-12-16）=====
+        // 否则它会被当成 BallProjectile 按 DEFAULT 3.0F 结算（一个雪球打出高额伤害）。
+        if (stack.is(Items.SNOWBALL)) {
+            double sx = mob.getX();
+            double sy = mob.getY() + mob.getBbHeight() * 2.0D / 3.0D;
+            double sz = mob.getZ();
+            net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball snowball =
+                    new net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball(
+                            level, mob, stack.copyWithCount(1));
+            snowball.setPos(sx, sy, sz);
+            if (target != null) {
+                double dx = target.getX() - sx;
+                double dy = target.getEyeY() - aimDrop - sy;
+                double dz = target.getZ() - sz;
+                snowball.shoot(dx, dy, dz, 1.5F, 1.0F);
+            } else {
+                snowball.shootFromRotation(mob, mob.getXRot(), mob.getYRot(), 0.0F, 1.5F, 1.0F);
+            }
+            level.addFreshEntity(snowball);
+            stack.shrink(1);
+            level.playSound(null, sx, sy, sz,
+                    SoundEvents.SNOWBALL_THROW, SoundSource.NEUTRAL, 0.5F, 1.0F);
+            return null;
+        }
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
 
         // 起点：落在「自己（爆炸中心）→ 目标」这条**连线**上，朝目标方向挪 forwardOffset 格。
@@ -2104,10 +2223,13 @@ public final class BallMobAI {
         }
         LivingEntity target = phantom.getTarget();
         if (target == null || !target.isAlive()) {
-            // 作者 2026-12-16：无目标时把残留的定位栏状态收掉（重置为普通会自动走 PhantomLocator.clear）
             int phaseNow = phantomPhase(phantom);
-            boolean hasBallNow = BallAmmo.isBall(hand) || BallAmmo.isBall(phantom.getMainHandItem());
-            if ((phaseNow == PHANTOM_PHASE_CLIMB || phaseNow == PHANTOM_PHASE_BOMB) && !hasBallNow) {
+            if (phaseNow == PHANTOM_PHASE_RETREAT) {
+                // 作者 2026-12-16：撤退阶段丢目标 → 直接回普通，别永远卡在撤退
+                setPhantomPhase(phantom, PHANTOM_PHASE_NORMAL);
+            } else if (phaseNow == PHANTOM_PHASE_CLIMB || phaseNow == PHANTOM_PHASE_BOMB) {
+                // 作者 2026-12-16：失去目标一律回普通（自动 PhantomLocator.clear 撤掉定位栏图标，
+                // 不管手里还有没有球；重新锁定玩家后会自然重进投弹流程并恢复定位栏）
                 setPhantomPhase(phantom, PHANTOM_PHASE_NORMAL);
             }
             return;
@@ -2125,6 +2247,11 @@ public final class BallMobAI {
         if ((phase == PHANTOM_PHASE_CLIMB || phase == PHANTOM_PHASE_BOMB) && !hasBall) {
             setPhantomPhase(phantom, PHANTOM_PHASE_NORMAL);
             phase = PHANTOM_PHASE_NORMAL;
+        }
+
+        // 作者 2026-12-16：拿球爬升 / 俯冲期间不受伤害打断（每刻把 hurtTime 清零）
+        if (phase == PHANTOM_PHASE_CLIMB || phase == PHANTOM_PHASE_BOMB) {
+            phantom.hurtTime = 0;
         }
         // 自愈兜底（作者 2026-12-16）：爬升/投弹阶段若缺少定位栏广播距离修饰符，补一次 sync
         if ((phase == PHANTOM_PHASE_CLIMB || phase == PHANTOM_PHASE_BOMB) && phantom.tickCount > 0) {
@@ -2172,18 +2299,19 @@ public final class BallMobAI {
                 //   · 准度：不瞄玩家**现在**的位置，改瞄「再过 PHANTOM_LEAD_TICKS 刻的位置」。
                 //     俯冲时球是高速接近目标的，按当前位置瞄会**系统性地落在人后面**。
                 if (thrown != null) {
+                    double factor = 1.0D
+                            + phantom.getDeltaMovement().length() * Config.phantomSpeedBonus();
+                    double boosted = thrown.getDeltaMovement().length() * factor;
+                    // 作者 2026-12-16：提前量按实际球速动态计算（原来写死 8 刻，高速球会严重超前打偏）
+                    double flightTicks = Math.min(Config.phantomLeadTicks(),
+                            phantom.distanceTo(target) / Math.max(0.5D, boosted));
                     Vec3 aimAt = target.position()
                             .add(0.0D, target.getBbHeight() * 0.5D, 0.0D)
-                            .add(target.getDeltaMovement().scale(Config.phantomLeadTicks()));
+                            .add(target.getDeltaMovement().scale(flightTicks));
                     Vec3 dir = aimAt.subtract(thrown.position());
                     if (dir.lengthSqr() > 1.0E-4D) {
-                        double factor = 1.0D
-                                + phantom.getDeltaMovement().length() * Config.phantomSpeedBonus();
-                        double boosted = thrown.getDeltaMovement().length() * factor;
+                        // 先算好加速后的速度与方向再一次性写入（减少客户端初帧速度跳变）
                         thrown.setDeltaMovement(dir.normalize().scale(boosted));
-                        // 伤害不用补：投掷时只设基础值，
-                        // factor 已经乘进球速，命中时 impactDamage() 会自动吃到这一份
-                        // （作者 2026-12-08 改口径：伤害统一由速度比结算，不再各处预乘）
                     }
                 }
                 // ⚠️ 扔完进**撤退阶段**、不是直接回普通 ——
@@ -2353,6 +2481,9 @@ public final class BallMobAI {
      * 不是诱饵窗口内的金球；远距主动寻球（forLongRangeSeek）时再排除高速飞行的球。
      */
     public static boolean isCollectibleBallEntity(Mob mob, BallProjectile ball, boolean forLongRangeSeek) {
+        if (creeperRejectsBall(mob instanceof Creeper, ball.getItem().is(Items.ENDER_PEARL))) {
+            return false;   // 苦力怕拒收原版末影珍珠（作者 2026-12-16）
+        }
         boolean fast = ball.getDeltaMovement().lengthSqr() > 0.35D * 0.35D;
         return isCollectibleBallState(
                 ball.isAlive(),
@@ -2363,6 +2494,11 @@ public final class BallMobAI {
                 fast,
                 forLongRangeSeek);
     }
+    /** 纯逻辑：苦力怕是否拒收这颗球（作者 2026-12-16：仅原版末影珍珠；带珍珠组件的组合球不受影响） */
+    public static boolean creeperRejectsBall(boolean mobIsCreeper, boolean stackIsVanillaEnderPearl) {
+        return mobIsCreeper && stackIsVanillaEnderPearl;
+    }
+
 
     /** 纯逻辑版可捡球过滤规则（便于单测） */
     public static boolean isCollectibleBallState(boolean alive, boolean flailHead, boolean sameOwner,
@@ -2376,6 +2512,9 @@ public final class BallMobAI {
 
     /** 统一掉落物球过滤 */
     public static boolean isCollectibleDroppedBall(Mob mob, ItemEntity item) {
+        if (creeperRejectsBall(mob instanceof Creeper, item.getItem().is(Items.ENDER_PEARL))) {
+            return false;   // 苦力怕拒收原版末影珍珠（作者 2026-12-16）
+        }
         return item.isAlive() && BallAmmo.isBall(item.getItem()) && !isPiglinIgnoredFor(mob, item);
     }
 
@@ -2472,11 +2611,27 @@ public final class BallMobAI {
 
         int now = creaking.tickCount;
         Integer end = creaking.getExistingDataOrNull(ModAttachments.BALL_CHARGE_END.get());
+        // 作者 2026-12-16：区块重载后的陈旧时间戳保护
+        if (end != null && end > 0 && end - now > MAX_REASONABLE_CHARGE_TICKS) {
+            end = 0;
+            creaking.setData(ModAttachments.BALL_CHARGE_END.get(), 0);
+        }
+        boolean charging = end != null && end > 0;
+        // 作者 2026-12-16：与普通怪对齐 —— 没视线不蓄力、到出手刻没视线则重置，不隔墙盲扔
+        boolean hasLos = creaking.getSensing().hasLineOfSight(target);
+        if (!hasLos) {
+            if (charging && now >= end) {
+                creaking.setData(ModAttachments.BALL_CHARGE_END.get(), 0);
+                creaking.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), -1);
+            }
+            return;
+        }
 
-        // 还没开始蓄 → 定下这一轮：固定 1 秒、等级 = 最大蓄力 × 2
-        if (end == null || end <= 0) {
-            int maxLevel = Math.max(1, BallBehavior.profileFor(hand).chargeLevels());
-            creaking.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), maxLevel * Config.creakingChargeLevelTimes());
+        // 还没开始蓄 → 定下这一轮：固定 1 秒、等级 = 最大蓄力 × 2（不可蓄力球 → 0 级）
+        if (!charging) {
+            int maxLevel = Math.max(0, BallBehavior.profileFor(hand).chargeLevels());
+            creaking.setData(ModAttachments.BALL_CHARGE_LEVEL.get(),
+                    maxLevel <= 0 ? 0 : maxLevel * Config.creakingChargeLevelTimes());
             creaking.setData(ModAttachments.BALL_CHARGE_END.get(), now + Config.creakingChargeTicks());
             return;
         }

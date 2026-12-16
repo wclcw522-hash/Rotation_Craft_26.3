@@ -106,7 +106,6 @@ public final class CreeperBallBehavior {
 
     public static void clearRuntimeCaches() {
         HEAD_ICON_IDS.clear();
-        PEARL_TARGET.clear();
     }
 
     /** 图标标签的前缀，后面接苦力怕的 UUID */
@@ -158,6 +157,7 @@ public final class CreeperBallBehavior {
         // 【苦力怕死亡 -> 头顶的球立刻消失】（作者 2026-10-09 反馈）
         if (!creeper.isAlive() || creeper.isRemoved()) {
             removeHeadIcon(creeper);
+            return;   // 作者 2026-12-16：死亡动画期间不再继续甩球
         }
         ItemStack hand = creeper.getMainHandItem();
         boolean holdingBall = BallAmmo.isBall(hand);
@@ -169,8 +169,8 @@ public final class CreeperBallBehavior {
         //   爆炸前扔出珍珠 → 自己进入冻结状态 → 珍珠落地后瞬移过去 → 立刻爆炸。
         // 因为末影珍珠也在 #rotation_craft:balls 标签里（原版物品算作球），
         // 所以必须**在通用持球逻辑之前**先判出来，否则它会走成普通扔球。
-        if (holdingBall && hand.is(Items.ENDER_PEARL)) {
-            pearlCreeperTick(creeper);
+        // 作者 2026-12-16：苦力怕不再走末影珍珠玩法 —— 主手被硬塞原版末影珍珠时直接忽略
+        if (hand.is(Items.ENDER_PEARL)) {
             return;
         }
 
@@ -264,176 +264,6 @@ public final class CreeperBallBehavior {
         return true;
     }
 
-    // ===== 末影珍珠苦力怕 =====
-
-    /**
-     * 已扔出末影珍珠、正在等瞬移的苦力怕。
-     *
-     * <p>打这个标记的苦力怕处于<b>冻结状态</b>：AI 关掉、速度清零，
-     * 直到珍珠落地把它带过去、并立即引爆。</p>
-     */
-    public static final String PEARL_BLAST_TAG = "rotation_craft:pearl_blast";
-
-    /**
-     * 原版苦力怕的爆炸半径。
-     *
-     * <p>{@code Creeper.explosionRadius} 是 private，取不到，所以按原版数值写死 3.0。
-     * 作者指定珍珠那一炸要「原版威力」，指的就是这个。</p>
-     */
-    private static final float CREEPER_EXPLOSION_RADIUS = 3.0F;
-
-    /**
-     * 每只「正在等瞬移」的苦力怕，对应的珍珠最后位置。
-     *
-     * <p>为什么要记：珍珠落地那一刻原版会把它 {@code discard()} 掉，
-     * 之后它的坐标就问不到了 —— 而苦力怕要瞬移的正是那个落点。
-     * 所以在珍珠还活着的每一刻把位置抄下来，等它消失时用。</p>
-     */
-    /**
-     * 苦力怕 UUID → 它扔出的末影珍珠要飞向哪儿。
-     *
-     * <p>⚠️ 这是个**无上界**的 Map —— 每只扔过珍珠的苦力怕都会留一条，
-     * 而且只在「珍珠落地」时才移除；苦力怕被提前杀掉就永远留着。
-     * 用 LRU 限住（顺带避免区块反复加载时越堆越多）。</p>
-     */
-    private static final int PEARL_TARGET_CAPACITY = 128;
-
-    private static final Map<UUID, Vec3> PEARL_TARGET =
-            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(32, 0.75F, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<UUID, Vec3> eldest) {
-                    return size() > PEARL_TARGET_CAPACITY;
-                }
-            });
-
-    /**
-     * 末影珍珠苦力怕的每刻逻辑。
-     *
-     * <p>两条路：还没扔 → 等膨胀到临界点就扔珍珠并冻结；已经扔了 → 冻结着等瞬移
-     * （真正的瞬移与引爆由 {@link #onPearlGone} 在珍珠消失时接手）。</p>
-     */
-    private static void pearlCreeperTick(Creeper creeper) {
-        if (!creeper.entityTags().contains(PEARL_BLAST_TAG)) {
-            // 还没扔：维持引信（和普通持球苦力怕同一条规矩 —— 每刻确认它稳定为 1）
-            LivingEntity target = creeper.getTarget();
-            if (target != null && target.isAlive()
-                    && creeper.getSwelling(0.0F) > 0.0F && creeper.getSwellDir() != 1) {
-                creeper.setSwellDir(1);
-            }
-            ensureHeadIcon(creeper, creeper.getMainHandItem());
-
-            if (creeper.getSwelling(0.0F) >= THROW_AT_SWELLING) {
-                throwPearlOut(creeper);
-            }
-            return;
-        }
-
-        // 已经扔出去了：冻结等瞬移。
-        // 反复按引信 —— 冻结期间原版 AI 不会再管引信，不按它就会自己消下去。
-        if (creeper.getSwellDir() != 1) {
-            creeper.setSwellDir(1);
-        }
-        creeper.setDeltaMovement(Vec3.ZERO);
-    }
-
-    /**
-     * 把末影珍珠朝目标扔出去，然后让苦力怕进入冻结状态。
-     *
-     * <p>用原版 {@code ThrownEnderpearl}，但<b>不能指望它把苦力怕带过去</b> ——
-     * 原版那颗珍珠只对玩家生效（{@code isAllowedToTeleportOwner} 里只认 {@code ServerPlayer}），
-     * 怪物扔出去的珍珠落地只会消失。所以瞬移由本模组自己算，
-     * 这里只需要一颗「会飞、会落地消失」的珍珠，以及记下它的落点。</p>
-     */
-    private static void throwPearlOut(Creeper creeper) {
-        LivingEntity target = creeper.getTarget();
-        if (target == null || !target.isAlive()) {
-            return;   // 没目标就不扔（和普通持球苦力怕同一条判据）
-        }
-
-        removeHeadIcon(creeper);
-
-        ThrownEnderpearl pearl = new ThrownEnderpearl(creeper.level(), creeper,
-                new ItemStack(Items.ENDER_PEARL));
-
-        // 瞄目标上三分之一处，和普通扔球的瞄法保持一致
-        double aimY = target.getY() + target.getBbHeight() * 2.0D / 3.0D;
-        double dx = target.getX() - creeper.getX();
-        double dy = aimY - (creeper.getEyeY() + 0.1D);
-        double dz = target.getZ() - creeper.getZ();
-        pearl.shoot(dx, dy, dz, 1.5F, 1.0F);
-        pearl.setPos(creeper.getX(), creeper.getEyeY() + 0.1D, creeper.getZ());
-        creeper.level().addFreshEntity(pearl);
-
-        // 珍珠没了（手就空了）
-        creeper.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-
-        // 进入冻结状态：关 AI、清速度，等珍珠落地的信号
-        creeper.addTag(PEARL_BLAST_TAG);
-        PEARL_TARGET.put(creeper.getUUID(), creeper.position());
-        creeper.setNoAi(true);
-        creeper.setDeltaMovement(Vec3.ZERO);
-        // 冻结期间原版 CreeperSwellGoal 不会再点火，所以引信由 pearlCreeperTick 每刻顶着
-        creeper.setSwellDir(1);
-    }
-
-    /** 珍珠还在飞的时候，持续抄下它的位置 —— 等它消失时苦力怕要瞬移到那儿 */
-    @SubscribeEvent
-    public static void onPearlTick(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ThrownEnderpearl pearl) || pearl.level().isClientSide()) {
-            return;
-        }
-        if (pearl.getOwner() instanceof Creeper creeper
-                && creeper.entityTags().contains(PEARL_BLAST_TAG)) {
-            PEARL_TARGET.put(creeper.getUUID(), pearl.position());
-        }
-    }
-
-    /**
-     * 珍珠消失（落地 / 撞到东西）→ 苦力怕瞬移过去并<b>立刻爆炸</b>。
-     *
-     * <p>爆炸规格（作者指定）：<b>原版威力、但不破坏方块</b> ——
-     * 也就是 {@link Level.ExplosionInteraction#NONE}。原版苦力怕那一炸在
-     * {@link #onExplosionStart} 里被换成了特制参数（伤害 10%、冲击 5 倍），
-     * 那是给「持球苦力怕」的；珍珠这一炸要的是原版伤害，所以不走那条路，
-     * 直接在这里原地引爆。</p>
-     */
-    @SubscribeEvent
-    public static void onPearlGone(EntityLeaveLevelEvent event) {
-        if (!(event.getEntity() instanceof ThrownEnderpearl pearl)) {
-            return;
-        }
-        if (!(pearl.level() instanceof ServerLevel level)) {
-            return;
-        }
-        net.minecraft.world.entity.Entity.RemovalReason reason = pearl.getRemovalReason();
-        if (reason == null || !reason.shouldDestroy()) {
-            return;
-        }
-        if (!(pearl.getOwner() instanceof Creeper creeper)) {
-            return;
-        }
-        if (!creeper.entityTags().contains(PEARL_BLAST_TAG)) {
-            return;
-        }
-
-        creeper.removeTag(PEARL_BLAST_TAG);
-        Vec3 arrival = PEARL_TARGET.remove(creeper.getUUID());
-        final Vec3 targetPos = (arrival != null) ? arrival : pearl.position();
-
-        // 延后到实体遍历结束后执行传送、爆炸与移除，避免 EntityLeaveLevelEvent 遍历中增删实体引发 CME
-        level.getServer().execute(() -> {
-            if (!creeper.isAlive() || creeper.isRemoved() || creeper.level() != level) {
-                return;
-            }
-            creeper.teleportTo(targetPos.x, targetPos.y, targetPos.z);
-            creeper.setNoAi(false);
-            creeper.setDeltaMovement(Vec3.ZERO);
-            level.explode(creeper, targetPos.x, targetPos.y, targetPos.z,
-                    Config.creeperExplosionRadius(), Level.ExplosionInteraction.NONE);
-            creeper.discard();
-        });
-    }
-
     // ===== 爆炸：拦下原版那一炸，换成特制参数重放 =====
 
     /**
@@ -480,9 +310,10 @@ public final class CreeperBallBehavior {
 
         // 把原版那一炸拦下来。注意：这只挡掉「爆炸本身」，
         // explodeCreeper() 后面的 spawnLingeringCloud / discard 等收尾照常走完。
+        removeHeadIcon(creeper);   // 作者 2026-12-16：爆炸前先清头顶图标，避免孤儿图标滞留
         event.setCanceled(true);
 
-        float radius = creeper.isPowered() ? 6.0F : 3.0F;
+        float radius = Config.creeperExplosionRadius() * (creeper.isPowered() ? 2.0F : 1.0F);   // 作者 2026-12-16：统一走配置，保留高压 ×2
         replayingBallBlast = true;
         try {
             RotationCraft.LOGGER.debug("[ball] 持球苦力怕特制爆炸：伤害×0.1、冲击×5（半径 {}）", radius);
@@ -674,6 +505,9 @@ public final class CreeperBallBehavior {
         for (BallProjectile ball : level.getEntitiesOfClass(BallProjectile.class, box)) {
             Vec3 delta = new Vec3(ball.getX() - cx, ball.getY() - cy, ball.getZ() - cz);
             double dist = delta.length();
+            if (dist >= reach) {
+                continue;   // 作者 2026-12-16：超距球直接跳过（绝不定死在半空）
+            }
             if (dist < 0.05D) {
                 // 球几乎就压在爆心上：这时「从爆心指向球」的方向是没有意义的（长度接近 0），
                 // 早先用的是「向上」兜底 —— 结果就是球被顶得垂直冲天（作者反馈的「球上天了」）。
@@ -716,6 +550,7 @@ public final class CreeperBallBehavior {
             // 再压一次只会让球朝地面偏（原来那套 maxVy 是给「爆心→球」兜底时加的）
             double vy = direction.y * strength + strength * 0.10D;
 
+            ball.setSettled(false);   // 作者 2026-12-16：静止在地上的球也要能被炸飞
             double before = ball.getDeltaMovement().length();
             ball.setDeltaMovement(direction.x * strength, vy, direction.z * strength);
 
