@@ -189,6 +189,7 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue PHANTOM_BOMB_ACCEL;
     private static final ModConfigSpec.DoubleValue PHANTOM_BOMB_MIN_SPEED;
     private static final ModConfigSpec.DoubleValue PHANTOM_BOMB_MAX_SPEED;
+    private static final ModConfigSpec.DoubleValue PHANTOM_LOCATOR_RANGE;
 
     // 瞄准补偿（怪物投球）
     private static final ModConfigSpec.DoubleValue AIM_DROP_RATIO;
@@ -635,6 +636,8 @@ public final class Config {
                 .defineInRange("bombMinSpeed", 0.35D, 0.0D, 64.0D);
         PHANTOM_BOMB_MAX_SPEED = b.comment("投弹速度上限")
                 .defineInRange("bombMaxSpeed", 3.0D, 0.0D, 64.0D);
+        PHANTOM_LOCATOR_RANGE = b.comment("幻翼持球/俯冲时在定位栏显示方位的最大广播距离（格），设为 0 关闭")
+                .defineInRange("phantomLocatorRange", 128.0D, 0.0D, 512.0D);
         b.pop();
 
         b.comment("苦力怕").push("creeper");
@@ -1054,6 +1057,7 @@ public final class Config {
     public static double phantomBombAccel() { return PHANTOM_BOMB_ACCEL.get(); }
     public static double phantomBombMinSpeed() { return PHANTOM_BOMB_MIN_SPEED.get(); }
     public static double phantomBombMaxSpeed() { return PHANTOM_BOMB_MAX_SPEED.get(); }
+    public static double phantomLocatorRange() { return PHANTOM_LOCATOR_RANGE.get(); }
 
     public static double aimDropRatio() { return AIM_DROP_RATIO.get(); }
     public static double aimLiftBase() { return AIM_LIFT_BASE.get(); }

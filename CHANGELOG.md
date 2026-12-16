@@ -5,6 +5,45 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.41 —— 幻翼持球 / 俯冲投弹 定位栏方位指示（2026-12-16）
+
+### 一、新增 `PhantomLocator`（双端安全，无 `net.minecraft.client.*`）
+
+- `STYLE_NORMAL` / `STYLE_DIVING`（`ResourceKey.create(WaypointStyleAssets.ROOT_ID, rotation_craft:phantom_head / phantom_head_diving)`）；
+- `LOCATOR_RANGE_MODIFIER_ID`（`rotation_craft:phantom_ball_locator`）、`WHITE_COLOR = Optional.of(0xFFFFFFFF)`（纯白，防原版 LocatorBar 按 UUID 哈希随机染色）；
+- `isPhantomStyle(ResourceKey<WaypointStyleAsset>)`；
+- `clampOffscreenAngle(double)` 纯函数：NaN / 视野内（`-60 < angle <= 60`）→ NaN（跳过），其余钳到 ±60；
+- `sync(Phantom, phase)`：非 ServerLevel 返回；`range = Config.phantomLocatorRange()`；`range <= 0` 或 phase 非 CLIMB/BOMB → `clear`；目标样式 BOMB ? DIVING : NORMAL；缺修饰符 / 值变 / icon.style / color 不一致 → `manager.untrackWaypoint` → `icon.style = targetStyle; icon.color = WHITE_COLOR;` → `attr.addOrUpdateTransientModifier(new AttributeModifier(ID, range, ADD_VALUE))` → `isTransmittingWaypoint()` 时 `trackWaypoint`；
+- `clear(Phantom)`：untrack → 移除 modifier → icon 重置 `WaypointStyleAssets.DEFAULT` + `Optional.empty()`。
+
+### 二、接入 `BallMobAI` 幻翼状态机
+
+- `setPhantomPhase` 末尾统一 `PhantomLocator.sync(phantom, phase)`；
+- `phantomBallTick`：`target == null || !target.isAlive()` 时，若 phase 为 CLIMB/BOMB 且无球 → `setPhantomPhase(NORMAL)`（自动 clear）；phase CLIMB/BOMB 且 `tickCount > 0` 时若缺 `LOCATOR_RANGE_MODIFIER_ID` → 补一次 `sync`；
+- `onMobDeath`：`Phantom` 死亡时额外 `PhantomLocator.clear(phantom)`。
+
+### 三、配置 `mob.phantom.phantomLocatorRange`
+
+- `DoubleValue`，默认 **128.0D**，范围 0.0D ~ 512.0D，注释「幻翼持球/俯冲时在定位栏显示方位的最大广播距离（格），设为 0 关闭」；getter `Config.phantomLocatorRange()`。
+
+### 四、客户端 `LocatorBarMixin`（视野外贴最左 / 最右）
+
+- `@Mixin(LocatorBar.class)`，`@Inject(method = "extractRenderState", at = @At("TAIL"))`；
+- 只处理 `PhantomLocator.isPhantomStyle(icon.style)` 的点（原版玩家 / 其它模组路径点不碰），跳过自身 UUID；
+- `angle = waypoint.yawAngleToCamera(...)` → `clampOffscreenAngle`（NaN 跳过）→ 原版坐标公式 `Mth.ceil((guiWidth - 9)/2) + Mth.floor(clamped * 173 / 2 / 60)`，`blitSprite(GUI_TEXTURED, style.sprite(dist), x, top - 2, 9, 9, color)`；
+- 复用原版仰角箭头：`pitchDirectionToCamera(level, gameRenderer, ...)` → `locator_bar_arrow_up` / `down`（`yOffset = ∓6`，`7×5`）；
+- `rotation_craft.mixins.json` 的 `client` 数组新增 `"client.LocatorBarMixin"`。
+
+### 五、资源
+
+- 两张 18×18 头像 PNG 已由作者落盘（未覆盖、未重新生成）；
+- 新增 `assets/rotation_craft/waypoint_style/phantom_head.json` 与 `phantom_head_diving.json`（`sprites: ["rotation_craft:phantom_head(_diving)"]`）。
+
+### 六、验证
+
+- `gradle test` **67 用例全绿**（新增 `PhantomLocatorTest` 2 例：isPhantomStyle / 视野外钳位 `-170→-60`、`-60→-60`、`+120→+60`、NaN 跳过）；`gradle build` 零错误。
+
+**未实机核验**：幻翼捡球 → 头像出现（高空带向上箭头、无随机染色）→ 俯冲切红描边头像 → 转身背对时贴最左 / 最右端 → 投弹完 / 死亡后立即消失。
 ## 1.2.3.40 —— 全模组耐久系统统一接入原版耐久接口（2026-12-16）
 
 ### 一、`BallItem` / `ComboBallItem` 接入 NeoForge 标准耐久钩子

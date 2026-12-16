@@ -356,6 +356,7 @@ public final class BallMobAI {
                 PHANTOM_CLIMB_START.put(phantom.getUUID(), phantom.tickCount);
             }
         }
+        PhantomLocator.sync(phantom, phase);   // 定位栏方位指示（作者 2026-12-16）
     }
     /**
      * 【幻翼】爬升 / 投弹期间**不许攻击玩家**（作者 2026-10-11 指定）。
@@ -1537,6 +1538,7 @@ public final class BallMobAI {
             PHANTOM_CLIMB_START.remove(mob.getUUID());
             PHANTOM_PHASE.remove(mob.getUUID());
             PHANTOM_LAST_PICKUP.remove(mob.getUUID());
+            PhantomLocator.clear((Phantom) mob);   // 死亡即清定位栏（作者 2026-12-16）
         }
 
         // 【烈焰人】球袋里的球掉出来（它不走主手，onMobDeath 里那条「暂存」管不到它）
@@ -2065,6 +2067,12 @@ public final class BallMobAI {
         }
         LivingEntity target = phantom.getTarget();
         if (target == null || !target.isAlive()) {
+            // 作者 2026-12-16：无目标时把残留的定位栏状态收掉（重置为普通会自动走 PhantomLocator.clear）
+            int phaseNow = phantomPhase(phantom);
+            boolean hasBallNow = BallAmmo.isBall(hand) || BallAmmo.isBall(phantom.getMainHandItem());
+            if ((phaseNow == PHANTOM_PHASE_CLIMB || phaseNow == PHANTOM_PHASE_BOMB) && !hasBallNow) {
+                setPhantomPhase(phantom, PHANTOM_PHASE_NORMAL);
+            }
             return;
         }
         boolean diving = phantomIsDiving(phantom, target);
@@ -2080,6 +2088,13 @@ public final class BallMobAI {
         if ((phase == PHANTOM_PHASE_CLIMB || phase == PHANTOM_PHASE_BOMB) && !hasBall) {
             setPhantomPhase(phantom, PHANTOM_PHASE_NORMAL);
             phase = PHANTOM_PHASE_NORMAL;
+        }
+        // 自愈兜底（作者 2026-12-16）：爬升/投弹阶段若缺少定位栏广播距离修饰符，补一次 sync
+        if ((phase == PHANTOM_PHASE_CLIMB || phase == PHANTOM_PHASE_BOMB) && phantom.tickCount > 0) {
+            var wpAttr = phantom.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.WAYPOINT_TRANSMIT_RANGE);
+            if (wpAttr == null || wpAttr.getModifier(PhantomLocator.LOCATOR_RANGE_MODIFIER_ID) == null) {
+                PhantomLocator.sync(phantom, phase);
+            }
         }
 
         // ===== 阶段 2：投弹俯冲（作者 2026-10-11 指定）=====

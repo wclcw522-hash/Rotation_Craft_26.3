@@ -12,7 +12,7 @@
     "PiglinMixin", "ItemStackDurabilityMixin"
   ],
   "client": [
-    "LocalPlayerMixin", "client.WolfRenderStateMixin", "client.WolfRendererMixin", "client.WolfModelMixin", "client.AdvancementToastMixin", "client.EntityGlowingColorMixin"
+    "LocalPlayerMixin", "client.WolfRenderStateMixin", "client.WolfRendererMixin", "client.WolfModelMixin", "client.AdvancementToastMixin", "client.EntityGlowingColorMixin", "client.LocatorBarMixin"
   ],
   "injectors": {
     "defaultRequire": 1
