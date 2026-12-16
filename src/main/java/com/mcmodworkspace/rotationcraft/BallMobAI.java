@@ -689,10 +689,6 @@ public final class BallMobAI {
         if (ball.isEmpty()) {
             return ball;
         }
-        // 作者 2026-12-16：苦力怕不接收原版末影珍珠（带珍珠组件的组合球不受影响）
-        if (creeperRejectsBall(mob instanceof Creeper, ball.is(Items.ENDER_PEARL))) {
-            return ItemStack.EMPTY;
-        }
         if (ball.is(ModItems.TIDAL_BALL.get())) {
             if (!(mob instanceof net.minecraft.world.entity.monster.zombie.Drowned)) {
                 return ItemStack.EMPTY;   // 非溺尸：这一发不发，下次生成再抽
@@ -781,9 +777,6 @@ public final class BallMobAI {
             if (mob instanceof Creeper) {
                 if (!mob.getMainHandItem().isEmpty()) {
                     return false;   // 苦力怕要空手才接
-                }
-                if (creeperRejectsBall(true, ball.getItem().is(Items.ENDER_PEARL))) {
-                    return false;   // 苦力怕拒收原版末影珍珠（作者 2026-12-16）
                 }
             } else if (BallAmmo.isBall(mob.getMainHandItem())) {
                 return false;   // 已经拿着球了不再重复接（持武器可收进 STASHED_MAINHAND 接球）
@@ -1046,7 +1039,7 @@ public final class BallMobAI {
             return;
         }
         // 作者 2026-12-16：非烈焰人一律只拆 1 颗 —— 绝不把整组掉落球一口吞掉
-        ItemStack single = stack.copyWithCount(1);
+        ItemStack single = stack.copyWithCount(droppedPickSingleCount(stack.getCount()));
         if (!equipBall(mob, single, null)) {
             return;   // 手里有东西（且不是猪灵交易）→ 不抢
         }
@@ -2481,9 +2474,6 @@ public final class BallMobAI {
      * 不是诱饵窗口内的金球；远距主动寻球（forLongRangeSeek）时再排除高速飞行的球。
      */
     public static boolean isCollectibleBallEntity(Mob mob, BallProjectile ball, boolean forLongRangeSeek) {
-        if (creeperRejectsBall(mob instanceof Creeper, ball.getItem().is(Items.ENDER_PEARL))) {
-            return false;   // 苦力怕拒收原版末影珍珠（作者 2026-12-16）
-        }
         boolean fast = ball.getDeltaMovement().lengthSqr() > 0.35D * 0.35D;
         return isCollectibleBallState(
                 ball.isAlive(),
@@ -2494,10 +2484,11 @@ public final class BallMobAI {
                 fast,
                 forLongRangeSeek);
     }
-    /** 纯逻辑：苦力怕是否拒收这颗球（作者 2026-12-16：仅原版末影珍珠；带珍珠组件的组合球不受影响） */
-    public static boolean creeperRejectsBall(boolean mobIsCreeper, boolean stackIsVanillaEnderPearl) {
-        return mobIsCreeper && stackIsVanillaEnderPearl;
+    /** 纯逻辑：掉落球单颗拆分拾取时取走的数量（作者 2026-12-16：永远只取 1 颗，剩的留在地上） */
+    public static int droppedPickSingleCount(int stackCount) {
+        return stackCount > 0 ? 1 : 0;
     }
+
 
 
     /** 纯逻辑版可捡球过滤规则（便于单测） */
@@ -2512,9 +2503,6 @@ public final class BallMobAI {
 
     /** 统一掉落物球过滤 */
     public static boolean isCollectibleDroppedBall(Mob mob, ItemEntity item) {
-        if (creeperRejectsBall(mob instanceof Creeper, item.getItem().is(Items.ENDER_PEARL))) {
-            return false;   // 苦力怕拒收原版末影珍珠（作者 2026-12-16）
-        }
         return item.isAlive() && BallAmmo.isBall(item.getItem()) && !isPiglinIgnoredFor(mob, item);
     }
 

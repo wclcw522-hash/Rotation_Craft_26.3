@@ -10,6 +10,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -106,6 +110,7 @@ public final class CreeperBallBehavior {
 
     public static void clearRuntimeCaches() {
         HEAD_ICON_IDS.clear();
+        PEARL_PENDING.clear();
     }
 
     /** 图标标签的前缀，后面接苦力怕的 UUID */
@@ -118,6 +123,24 @@ public final class CreeperBallBehavior {
      * 等到爆炸那一刻手上是空的。所以状态得提前记在实体上。</p>
      */
     public static final String BALL_BLAST_TAG = "rotation_craft:ball_blast";
+
+    // ===== 末影珍珠苦力怕（作者 2026-10-07 指定；2026-12-16 恢复并优化）=====
+
+    /** 已扔出珍珠、正在冻结等待落地的苦力怕标记 */
+    public static final String PEARL_BLAST_TAG = "rotation_craft:pearl_blast";
+
+    /** 苦力怕扔出的那颗末影珍珠的标记 */
+    private static final String PEARL_PROJECTILE_TAG = "rotation_craft:pearl_projectile";
+
+    /** 冻结等待上限（刻 = 5 秒）：超时即解冻，不变成木桩（作者 2026-12-16） */
+    private static final int PEARL_WAIT_TIMEOUT_TICKS = 100;
+
+    /** 等待珍珠落地的记录：苦力怕 UUID → (珍珠 UUID, 开始等待的世界游戏刻) */
+    private record PearlPending(java.util.UUID pearlUuid, long startGameTime) {
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<java.util.UUID, PearlPending> PEARL_PENDING =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * 爆炸推球的力度 —— <b>手扔速度的 5 倍</b>（作者 2026-10-07 指定）。
@@ -157,20 +180,24 @@ public final class CreeperBallBehavior {
         // 【苦力怕死亡 -> 头顶的球立刻消失】（作者 2026-10-09 反馈）
         if (!creeper.isAlive() || creeper.isRemoved()) {
             removeHeadIcon(creeper);
+            cleanupPearlPending(creeper);
             return;   // 作者 2026-12-16：死亡动画期间不再继续甩球
+        }
+
+        // ===== 已扔出珍珠、冻结等落地：最先处理（作者 2026-12-16）=====
+        if (creeper.entityTags().contains(PEARL_BLAST_TAG)) {
+            tickFrozenPearlCreeper(creeper);
+            return;
         }
         ItemStack hand = creeper.getMainHandItem();
         boolean holdingBall = BallAmmo.isBall(hand);
         boolean ballBlast = creeper.entityTags().contains(BALL_BLAST_TAG);
 
-        // ===== 末影珍珠苦力怕（作者 2026-10-07 指定）=====
-        //
-        // 当且仅当**手里是末影珍珠**时走这一条独立流程：
-        //   爆炸前扔出珍珠 → 自己进入冻结状态 → 珍珠落地后瞬移过去 → 立刻爆炸。
-        // 因为末影珍珠也在 #rotation_craft:balls 标签里（原版物品算作球），
-        // 所以必须**在通用持球逻辑之前**先判出来，否则它会走成普通扔球。
-        // 作者 2026-12-16：苦力怕不再走末影珍珠玩法 —— 主手被硬塞原版末影珍珠时直接忽略
-        if (hand.is(Items.ENDER_PEARL)) {
+        // ===== 末影珍珠苦力怕（作者 2026-10-07 指定；2026-12-16 恢复并优化）=====
+        // 当且仅当**手里是原版末影珍珠**时走这一条独立流程（带珍珠组件的组合球走普通持球分支）：
+        //   爆炸前 2 刻扔出珍珠 → 定格冻结 → 珍珠命中时瞬移过去 → 立刻爆炸。
+        if (isPearlCreeperHold(holdingBall, hand.is(Items.ENDER_PEARL))) {
+            pearlCreeperHoldTick(creeper);
             return;
         }
 
@@ -264,6 +291,139 @@ public final class CreeperBallBehavior {
         return true;
     }
 
+    // ===== 末影珍珠苦力怕：状态机（作者 2026-10-07 指定；2026-12-16 恢复并优化）=====
+
+    /** 纯逻辑：主手这颗球要不要走「末影珍珠苦力怕」专属分支（只认原版末影珍珠；带珍珠组件的组合球走普通分支） */
+    public static boolean isPearlCreeperHold(boolean holdingBall, boolean stackIsVanillaEnderPearl) {
+        return holdingBall && stackIsVanillaEnderPearl;
+    }
+
+    /** 纯逻辑：冻结等待是否已超时（作者 2026-12-16） */
+    public static boolean pearlWaitExpired(long nowGameTime, long startGameTime) {
+        return nowGameTime - startGameTime > PEARL_WAIT_TIMEOUT_TICKS;
+    }
+
+    /** 清理这只苦力怕的等待记录 */
+    private static void cleanupPearlPending(Creeper creeper) {
+        PEARL_PENDING.remove(creeper.getUUID());
+    }
+
+    /** 解冻：移除标记与记录，恢复正常引信（超时 / 记录缺失 / 珍珠已不在） */
+    private static void unfreezePearlCreeper(Creeper creeper) {
+        creeper.removeTag(PEARL_BLAST_TAG);
+        cleanupPearlPending(creeper);
+        creeper.setNoAi(false);
+        creeper.setSwellDir(-1);
+    }
+
+    /** 冻结等待珍珠落地的每刻：定格在满白光蓄爆态 + 防永冻兜底（作者 2026-12-16） */
+    private static void tickFrozenPearlCreeper(Creeper creeper) {
+        creeper.setNoAi(true);
+        creeper.setDeltaMovement(Vec3.ZERO);
+        if (creeper.getSwellDir() != 0) {
+            creeper.setSwellDir(0);   // 原版 Creeper.tick() 的 swell += swellDir：0 = 定格在满白光蓄爆态
+        }
+        if (!(creeper.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        PearlPending pending = PEARL_PENDING.get(creeper.getUUID());
+        if (pending == null || pearlWaitExpired(serverLevel.getGameTime(), pending.startGameTime())) {
+            unfreezePearlCreeper(creeper);
+            return;
+        }
+        Entity pearl = serverLevel.getEntity(pending.pearlUuid());
+        if (!(pearl instanceof ThrownEnderpearl) || pearl.isRemoved()) {
+            unfreezePearlCreeper(creeper);
+        }
+    }
+
+    /** 手里攥着末影珍珠时的每刻：维持引信 → 爆炸前 2 刻扔出珍珠（作者 2026-12-16） */
+    private static void pearlCreeperHoldTick(Creeper creeper) {
+        LivingEntity target = creeper.getTarget();
+        if (target != null && target.isAlive()
+                && creeper.getSwelling(0.0F) > 0.0F && creeper.getSwellDir() != 1) {
+            creeper.setSwellDir(1);
+        }
+        ensureHeadIcon(creeper, creeper.getMainHandItem());
+        if (creeper.getSwelling(0.0F) >= THROW_AT_SWELLING) {
+            throwPearlOut(creeper);
+        }
+    }
+
+    /** 把末影珍珠朝目标扔出去，然后定格冻结等珍珠落地（作者 2026-12-16） */
+    private static void throwPearlOut(Creeper creeper) {
+        LivingEntity target = creeper.getTarget();
+        if (target == null || !target.isAlive()) {
+            return;
+        }
+        removeHeadIcon(creeper);
+        if (!(creeper.level() instanceof ServerLevel level)) {
+            return;
+        }
+        ThrownEnderpearl pearl = new ThrownEnderpearl(level, creeper, new ItemStack(Items.ENDER_PEARL));
+        double startX = creeper.getX();
+        double startY = creeper.getEyeY() + 0.1D;
+        double startZ = creeper.getZ();
+        pearl.setPos(startX, startY, startZ);
+        double aimY = target.getY() + target.getBbHeight() * 2.0D / 3.0D;
+        pearl.shoot(target.getX() - startX, aimY - startY, target.getZ() - startZ, 1.5F, 1.0F);
+        pearl.addTag(PEARL_PROJECTILE_TAG);
+        level.addFreshEntity(pearl);
+
+        creeper.getMainHandItem().shrink(1);   // 只消耗 1 颗（避免误吞整组）
+        creeper.addTag(PEARL_BLAST_TAG);
+        PEARL_PENDING.put(creeper.getUUID(), new PearlPending(pearl.getUUID(), level.getGameTime()));
+        creeper.setNoAi(true);
+        creeper.setDeltaMovement(Vec3.ZERO);
+        creeper.setSwellDir(0);
+    }
+
+    /** 珍珠命中（方块或实体）→ 苦力怕瞬移到精准落点并原地引爆（作者 2026-12-16） */
+    @SubscribeEvent
+    public static void onPearlImpact(ProjectileImpactEvent event) {
+        if (!(event.getProjectile() instanceof ThrownEnderpearl pearl)) {
+            return;
+        }
+        if (!pearl.entityTags().contains(PEARL_PROJECTILE_TAG)) {
+            return;
+        }
+        if (!(pearl.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        if (!(pearl.getOwner() instanceof Creeper creeper)) {
+            return;
+        }
+        // 苦力怕已被提前击杀 / 已不在等待态 → 清理记录，让珍珠自然消失（不爆炸）
+        if (!creeper.isAlive() || creeper.isRemoved() || !creeper.entityTags().contains(PEARL_BLAST_TAG)) {
+            cleanupPearlPending(creeper);
+            pearl.removeTag(PEARL_PROJECTILE_TAG);
+            return;
+        }
+
+        Vec3 hitPos = event.getRayTraceResult().getLocation();
+        creeper.removeTag(PEARL_BLAST_TAG);
+        cleanupPearlPending(creeper);
+        event.setCanceled(true);
+        pearl.discard();
+
+        // 原位置 + 落点：传送音效与紫色粒子
+        serverLevel.playSound(null, creeper.getX(), creeper.getY(), creeper.getZ(),
+                SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0F, 1.0F);
+        serverLevel.sendParticles(ParticleTypes.PORTAL, creeper.getX(), creeper.getY() + 0.5D, creeper.getZ(),
+                24, 0.5D, 0.8D, 0.5D, 0.2D);
+        serverLevel.playSound(null, hitPos.x, hitPos.y, hitPos.z,
+                SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0F, 1.0F);
+        serverLevel.sendParticles(ParticleTypes.PORTAL, hitPos.x, hitPos.y + 0.5D, hitPos.z,
+                24, 0.5D, 0.8D, 0.5D, 0.2D);
+
+        creeper.setNoAi(false);
+        creeper.teleportTo(hitPos.x, hitPos.y, hitPos.z);
+        float radius = Config.creeperExplosionRadius() * (creeper.isPowered() ? 2.0F : 1.0F);
+        serverLevel.explode(creeper, hitPos.x, hitPos.y, hitPos.z, radius, Level.ExplosionInteraction.NONE);
+        creeper.discard();
+    }
+
+
     // ===== 爆炸：拦下原版那一炸，换成特制参数重放 =====
 
     /**
@@ -299,6 +459,11 @@ public final class CreeperBallBehavior {
         }
         Explosion explosion = event.getExplosion();
         if (!(explosion.getDirectSourceEntity() instanceof Creeper creeper)) {
+            return;
+        }
+        // 作者 2026-12-16：冻结等待珍珠落地的苦力怕（PEARL_BLAST_TAG）不许被提前原地引爆（打火石等）
+        if (creeper.entityTags().contains(PEARL_BLAST_TAG)) {
+            event.setCanceled(true);
             return;
         }
         if (!creeper.entityTags().contains(BALL_BLAST_TAG)) {

@@ -5,6 +5,27 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.44 —— 恢复并优化「末影珍珠苦力怕」专属机制（2026-12-16）
+
+### 一、`BallMobAI` 恢复苦力怕持有原版末影珍珠
+
+- 撤销 1.2.3.43 的「苦力怕拒收原版 `Items.ENDER_PEARL`」排除（`isCollectibleBallEntity` / `isCollectibleDroppedBall` / `tryCatchBall` / `randomBallFor` 与 `creeperRejectsBall` helper 全部移除）；
+- 保留「掉落球拆单只取 1 颗、不吞整组」（新增纯函数 `droppedPickSingleCount` 供单测）；带珍珠组件的 `ComboBallItem` 仍走普通持球苦力怕分支。
+
+### 二、`CreeperBallBehavior` 恢复 + 优化末影珍珠分支
+
+- 状态：`PEARL_BLAST_TAG`（等待落地的冻结标记）+ 新 `PEARL_PROJECTILE_TAG`（标记苦力怕扔出的珍珠）+ `PEARL_PENDING`（`ConcurrentHashMap<UUID, PearlPending(pearlUuid, startGameTime)>`，`clearRuntimeCaches()` 清理）+ `PEARL_WAIT_TIMEOUT_TICKS = 100`；
+- `onCreeperTick` 顺序：死亡分支加 `cleanupPearlPending` → 最先处理 `PEARL_BLAST_TAG`（`tickFrozenPearlCreeper`：`setNoAi(true)` / 速度清零 / `swellDir = 0` 定格满白光蓄爆态，记录缺失 / 超时 / 珍珠不存在 → `unfreezePearlCreeper`）→ 再判 `isPearlCreeperHold` 走 `pearlCreeperHoldTick`（维持引信 → 头顶图标 → 封顶阈值 `throwPearlOut`）；
+- `throwPearlOut`：无目标不扔；`removeHeadIcon`；`eyeY + 0.1` 处生成原版 `ThrownEnderpearl` 瞄目标 2/3 高、`shoot(dx,dy,dz,1.5F,1.0F)`、打 `PEARL_PROJECTILE_TAG`；`hand.shrink(1)`；加 `PEARL_BLAST_TAG` + 写 `PEARL_PENDING` + 立刻冻结（`setNoAi(true)` / 速度清零 / `setSwellDir(0)`）；
+- 新增 `ProjectileImpactEvent` 监听：带 `PEARL_PROJECTILE_TAG` 的 `ThrownEnderpearl` 命中（方块/实体）→ 取 `getRayTraceResult().getLocation()` 精准落点 → 清 tag/记录 → 原位置与落点播放 `ENDERMAN_TELEPORT` + `ParticleTypes.PORTAL` → `teleportTo(hitPos)` → `explode(Config.creeperExplosionRadius() * (powered ? 2 : 1), ExplosionInteraction.NONE)` → `creeper.discard()` + 取消事件与 `pearl.discard()`；苦力怕已被提前击杀则只清记录、珍珠自然消失；
+- `onExplosionStart`：带 `PEARL_BLAST_TAG` 的苦力怕直接 `setCanceled(true)`，防打火石等提前原地引爆（瞬移前已移除标记，不会误拦真爆炸）；
+- 新增纯逻辑：`isPearlCreeperHold` / `pearlWaitExpired`（>100 刻算超时）。
+
+### 三、验证
+
+- `gradle test` **85 用例全绿**（新增 `PearlCreeperLogicTest` 3 例：苦力怕接收原版末影珍珠（拆单 1 颗）、原版珍珠/组合球分流、冻结超时判定（=100 不算、>100 算）；移除旧的 `creeperRejectsBall` 用例）；`gradle build` 零错误。
+
+**未实机核验**：给苦力怕 1 颗原版末影珍珠的完整流程（引信不因远离取消 → 爆炸前 2 刻扔出 → 定格冻结 → 珍珠落地瞬移爆炸不破方块、高压 ×2）；珍珠飞高空/虚空超 5 秒自动解冻；珍珠飞行中玩家打死苦力怕 → 落地不爆炸；带珍珠组件的组合球仍走普通持球分支。
 ## 1.2.3.43 —— 投射物丢伤害根因修复 + 怪物投球全链路 Bug 专项大修（2026-12-16）
 
 ### 一、投射物丢伤害与伤害口径

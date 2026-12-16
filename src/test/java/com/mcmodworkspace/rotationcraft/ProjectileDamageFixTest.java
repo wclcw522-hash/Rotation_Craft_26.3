@@ -57,13 +57,6 @@ class ProjectileDamageFixTest {
         assertTrue(BallCharge.velocityMultiplier(3) > 1.0F, "速度比仍然存在于弹道速度上");
     }
 
-    @Test
-    @DisplayName("苦力怕：拒收原版末影珍珠，但（带珍珠组件的）组合球不受影响")
-    void creeperRejectsOnlyVanillaEnderPearl() {
-        assertTrue(BallMobAI.creeperRejectsBall(true, true));
-        assertFalse(BallMobAI.creeperRejectsBall(true, false), "组合球不是原版末影珍珠 → 正常接收");
-        assertFalse(BallMobAI.creeperRejectsBall(false, true));
-    }
 
     @Test
     @DisplayName("MobSeekBallGoal：空节点 Path 不抛 NPE")
