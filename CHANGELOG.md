@@ -5,6 +5,20 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.46 —— 「布鲁斯修球（每次 +20 耐久）」转正 + 成就【好样的布鲁斯】判定更新（2026-12-17）
+
+- `Config`（`dog` 分组，STARTUP）：新增 `repairAmount`（`DOG_REPAIR_AMOUNT`，`IntValue`，默认 **20**，范围 0~1000，注释「狗叼回球时每次修复的耐久点数（设为 0 关闭修复）」）与 getter `Config.dogRepairAmount()`；
+- `DogBallBehavior`：
+  - 新增 `computeRepairedToughness(currentToughness, maxToughness, repairAmount)`：`max <= 0` 原样返回；否则 `min(max, max(0, current) + max(0, repairAmount))`；
+  - `shouldAwardAttaboyBruce(ItemStack stackBeforeRepair, int currentToughness, int repairAmount)`：非空 / `repairAmount > 0` / 有有限耐久（`max > 0`）/ 扔出时 `BallClusterTier.CRUMBLING` / `computeRepairedToughness(...) >= max` 全部满足才 `true`（纯逻辑重载 `shouldAwardAttaboyBruceFor(current, max, repairAmount, crumbling)`）；
+  - 新增 `applyDogRepair(stack, currentToughness, repairAmount)`：`stripIntangible`；`max > 0` → `applyToughness(stack, computeRepairedToughness(...))`（达上限自动移除 `TOUGHNESS_LEFT` 恢复可堆叠）；否则 `applyToughness(stack, max)`；
+  - `pickUp(Wolf, Candidate)`：`pick.ball` 取 `ball.getItem().copyWithCount(1)` + `ball.getToughness()`；`pick.drop` 取 `drop.getItem().copyWithCount(1)` + `BallItem.remainingToughness(beforeRepair, max)`；`awardBruce` 先算好，`applyDogRepair` 存 `DOG_HELD_BALL`；`GOOD_DOG` 后若 `awardBruce` 发 `ATTABOY_BRUCE`；
+  - `tryIntercept(Wolf, BallProjectile)`：同套（`ball.getItem().copyWithCount(1)` + `ball.getToughness()`）；
+  - 旧的 `repairToFull` 与旧 `shouldAwardAttaboyBruce(ItemStack)` / `shouldAwardAttaboyBruceFor(int, boolean)` 已移除。
+- 成就资源（1.2.3.45 已建）保持：`ModAdvancements.ATTABOY_BRUCE`、`advancement/attaboy_bruce.json`、`items/advancement/attaboy_bruce.json`、`models/item/advancement/attaboy_bruce.json`、`zh_cn` / `en_us` 文案；作者 PNG 未触碰（478 字节）。
+- 验证：`gradle test` **89 用例全绿**（新增 `computeRepairedToughness` 与新版 `shouldAwardAttaboyBruceFor` 两个用例，覆盖 +20 封顶 / 不坚固 / 永久坚固不越界、将碎+修满 true / 99 剩 10 +20 未满 false / 非将碎 false / repairAmount=0 false）；`gradle build` 零错误。
+
+**未实机核验**：狗叼回任意受损球每次 +20（超上限修满并与新球可堆叠）；将碎且 +20 可修满的球（如上限 20 剩 1~3）叼回后立刻修满并弹【好样的布鲁斯】。
 ## 1.2.3.45 —— 史莱姆持球近战全量接入 + 「布鲁斯修球」转正与【好样的布鲁斯】成就（2026-12-17）
 
 ### 一、史莱姆持球近战（【粘附】口径 + 四重防崩溃护栏）

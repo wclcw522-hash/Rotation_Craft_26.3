@@ -229,6 +229,7 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue DOG_INTERCEPT_JUMP_HORIZ;
     private static final ModConfigSpec.DoubleValue DOG_INTERCEPT_JUMP_HEIGHT;
     private static final ModConfigSpec.DoubleValue DOG_INTERCEPT_MAX_LEAD_TICKS;
+    private static final ModConfigSpec.IntValue DOG_REPAIR_AMOUNT;
 
     // ==================================================================
     // flail —— 流星锤
@@ -700,6 +701,8 @@ public final class Config {
                 .defineInRange("interceptJumpHeight", 1.0D, 0.0D, 10.0D);
         DOG_INTERCEPT_MAX_LEAD_TICKS = b.comment("拦截预测的最大提前量（刻）")
                 .defineInRange("interceptMaxLeadTicks", 20.0D, 0.0D, 200.0D);
+        DOG_REPAIR_AMOUNT = b.comment("狗叼回球时每次修复的耐久点数（设为 0 关闭修复）")
+                .defineInRange("repairAmount", 20, 0, 1000);
         b.pop();
 
         // --------------------------------------------------------- flail
@@ -1092,6 +1095,7 @@ public final class Config {
     public static double dogInterceptJumpHoriz() { return DOG_INTERCEPT_JUMP_HORIZ.get(); }
     public static double dogInterceptJumpHeight() { return DOG_INTERCEPT_JUMP_HEIGHT.get(); }
     public static double dogInterceptMaxLeadTicks() { return DOG_INTERCEPT_MAX_LEAD_TICKS.get(); }
+    public static int dogRepairAmount() { return DOG_REPAIR_AMOUNT.get(); }
 
     // ---------- flail ----------
     public static double flailMaxLineLength() { return FLAIL_MAX_LINE_LENGTH.get(); }

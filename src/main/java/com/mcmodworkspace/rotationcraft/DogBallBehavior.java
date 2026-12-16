@@ -392,10 +392,19 @@ public final class DogBallBehavior {
     /** 真把球叼进嘴里 */
     private static void pickUp(Wolf wolf, Candidate pick) {
         // 捡球是 100% 成功（作者指定），这里不再掷概率
-        // 作者 2026-12-17：先记下「扔出时」的球状态（供【好样的布鲁斯】判定），之后一律修满
-        ItemStack beforeRepair = pick.ball != null
-                ? pick.ball.getItem().copyWithCount(1)
-                : pick.drop.getItem().copyWithCount(1);
+        // 作者 2026-12-17：每次修 +Config.dogRepairAmount() 点耐久，并判定【好样的布鲁斯】
+        int repairAmount = Config.dogRepairAmount();
+        ItemStack beforeRepair;
+        int currentToughness;
+        if (pick.ball != null) {
+            beforeRepair = pick.ball.getItem().copyWithCount(1);   // 扔出那一刻的状态
+            currentToughness = pick.ball.getToughness();            // 碰撞后的实时剩余耐久
+        } else {
+            beforeRepair = pick.drop.getItem().copyWithCount(1);
+            int max = Math.max(0, BallBehavior.profileFor(beforeRepair).toughness());
+            currentToughness = BallItem.remainingToughness(beforeRepair, max);
+        }
+        boolean awardBruce = shouldAwardAttaboyBruce(beforeRepair, currentToughness, repairAmount);
         if (pick.ball != null) {
             pick.ball.discard();
         } else if (pick.drop != null) {
@@ -407,12 +416,13 @@ public final class DogBallBehavior {
                 pick.drop.setItem(dropStack);
             }
         }
-        wolf.setData(ModAttachments.DOG_HELD_BALL.get(), repairToFull(beforeRepair.copy()));
+        ItemStack repaired = applyDogRepair(beforeRepair.copy(), currentToughness, repairAmount);
+        wolf.setData(ModAttachments.DOG_HELD_BALL.get(), repaired);
         // 【好狗狗】（作者 2026-12-05）：第一次帮忙捡到球就发给主人。
         // 放在「球已经进嘴」之后，捡失败/中途放弃都不算。
         if (wolf.getOwner() instanceof Player pickupOwner) {
             ModAdvancements.award(pickupOwner, ModAdvancements.GOOD_DOG);
-            if (shouldAwardAttaboyBruce(beforeRepair)) {
+            if (awardBruce) {
                 ModAdvancements.award(pickupOwner, ModAdvancements.ATTABOY_BRUCE);
             }
         }
@@ -639,9 +649,12 @@ public final class DogBallBehavior {
         }
 
         // ===== 成功 =====
-        // 作者 2026-12-17：先记下扔出时状态 → 一律修满（不再 applyToughness 保留受损）
+        // 作者 2026-12-17：每次修 +Config.dogRepairAmount() 点耐久，并判定【好样的布鲁斯】
+        int repairAmount = Config.dogRepairAmount();
         ItemStack beforeRepair = ball.getItem().copyWithCount(1);
-        ItemStack stack = repairToFull(beforeRepair.copy());
+        int currentToughness = ball.getToughness();
+        boolean awardBruce = shouldAwardAttaboyBruce(beforeRepair, currentToughness, repairAmount);
+        ItemStack stack = applyDogRepair(beforeRepair.copy(), currentToughness, repairAmount);
 
         wolf.setData(ModAttachments.DOG_HELD_BALL.get(), stack);
         // 拦截 CD 从「接到球」开始算；同时捡球 CD 一并重置（因为还要回去吐球）
@@ -651,7 +664,7 @@ public final class DogBallBehavior {
         // ⚠️ 拦截有两条独立分支 —— 这里是模组球（BallPhysicsCore 调进来的），
         //    原版弹射物那条在 onIncomingDamage 里，两处都要发。
         ModAdvancements.award(owner, ModAdvancements.GOOD_DOG);
-        if (shouldAwardAttaboyBruce(beforeRepair)) {
+        if (awardBruce) {
             ModAdvancements.award(owner, ModAdvancements.ATTABOY_BRUCE);
         }
         LAST_INTERCEPT_TICK.put(wolf.getUUID(), now);
@@ -775,31 +788,50 @@ public final class DogBallBehavior {
     // ==================================================================
 
     /** 一个候选球：球实体 或 掉落物 */
+    /** 纯计算（作者 2026-12-17）：本次修复后的剩余耐久 ——
+     * 不坚固 / 永久坚固（max ≤ 0）原样返回；其余 = min(max, max(0, current) + max(0, repairAmount))。 */
+    public static int computeRepairedToughness(int currentToughness, int maxToughness, int repairAmount) {
+        if (maxToughness <= 0) {
+            return maxToughness;
+        }
+        return Math.min(maxToughness, Math.max(0, currentToughness) + Math.max(0, repairAmount));
+    }
+
     /**
      * <b>纯判定</b>（作者 2026-12-17）：狗叼回来的这颗球要不要发【好样的布鲁斯】——
-     * 有有限耐久且上限 ≤ 20，并且扔出时已处于「将碎」（< 20%）档。
+     * 扔出时已处于「将碎」档，且本次修复后<b>真正修满</b>耐久。
      */
-    public static boolean shouldAwardAttaboyBruce(ItemStack stackBeforeRepair) {
-        if (stackBeforeRepair == null || stackBeforeRepair.isEmpty()) {
+    public static boolean shouldAwardAttaboyBruce(ItemStack stackBeforeRepair, int currentToughness, int repairAmount) {
+        if (stackBeforeRepair == null || stackBeforeRepair.isEmpty() || repairAmount <= 0) {
             return false;
         }
         int max = Math.max(0, BallBehavior.profileFor(stackBeforeRepair).toughness());
-        return shouldAwardAttaboyBruceFor(max,
+        if (max <= 0) {
+            return false;
+        }
+        return shouldAwardAttaboyBruceFor(currentToughness, max, repairAmount,
                 BallClusterTier.of(stackBeforeRepair) == BallClusterTier.CRUMBLING);
     }
 
-    /** 纯逻辑：耐久上限 ≤ 20（有有限耐久）且「将碎」档才发【好样的布鲁斯】（作者 2026-12-17） */
-    public static boolean shouldAwardAttaboyBruceFor(int maxToughness, boolean crumbling) {
-        if (maxToughness <= 0 || maxToughness > 20) {
+    /** 纯逻辑：将碎且本次 +repairAmount 后真正修满才发【好样的布鲁斯】（作者 2026-12-17） */
+    public static boolean shouldAwardAttaboyBruceFor(int currentToughness, int maxToughness, int repairAmount,
+                                                     boolean crumbling) {
+        if (repairAmount <= 0 || maxToughness <= 0 || !crumbling) {
             return false;
         }
-        return crumbling;
+        return computeRepairedToughness(currentToughness, maxToughness, repairAmount) >= maxToughness;
     }
 
-    /** 把球修满：清掉「不可回收」标记与 TOUGHNESS_LEFT（其余组件原样保留） */
-    public static ItemStack repairToFull(ItemStack stack) {
+    /** 狗叼回球时的修复：清掉「不可回收」标记，按每次 repairAmount 加耐久（到顶自动恢复为可堆叠满耐久球） */
+    public static ItemStack applyDogRepair(ItemStack stack, int currentToughness, int repairAmount) {
         BallItem.stripIntangible(stack);
-        stack.remove(ModComponents.TOUGHNESS_LEFT.get());
+        int max = Math.max(0, BallBehavior.profileFor(stack).toughness());
+        if (max > 0) {
+            int repaired = computeRepairedToughness(currentToughness, max, repairAmount);
+            BallItem.applyToughness(stack, repaired);
+        } else {
+            BallItem.applyToughness(stack, max);
+        }
         return stack;
     }
 
