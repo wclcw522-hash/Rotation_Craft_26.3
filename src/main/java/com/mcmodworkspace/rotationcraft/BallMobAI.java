@@ -50,6 +50,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 /**
  * 怪物侧的球行为 —— 三条独立的机制。
@@ -301,6 +305,9 @@ public final class BallMobAI {
     private static final java.util.Map<java.util.UUID, Integer> PHANTOM_PHASE =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** 烈焰人攒满 12 球「过载瞬发」的一次性标志（瞬态，不入存档） */
+    private static final Set<UUID> BLAZE_OVERLOAD = ConcurrentHashMap.newKeySet();
+
     /**
      * 幻翼捡球的<b>内置冷却</b>（刻）—— 作者 2026-10-14 指定 30 秒。
      *
@@ -342,6 +349,7 @@ public final class BallMobAI {
         PHANTOM_CLIMB_START.clear();
         PHANTOM_PHASE.clear();
         PHANTOM_LAST_PICKUP.clear();
+        BLAZE_OVERLOAD.clear();
         RECENT_SHOTS.clear();
         displaySweptOnce = false;
     }
@@ -858,17 +866,12 @@ public final class BallMobAI {
         if (!(mob instanceof Enemy)) {
             return; // 牛羊之类不参与
         }
-        // 捡球同样得先有手 —— 没手的怪连球都拿不住，更别提扔
         if (!canUseBalls(mob)) {
-            // 诊断：作者反馈「不能拿球的怪也会向球移动」—— 如果这里被拦住的怪
-            // 却在日志里出现，说明有别的路径绕过了本方法（那时再顺着日志去查）。
             RotationCraft.LOGGER.debug("[ball][捡球] {} 没有手，拒绝捡球", mob.getType().toShortString());
             return;
         }
 
         // ===== 【掠夺者】两条「不捡」规则（作者 2026-11-27 指定）=====
-        //   ① 弩里装的弹药**已经是球**的掠夺者不再捡球（它本来就有得打）
-        //   ② 口袋里**已经有一颗**时也不再捡（一颗就够替掉下一次的随机弹药）
         if (mob instanceof Pillager pillager) {
             if (Boolean.TRUE.equals(pillager.getExistingDataOrNull(ModAttachments.BALL_AMMO_MOB.get()))) {
                 return;   // ① 弹药已是球
@@ -878,29 +881,9 @@ public final class BallMobAI {
             }
         }
 
-        // ① 先在<b>拾取范围</b>内找球。
-        //
-        //    ⚠️ **烈焰人是特例**（作者 2026-10-11 指定）：它的范围是以自身为中心的
-        //    **15 × 15 × 5** 长方体，不是别的怪物用的 1.5 格球形 ——
-        //    它是在空中飞的，1.5 格基本够不着什么东西。
-        //
-        //    这一步必须每 2 刻都做：拾取的「每次 4%」挂在这里，
-        //    要是跟下面的「寻球扫描」一起被限流成 10 刻一次，
-        //    实际概率就变成平均 12.5 秒才捡一颗 —— 脚下堆一堆球时看起来就是「压根不捡」。
-        //
-        //    ⚠️ 两种形态都算「脚下的球」（作者 2026-10-07 指定）：
-        //      · 飞行中 / 已停下的**球实体**（BallProjectile）
-        //      · 以及**掉落物形态的球**（ItemEntity 里装着 #rotation_craft:balls 的东西）——
-        //        比如被爆炸炸飞、或者碎裂后滚出来的球
-        //    两者共用同一套半径、概率、条件，所以先取实体、没有再取掉落物。
-        // ⚠️ 先做一次**合并查询**：把「球实体 + 掉落物」一次捞出来，按类型分流。
-        //    原来这里连着两次 getEntitiesOfClass（一次 BallProjectile、一次 ItemEntity），
-        //    等于把世界的实体列表过了两遍 —— 半边的开销纯属浪费。
+        // ① 近处拾取范围：烈焰人是 15×15×5 长方体；其余怪按配置半径（猪灵至少 2.5 格）
         List<BallProjectile> near = new java.util.ArrayList<>();
         List<ItemEntity> droppedNearList = new java.util.ArrayList<>();
-        // ⚠️ 烈焰人这个长方体**必须从「中心」往外量**，不能对包围盒 inflate ——
-        //    后者得到的是 (生物宽 + 15) × (生物高 + 5)；烈焰人是 0.6 × 1.8，
-        //    算出来 15.6 × 6.8，跟作者要的「15×15×5」对不上。
         AABB pickupBox;
         if (mob instanceof Blaze) {
             Vec3 center = mob.getBoundingBox().getCenter();
@@ -912,123 +895,52 @@ public final class BallMobAI {
                     center.y + Config.blazePickupY() / 2.0D,
                     center.z + Config.blazePickupXZ() / 2.0D);
         } else {
-            // 【金光闪闪】猪灵要走到离球 2 格（PiglinLure.LURE_CLOSE_ENOUGH）才「到达」，
-            // 而默认捡球半径只有 1.5 格 —— 它站在 2 格处根本够不到脚边的金球，
-            // 于是「被吸引过来却迟迟不捡」甚至空手离开（作者 2026-12-07 报的）。
-            // 所以猪灵的取球范围至少给到 2.5 格：比 2 格多留半格余量，
-            // 免得它贴着边界来回蹭。其余怪仍按配置值。
             double pickupRadius = (mob instanceof Piglin)
                     ? Math.max(Config.mobPickupRadius(), PIGLIN_MIN_PICKUP_RADIUS)
                     : Config.mobPickupRadius();
             pickupBox = mob.getBoundingBox().inflate(pickupRadius);
         }
         for (Entity e : mob.level().getEntitiesOfClass(Entity.class, pickupBox)) {
-            if (e instanceof BallProjectile ball && ball.isAlive()) {
-                // ⚠️ 流星锤的锤头**不能被顺手捡走**（作者 2026-10-20）
-                if (ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity) {
-                    continue;
+            if (e instanceof BallProjectile ball) {
+                if (isCollectibleBallEntity(mob, ball, false)) {
+                    near.add(ball);
                 }
-                // ⚠️ **别捡自己刚扔出去的那颗**（作者 2026-10-11 报的烈焰人 bug）。
-                //    烈焰人的拾取范围是 15×15×5，它扔出去的球正好就在这个范围内 ——
-                //    不拦的话下一轮扫描立刻又捡回来：球数永远掉不下去、
-                //    齐射变成空转，看起来就是「球在自己手里打转」。
-                //    玩家那边本来也有同类规则（OWNER_SELF_PICKUP_DELAY_TICKS）。
-                if (ball.getOwner() == mob) {
-                    continue;
+            } else if (e instanceof ItemEntity item) {
+                if (isCollectibleDroppedBall(mob, item)) {
+                    droppedNearList.add(item);
                 }
-                near.add(ball);
-            } else if (e instanceof ItemEntity item && item.isAlive()
-                    && BallAmmo.isBall(item.getItem())
-                    && !isPiglinIgnoredFor(mob, item)) {
-                droppedNearList.add(item);
             }
         }
         if (!near.isEmpty()) {
-            // ===== 【金光闪闪】猪灵优先：金球 100% 捡起（作者 2026-12-07 指定）=====
-            //
-            // 原来的写法是「只看 near.get(0)，然后掷 pickupChance」—— 两个毛病：
-            //   · near.get(0) 可能是旁边一颗普通球，猪灵就先去捡那颗，金球放着不管；
-            //   · 就算抽中的是金球，还要过一道概率，于是「被吸引过来」和「真的捡走」
-            //     之间隔着一层运气，实测就是「猪灵围着金球转圈却不捡」。
-            //
-            // 作者要求：猪灵一旦被金球吸引到跟前，就<b>必定</b>把金球捡起来（触发交易）。
-            // 所以这里先专门找一颗「可以捡」的金球 —— 未锁定（不在吸引窗口里）、
-            // 非忠诚（忠诚球是主人的，不能顺走）—— 找到就直接捡，跳过概率判定。
-            //
-            // 幼年猪灵排除在外：它们不交易，捡了也只是拿着玩（原版行为也是不捡金制品）。
+            // ===== 成年猪灵：优先挑最近的合法金球 100% 捡起（作者 2026-12-07 指定）=====
             if (mob instanceof Piglin piglin && !piglin.isBaby()) {
-                for (BallProjectile gold : near) {
-                    if (BallBehavior.isGoldShiny(gold.getItem())
-                            && !isGoldLureLocked(gold)
-                            && !isLoyal(gold)) {
-                        pickUpBall(mob, gold);
-                        return;
-                    }
+                BallProjectile gold = nearestCollectible(
+                        near, b -> BallBehavior.isGoldShiny(b.getItem()), b -> mob.distanceToSqr(b));
+                if (gold != null) {
+                    pickUpBall(mob, gold);
+                    return;
                 }
             }
-
-            // ===== 其余情况：保持原逻辑 =====
-            // 【金光闪闪】作者 2026-10-08 指定：金球在「碰撞后 5 秒」的吸引窗口内
-            // **不能被捡起** —— 那段窗口是留给玩家看清「猪灵被吸引过来」的，
-            // 球一落地就被捡走的话，这个效果根本看不见。
-            BallProjectile candidate = near.get(0);
-            if (isGoldLureLocked(candidate) || isLoyal(candidate)) {
+            // ===== 其余情况：可捡球里取距离 mob 最近的一颗（不再被第 0 个不可捡球卡死）=====
+            BallProjectile candidate = nearestCollectible(near, b -> true, b -> mob.distanceToSqr(b));
+            if (candidate == null) {
                 return;
             }
-            // 【捡球】触发概率（当前 100% 必触发；以后调这个常量即可）
             if (mob.getRandom().nextFloat() < pickupChance(mob)) {
                 pickUpBall(mob, candidate);
             }
             return;
         }
 
-        ItemEntity droppedNear = droppedNearList.isEmpty() ? null : droppedNearList.get(0);
-        if (droppedNear != null) {
-            // 【捡球】触发概率（当前 100% 必触发；以后调这个常量即可）
-            if (mob.getRandom().nextFloat() < pickupChance(mob)) {
+        if (!droppedNearList.isEmpty()) {
+            ItemEntity droppedNear = nearestCollectible(
+                    droppedNearList, item -> true, item -> mob.distanceToSqr(item));
+            if (droppedNear != null && mob.getRandom().nextFloat() < pickupChance(mob)) {
                 pickUpDroppedBall(mob, droppedNear);
             }
-            return;
         }
-
-        // ② 近处没有 → 每 10 刻才扫一次大范围，决定要不要走过去。
-        //    这一步只是「找目标」，慢一点无所谓，没必要逐刻遍历实体列表。
-        if (mob.tickCount % Config.mobSeekScanInterval() != 0) {
-            return;
-        }
-
-        // 【作者 2026-10-09 指定】要不要为了捡球放弃打人？
-        //
-        //   算两个距离：怪 → 球、怪 → 当前的攻击目标。
-        //   **只有当球明显更近（球距 < 玩家距 / 2）时**才走过去捡；
-        //   否则放弃捡球，用原来的方式继续追打目标 ——
-        //   不然怪物会为了一个远处的球把玩家晾在一边。
-        // ⚠️ **没有攻击目标时直接放弃捡球**（作者 2026-10-09 实测抓到的 bug）。
-        //
-        //    原来用 `Double.MAX_VALUE` 兜底「没有目标」的距离，结果
-        //    `任何球距 < MAX_VALUE / 2` 恒成立 —— 没目标的怪 100% 会去捡球，
-        //    而且永远走不到头（日志里的 `目标距 1.797e308 / 2` 就是这个）。
-        //
-        //    作者的原意是「球比玩家近一半才优先捡球」—— 那前提是**确实有个玩家在追**。
-        //    没有目标就没有比较对象，该照原方式闲逛/索敌，不要被球牵着走。
-        LivingEntity combatTarget = mob.getTarget();
-        if (combatTarget == null || !combatTarget.isAlive()) {
-            return;
-        }
-        double distanceToTarget = mob.distanceTo(combatTarget);
-
-        List<BallProjectile> far = findBalls(mob, Config.mobSeekRadius());
-        if (!far.isEmpty()) {
-            BallProjectile candidate = far.get(0);
-            if (mob.distanceTo(candidate) < distanceToTarget / 2.0D) {
-                mob.getNavigation().moveTo(candidate, Config.mobSeekSpeed());
-            }
-            return;
-        }
-        ItemEntity droppedFar = findDroppedBall(mob, Config.mobSeekRadius());
-        if (droppedFar != null && mob.distanceTo(droppedFar) < distanceToTarget / 2.0D) {
-            mob.getNavigation().moveTo(droppedFar, Config.mobSeekSpeed());
-        }
+        // ⚠️ 远距「跑过去捡」已交给 MobSeekBallGoal（作者 2026-12-16）——
+        //    这里只管近处拾取，不再直接 moveTo，避免与 MeleeAttackGoal 抢导航来回抽搐。
     }
 
     /**
@@ -1077,6 +989,21 @@ public final class BallMobAI {
         ItemStack stack = dropped.getItem().copy();
         BallItem.stripIntangible(stack);
         if (stack.isEmpty()) {
+            return;
+        }
+        // 【烈焰人】走球袋：整组可拆分补满 12 颗，多出的留在原地不吞球（作者 2026-12-16）
+        if (mob instanceof Blaze blaze) {
+            int taken = blazeAddBallPartial(blaze, stack);
+            if (taken <= 0) {
+                return;
+            }
+            if (taken >= stack.getCount()) {
+                dropped.discard();
+            } else {
+                ItemStack rest = dropped.getItem().copy();
+                rest.shrink(taken);
+                dropped.setItem(rest);
+            }
             return;
         }
         if (!equipBall(mob, stack, null)) {
@@ -1141,7 +1068,7 @@ public final class BallMobAI {
         //      · 打完那颗后暂存放回来，主手装不下的**直接掉地上**；
         //      · 持有数在 N 和 1 之间来回跳，展示实体每跳一次就整批拆建 → 贴图基本看不见。
         if (mob instanceof Blaze blaze) {
-            return blazeAddBall(blaze, stack);
+            return blazeAddBallPartial(blaze, stack) > 0;
         }
 
         // ===== 【掠夺者的口袋】（作者 2026-11-27 指定）=====
@@ -1424,23 +1351,27 @@ public final class BallMobAI {
      *
      * @return false 表示装不下（这时调用方**不要**收回来源，球留在原地，一件不丢）
      */
-    private static boolean blazeAddBall(Blaze blaze, ItemStack stack) {
+    private static int blazeAddBallPartial(Blaze blaze, ItemStack stack) {
         if (stack.isEmpty()) {
-            return false;
+            return 0;
         }
         List<ItemStack> bag = blazeBag(blaze);
-        int room = Config.blazeMaxBalls() - bag.size();
-        // 一次收不完就整份拒绝 —— 别收一半、又把来源吞了
-        if (stack.getCount() > room) {
-            return false;
+        int maxBalls = Config.blazeMaxBalls();
+        int before = bag.size();
+        int taken = blazeAddBallTaken(before, stack.getCount(), maxBalls);
+        if (taken <= 0) {
+            return 0;
         }
-        List<ItemStack> next = new java.util.ArrayList<>(bag.size() + stack.getCount());
+        List<ItemStack> next = new java.util.ArrayList<>(before + taken);
         next.addAll(bag);
-        for (int i = 0; i < stack.getCount(); i++) {
+        for (int i = 0; i < taken; i++) {
             next.add(stack.copyWithCount(1));
         }
         blaze.setData(ModAttachments.BLAZE_BALLS.get(), List.copyOf(next));
-        return true;
+        if (blazeAddToOverload(before, taken, maxBalls)) {
+            BLAZE_OVERLOAD.add(blaze.getUUID());   // 攒满 12 球 → 过载瞬发（作者 2026-12-16）
+        }
+        return taken;
     }
 
     /** 从球袋里去掉<b>最前面那一颗</b>（投出去之后调） */
@@ -1464,6 +1395,68 @@ public final class BallMobAI {
                 blaze.spawnAtLocation(level, item.copy(), 0.0F);
             }
         }
+    }
+
+    // ===== 烈焰人球袋 / 齐射：纯逻辑与 Mixin 接口（作者 2026-12-16）=====
+
+    /** 纯逻辑：往球袋里加球时最多能吸收多少颗（整组可拆分补满，多出的留在原地） */
+    public static int blazeAddBallTaken(int bagSize, int stackCount, int maxBalls) {
+        if (stackCount <= 0) {
+            return 0;
+        }
+        int room = maxBalls - bagSize;
+        if (room <= 0) {
+            return 0;
+        }
+        return Math.min(stackCount, room);
+    }
+
+    /** 纯逻辑：这次加球会不会把球袋从「未满」推到「满」（触发 12 球过载瞬发） */
+    public static boolean blazeAddToOverload(int before, int taken, int maxBalls) {
+        return before < maxBalls && (before + taken) >= maxBalls;
+    }
+
+    /** 纯逻辑：球袋发空后这一轮连射还继不继续（未达最少发数 → 继续，由原版补足烈焰弹） */
+    public static boolean blazeBurstContinues(int remainingBalls, int firedCount, int burstMin) {
+        return remainingBalls > 0 || firedCount < burstMin;
+    }
+
+    /** 纯逻辑：这一轮总共要打几发（球 + 补足的烈焰弹） */
+    public static int blazeBurstShotTotal(int ballsInBag, int burstMin) {
+        return Math.max(ballsInBag, burstMin);
+    }
+
+    /** 这只烈焰人有没有「攒满 12 球」的一次性过载标志 */
+    public static boolean hasBlazeOverload(Blaze blaze) {
+        return BLAZE_OVERLOAD.contains(blaze.getUUID());
+    }
+
+    /** 消费过载标志（触发瞬发后） */
+    public static void consumeBlazeOverload(Blaze blaze) {
+        BLAZE_OVERLOAD.remove(blaze.getUUID());
+    }
+
+    /** 清掉过载标志（球袋已不满 12 颗 / 该轮已处理） */
+    public static void clearBlazeOverload(Blaze blaze) {
+        BLAZE_OVERLOAD.remove(blaze.getUUID());
+    }
+
+    /** 烈焰人球袋当前球数 */
+    public static int blazeBagSize(Blaze blaze) {
+        return blazeBag(blaze).size();
+    }
+
+    /** 从球袋最前面打出 1 颗球（半蓄力 + 命中点压低到胸口）—— 供 BlazeAttackGoalMixin 调用 */
+    public static void fireOneBlazeBall(Blaze blaze, LivingEntity target) {
+        List<ItemStack> bag = blazeBag(blaze);
+        if (bag.isEmpty()) {
+            return;
+        }
+        ItemStack ammo = bag.get(0).copy();
+        blaze.setItemSlot(EquipmentSlot.MAINHAND, ammo);
+        int maxLevel = Math.max(1, BallBehavior.profileFor(ammo).chargeLevels());
+        throwBall(blaze, ammo, target, maxLevel / BLAZE_CHARGE_LEVEL_DIVISOR, mobAimDrop(target));
+        blazePopBall(blaze);
     }
 
     /**
@@ -1544,6 +1537,7 @@ public final class BallMobAI {
         // 【烈焰人】球袋里的球掉出来（它不走主手，onMobDeath 里那条「暂存」管不到它）
         if (mob instanceof Blaze blaze) {
             blazeDropBag(blaze);
+            BLAZE_OVERLOAD.remove(blaze.getUUID());
         }
 
         // 【敌对球 · 史莱姆】作者指定：死亡时它持有的球**破碎且无掉落物**。
@@ -1634,7 +1628,7 @@ public final class BallMobAI {
                 for (int i = 0; i < count; i++) {
                     ItemStack one = randomBallFor(mob, random);
                     if (!one.isEmpty()) {
-                        blazeAddBall(blaze, one);
+                        blazeAddBallPartial(blaze, one);
                     }
                 }
             }
@@ -1665,6 +1659,23 @@ public final class BallMobAI {
      */
     @SubscribeEvent
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        // ===== 普通可持球敌对怪：注入高优先级「主动去捡球」Goal（作者 2026-12-16）=====
+        Entity joinedEntity = event.getEntity();
+        if (!event.getLevel().isClientSide()
+                && joinedEntity instanceof Enemy
+                && joinedEntity instanceof Mob joinedMob
+                && canUseBalls(joinedMob)
+                && !(joinedEntity instanceof Blaze)
+                && !(joinedEntity instanceof Phantom)
+                && !(joinedEntity instanceof Ghast)
+                && !(joinedEntity instanceof Shulker)
+                && !(joinedEntity instanceof Slime)
+                && !(joinedEntity instanceof MagmaCube)
+                && !(joinedEntity instanceof Creaking)
+                && joinedEntity instanceof net.minecraft.world.entity.PathfinderMob pm) {
+            ensureSeekBallGoal(pm);
+        }
+
         // ===== 附属弹的兜底识别 =====
         // 主路径是 CrossbowItemMixin 夹 performShooting 的生命周期，但那依赖 Mixin 注入成功，
         // 而注入带 require = 0、匹配失败是静默的（实测好几轮都没生效）。
@@ -1722,6 +1733,16 @@ public final class BallMobAI {
         event.setCanceled(true); // 原版那支箭不要了
     }
 
+    /** 防重复注入：goalSelector 里还没有 MobSeekBallGoal 时，以优先级 2（带 MOVE）加入 */
+    private static void ensureSeekBallGoal(Mob mob) {
+        for (var wrapped : mob.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof MobSeekBallGoal) {
+                return;
+            }
+        }
+        mob.goalSelector.addGoal(2, new MobSeekBallGoal(mob));
+    }
+
     // ===== 蓄力与投掷 =====
 
     @SubscribeEvent
@@ -1771,10 +1792,7 @@ public final class BallMobAI {
             if (hasRoom && mob.tickCount % Config.mobPickupTryInterval() == 0) {
                 tryPickUpBall(mob);
             }
-            // 球袋里还有球 → 走齐射（哪怕主手是空的：投掷时会把球临时放进主手）
-            if (!blazeBag(blaze).isEmpty()) {
-                blazeBallTick(blaze);
-            }
+            // 开火 / 蓄力 / 冷却全部由 BlazeAttackGoalMixin 接进原版 BlazeAttackGoal（作者 2026-12-16）
             return;
         }
 
@@ -1842,9 +1860,21 @@ public final class BallMobAI {
 
         int now = mob.tickCount;
         Integer end = mob.getExistingDataOrNull(ModAttachments.BALL_CHARGE_END.get());
+        boolean charging = end != null && end > 0;
+        boolean hasLos = mob.getSensing().hasLineOfSight(target);
+
+        // 作者 2026-12-16：没有视线时不隔墙盲扔，也不抢先开始蓄力 —— 放手给原版 AI 绕障追人
+        if (!hasLos) {
+            if (charging && now >= end) {
+                // 已到出手刻却没有视线：重置蓄力状态，等重新看到目标再蓄力
+                mob.setData(ModAttachments.BALL_CHARGE_END.get(), 0);
+                mob.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), -1);
+            }
+            return;
+        }
 
         // 还没决定这一轮怎么蓄（刚接住球、或被塞了一颗）→ 按概率掷等级
-        if (end == null || end <= 0) {
+        if (!charging) {
             startCharge(mob, hand);
             return;
         }
@@ -1858,10 +1888,17 @@ public final class BallMobAI {
         }
 
         // 蓄力中：死死盯住目标 —— 扔之前一定先转向（作者指定）
+        boolean farEnough = mob.distanceTo(target) >= 3.0D;
+        if (farEnough) {
+            // 与目标还隔着距离时停住原版近战前冲导航，避免边顶脸边横滑的割裂动作
+            mob.getNavigation().stop();
+        }
         mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
-        // 像骷髅拉弓那样左右侧移，别站着让人打
-        float direction = ((now / STRAFE_SWITCH_TICKS) % 2 == 0) ? 1.0F : -1.0F;
-        mob.getMoveControl().strafe(0.0F, direction * STRAFE_STRENGTH);
+        if (farEnough) {
+            // 像骷髅拉弓那样左右侧移，别站着让人打
+            float direction = ((now / STRAFE_SWITCH_TICKS) % 2 == 0) ? 1.0F : -1.0F;
+            mob.getMoveControl().strafe(0.0F, direction * STRAFE_STRENGTH);
+        }
     }
 
     /**
@@ -2306,163 +2343,99 @@ public final class BallMobAI {
             return false;
         }
         if (e instanceof BallProjectile ball) {
-            return ball.isAlive();
+            return ball.isAlive() && !isLoyal(ball) && !isGoldLureLocked(ball);
         }
         return e instanceof ItemEntity item && item.isAlive() && BallAmmo.isBall(item.getItem());
     }
 
-    // ===== 敌对球 · 烈焰人 =====
-
     /**
-     * <b>拦掉烈焰人自己的烈焰弹</b>（作者 2026-10-11 指定）。
-     *
-     * <p>原版那套是 <b>{@code Blaze.BlazeAttackGoal}</b> —— 一个 <b>私有内部类</b>，
-     * 一轮固定 <b>3 发</b>、间隔 6 刻、之后冷却 100 刻，节奏全在私有字段
-     * {@code attackStep} / {@code attackTime} 里（见 {@code Blaze.java} L190-254）。</p>
-     *
-     * <p>而作者要的三档里有两条它做不到：<b>球多于 3 时要「发完为止」</b>、
-     * <b>攒满 12 颗要「立刻取消攻击冷却」</b> —— 都得动那两个私有字段。</p>
-     *
-     * <p>所以这里换条路：<b>拦掉它自己发的烈焰弹，改由 {@link #blazeBallTick} 排一轮</b>。
-     * 用的是 NeoForge 官方事件（同掠夺者换弩弹药那条路），
-     * <b>不开 Mixin、不动原版类、不加 AccessTransformer</b>。</p>
+     * 统一可捡球过滤（作者 2026-12-16）：活着、不是流星锤头、不是自己扔的、不是忠诚球、
+     * 不是诱饵窗口内的金球；远距主动寻球（forLongRangeSeek）时再排除高速飞行的球。
      */
-    @SubscribeEvent
-    public static void onBlazeFireball(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide()) {
-            return;
-        }
-        if (!(event.getEntity() instanceof SmallFireball fireball)) {
-            return;
-        }
-        if (!(fireball.getOwner() instanceof Blaze blaze)) {
-            return;
-        }
-        // 拿球期间：原版的烈焰弹一律不发，齐射改由 blazeBallTick 驱动
-        // 判据是**球袋里有没有球** —— 主手只在投掷那一瞬间才会被临时放上一颗
-        if (!blazeBag(blaze).isEmpty()) {
-            event.setCanceled(true);
-        }
+    public static boolean isCollectibleBallEntity(Mob mob, BallProjectile ball, boolean forLongRangeSeek) {
+        boolean fast = ball.getDeltaMovement().lengthSqr() > 0.35D * 0.35D;
+        return isCollectibleBallState(
+                ball.isAlive(),
+                ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity,
+                ball.getOwner() == mob,
+                isLoyal(ball),
+                isGoldLureLocked(ball),
+                fast,
+                forLongRangeSeek);
     }
 
-    /**
-     * <b>烈焰人的齐射</b>（作者 2026-10-11 指定）。
-     *
-     * <p>球数决定这一轮怎么打：</p>
-     * <table border="1">
-     *   <tr><th>球数</th><th>怎么打</th></tr>
-     *   <tr><td><b>&lt; 3</b></td><td>先把球扔完，再用<b>烈焰弹补足到 3 发</b></td></tr>
-     *   <tr><td><b>&gt; 3</b></td><td>不再补烈焰弹，<b>一直扔到球用完</b></td></tr>
-     *   <tr><td><b>= 12</b></td><td><b>不进蓄力</b>，立刻开扔，12 颗依次发完</td></tr>
-     * </table>
-     *
-     * <p>扔球<b>不蓄力</b>，蓄力等级固定为最大蓄力的一半。</p>
-     *
-     * <h2>状态存在哪</h2>
-     * <p>沿用那两条现成的附件：{@code BALL_CHARGE_LEVEL} 记「本轮还剩几发」
-     * （-1 = 不在齐射里）、{@code BALL_CHARGE_END} 记「下一发在哪一刻」。
-     * 烈焰人这条路与其他怪物完全不会同时走到，所以复用是安全的。</p>
-     */
-    private static void blazeBallTick(Blaze blaze) {
-        if (blaze.level().isClientSide()) {
-            return;
+    /** 纯逻辑版可捡球过滤规则（便于单测） */
+    public static boolean isCollectibleBallState(boolean alive, boolean flailHead, boolean sameOwner,
+                                                 boolean loyal, boolean goldLureLocked,
+                                                 boolean fastMoving, boolean forLongRangeSeek) {
+        if (!alive || flailHead || sameOwner || loyal || goldLureLocked) {
+            return false;
         }
-        LivingEntity target = blaze.getTarget();
-        boolean canFire = target != null && target.isAlive()
-                && blaze.getSensing().hasLineOfSight(target);
-        if (!canFire) {
-            return;   // 没视线就等（「在可以发射的时机」）
-        }
+        return !(forLongRangeSeek && fastMoving);
+    }
 
-        int now = blaze.tickCount;
-        Integer left = blaze.getExistingDataOrNull(ModAttachments.BALL_CHARGE_LEVEL.get());
-        Integer end = blaze.getExistingDataOrNull(ModAttachments.BALL_CHARGE_END.get());
+    /** 统一掉落物球过滤 */
+    public static boolean isCollectibleDroppedBall(Mob mob, ItemEntity item) {
+        return item.isAlive() && BallAmmo.isBall(item.getItem()) && !isPiglinIgnoredFor(mob, item);
+    }
 
-        // ⚠️ 「到点了吗」必须放在**开始新一轮之前**（修后遍历抓到的 bug）：
-        //    一轮打完时把 left 设成 -1、end 设成 now + 冷却；如果先判「不在齐射里」，
-        //    就会**立刻开下一轮** —— 那 100 刻冷却等于不存在。
-        //    放在最前面同时管住两件事：一轮之内的 6 刻间隔，和一轮之后的冷却。
-        // ⚠️⚠️ **攒满 12 颗时无视这道冷却**（作者 2026-10-11 报的 bug）。
-        //
-        //    原来这里是无条件 `return` —— 而「攒满 12 颗就结束当前攻击冷却、
-        //    立刻开火」那条恰恰要靠**穿过这道门**才能走到（下面的
-        //    `delay = balls >= BLAZE_MAX_BALLS ? 0 : BLAZE_CHARGE_TICKS`）。
-        //    门一关，满 12 也照样老老实实等完 100 刻冷却 ——
-        //    现象就是作者说的「在攻击间隔里攒满 12 球没有立即发起攻击」。
-        //    （那时它也没进入着火形态，因为原版那套攻击还没被驱动。）
-        int bagCount = blazeBag(blaze).size();
-        if (end != null && now < end && bagCount < Config.blazeMaxBalls()) {
-            return;
-        }
-
-        // 不在齐射里（含刚冷却完）→ 定下这一轮
-        if (left == null || left < 0) {
-            int balls = blazeBag(blaze).size();
-            // < 3 → 用烈焰弹补足到 3 发；>= 3 → 有多少打多少（发完为止）
-            int shots = balls >= Config.blazeBurstMin() ? balls : Config.blazeBurstMin();
-            // 攒满 12 颗时**不进蓄力**，立刻开火（作者指定：满 12 结束当前攻击冷却，然后轮流发射）
-            int delay = balls >= Config.blazeMaxBalls() ? 0 : Config.blazeChargeTicks();
-            blaze.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), shots);
-            blaze.setData(ModAttachments.BALL_CHARGE_END.get(), now + delay);
-            left = shots;
-            if (delay > 0) {
-                return;
+    /** 纯逻辑：从候选里挑「可捡且最近」的一个；不可捡的不会因为排在前面而卡死 */
+    public static <T> T nearestCollectible(List<T> candidates, Predicate<T> collectible, ToDoubleFunction<T> distSqr) {
+        T best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (T c : candidates) {
+            if (!collectible.test(c)) {
+                continue;
+            }
+            double d = distSqr.applyAsDouble(c);
+            if (d < bestDist) {
+                bestDist = d;
+                best = c;
             }
         }
-
-        int remaining = Math.max(0, blaze.getExistingDataOrNull(ModAttachments.BALL_CHARGE_LEVEL.get()));
-
-        // 开这一发：球袋里有球就先扔球，没有才发一颗烈焰弹补足
-        List<ItemStack> bag = blazeBag(blaze);
-        if (!bag.isEmpty()) {
-            // 取球袋最前面那颗，**临时**放进主手 —— throwBall 要的就是主手那一份
-            ItemStack ammo = bag.get(0).copy();
-            blaze.setItemSlot(EquipmentSlot.MAINHAND, ammo);
-            int maxLevel = Math.max(1, BallBehavior.profileFor(ammo).chargeLevels());
-            // ⚠️ 瞄准点必须**压低到胸口**（作者 2026-10-11：叫「老是从头上飞过去」）。
-            //    原来走的是 4 参数重载、aimDrop = 0 —— 瞄的是眼睛，
-            //    再叠加 throwBall 里那道抛物线抬升，两处都往上，必然过顶。
-            throwBall(blaze, ammo, target, maxLevel / BLAZE_CHARGE_LEVEL_DIVISOR, mobAimDrop(target));
-            // 投出去了 —— 从球袋里去掉这一颗（throwBall 只会 shrink 主手那份，球袋得自己收）
-            blazePopBall(blaze);
-        } else if (target != null) {
-            fireSmallFireballAt(blaze, target);
-        }
-
-        remaining--;
-        blaze.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), remaining);
-        // 一轮打完 → 进冷却；否则按原版的 6 刻间隔继续
-        blaze.setData(ModAttachments.BALL_CHARGE_END.get(),
-                now + (remaining <= 0 ? Config.blazeCooldownTicks() : Config.blazeShotInterval()));
-        if (remaining <= 0) {
-            blaze.setData(ModAttachments.BALL_CHARGE_LEVEL.get(), -1);
-        }
+        return best;
     }
 
-    /**
-     * 替烈焰人补一发烈焰弹（球不够 3 发时用）。
-     *
-     * <p>瞄法与散布<b>照抄原版</b> {@code Blaze$BlazeAttackGoal.tick()} L231-242 ——
-     * 那里用的是 {@code getRandom().triangle(偏移, 2.297 * 四次方根(距离²) * 0.5)}。
-     * 照抄是为了让「补的那几发」和原版手感一致。</p>
-     */
-    private static void fireSmallFireballAt(Blaze blaze, LivingEntity target) {
-        if (!(blaze.level() instanceof ServerLevel level)) {
-            return;
+    /** 在 radius 内找最近的可捡球（实体球 + 掉落物；远距过滤掉高速球）—— 供 MobSeekBallGoal 用 */
+    public static @Nullable Entity findSeekableBall(Mob mob, double radius) {
+        AABB box = mob.getBoundingBox().inflate(radius);
+        Entity best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Entity e : mob.level().getEntitiesOfClass(Entity.class, box)) {
+            boolean ok;
+            if (e instanceof BallProjectile ball) {
+                ok = isCollectibleBallEntity(mob, ball, true);
+            } else if (e instanceof ItemEntity item) {
+                ok = isCollectibleDroppedBall(mob, item);
+            } else {
+                continue;
+            }
+            if (!ok) {
+                continue;
+            }
+            double d = mob.distanceToSqr(e);
+            if (d < bestDist) {
+                bestDist = d;
+                best = e;
+            }
         }
-        double xd = target.getX() - blaze.getX();
-        double yd = target.getY(0.5) - blaze.getY(0.5);
-        double zd = target.getZ() - blaze.getZ();
-        double distance = blaze.distanceToSqr(target);
-        double sqd = Math.sqrt(Math.sqrt(distance)) * 0.5;
-        Vec3 direction = new Vec3(
-                blaze.getRandom().triangle(xd, 2.297 * sqd),
-                yd,
-                blaze.getRandom().triangle(zd, 2.297 * sqd));
-        SmallFireball fireball = new SmallFireball(level, blaze, direction.normalize());
-        fireball.setPos(fireball.getX(), blaze.getY(0.5) + 0.5, fireball.getZ());
-        level.addFreshEntity(fireball);
+        return best;
     }
+
+    /** 目标是球时，它现在还满不满足可捡条件（供 MobSeekBallGoal.canContinueToUse 用） */
+    public static boolean isBallStillSeekable(Mob mob, Entity e) {
+        if (e instanceof BallProjectile ball) {
+            return isCollectibleBallEntity(mob, ball, true);
+        }
+        if (e instanceof ItemEntity item) {
+            return isCollectibleDroppedBall(mob, item);
+        }
+        return false;
+    }
+
+    // ===== 敌对球 · 烈焰人 =====
+    // 烈焰人的持球齐射已改由 BlazeAttackGoalMixin 接进原版 BlazeAttackGoal（作者 2026-12-16）；
+    // 球袋 / 过载标志 / fireOneBlazeBall 等接口见上面「烈焰人球袋 / 齐射：纯逻辑与 Mixin 接口」一节。
 
     // ===== 敌对球 · 嘎枝 =====
 

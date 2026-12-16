@@ -5,6 +5,34 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.42 —— 烈焰人攻击模式重构（兼容铁魔法）+ 怪物球/目标索敌追踪修缮（2026-12-16）
+
+### 一、烈焰人：Mixin 接进原版 `BlazeAttackGoal`（保留原版，不碰铁魔法等模组）
+
+- 新增 `mixin/BlazeMixin`（`@Invoker("setCharged")`）+ `BlazeAccess` 接口；
+- 新增 `mixin/BlazeAttackGoalMixin`（`@Mixin(targets = "net.minecraft.world.entity.monster.Blaze$BlazeAttackGoal")`）：
+  - `tick()` HEAD 四档分流：只在「射程内 && `attackTime <= 1`」介入；
+  - **满 12 球过载瞬发**：`hasBlazeOverload` 且球袋满、目标在射程内 → `consumeBlazeOverload`、`setCharged(true)`、`attackStep = max(1, attackStep)`、`attackTime = 1` 当刻立即发第 1 颗；不在射程保留标志待下次；球袋已不满则清标志；
+  - 球袋空 或 `attackStep == 0` → 放行原版（由原版/铁魔法执行烈焰弹与蓄力）；
+  - `attackStep >= 1` → `lastSeen = 0`、`fireOneBlazeBall(blaze, target)`、`attackStep++`，按 `blazeBurstContinues(remaining, firedCount, burstMin)` 决定保持亮火 + `attackTime = blazeShotInterval()`，或重置 `attackStep=0`、`attackTime = blazeCooldownTicks()`、`setCharged(false)`；`setLookAt(target, 10, 10)`；`ci.cancel()`（不触发原版 `SmallFireball` 与 1018 空喷火音效）；
+  - `tick()` TAIL：`Config.blazeChargeTicks() != 60` 时把刚被原版设为 60 的 `attackTime` 调成配置值；
+  - `mixins.json` 的 `mixins` 数组注册 `BlazeMixin`、`BlazeAttackGoalMixin`。
+- 删除旧平行状态机：`onBlazeFireball`（不再取消 `SmallFireball`）、`blazeBallTick`、`fireSmallFireballAt`、`onMobTick` 里的 `blazeBallTick` 调用；
+- `BLAZE_OVERLOAD` 瞬态集合（`clearRuntimeCaches`、`onMobDeath` 清理）+ `hasBlazeOverload` / `consumeBlazeOverload` / `clearBlazeOverload` / `blazeBagSize` / `fireOneBlazeBall`；
+- `blazeAddBall` → `blazeAddBallPartial`（整组可拆分补满 12 颗，跨过上限即 `BLAZE_OVERLOAD.add`）；`pickUpDroppedBall` 对烈焰人拆分拾取，剩余球留在原地不吞；`equipBall` Blaze 分支改走它。
+
+### 二、怪物索敌与追踪修缮
+
+- 新增统一过滤 `isCollectibleBallEntity(mob, ball, forLongRangeSeek)`（活着 / 非锤头 / 非自扔 / 非忠诚 / 非金球锁定；远距寻球额外排除高速球 > 0.35）与 `isCollectibleDroppedBall`；`isPickableBall` 补 `!isLoyal && !isGoldLureLocked`（幻翼不再叼走忠诚球 / 诱饵金球）；
+- `tryPickUpBall`：先过滤可捡、取**距离最近**的一颗（实体球与掉落物各自如此）；成年猪灵仍优先最近的合法金球 100% 捡起；删除末尾远距 `moveTo` 段；
+- 新增 `MobSeekBallGoal`（优先级 2、`Goal.Flag.MOVE`，`EntityJoinLevelEvent` 注入给 `PathfinderMob + Enemy + canUseBalls`，排除 Blaze/Phantom/Ghast/Shulker/Slime/MagmaCube/Creaking；防重复注入）：启动阈值 `ballDist < targetDist * 0.5`、路径可达校验、60 刻超时、`0.65` 滞后退出、`stop()` 未捡到球 → 40 刻失败冷却；每 5 刻或路径结束后刷新 `moveTo`；
+- 普通持球怪蓄力投掷分支：`hasLos` 视线校验（无视线且未蓄力 → `return` 放行原版绕障；已到出手刻无视线 → 重置蓄力状态不隔墙盲扔）；有视线蓄力中距离 `>= 3.0` 先 `navigation.stop()` 再 `setLookAt` + `strafe`；`< 3.0` 不强制停也不横移。
+
+### 三、验证
+
+- `gradle test` **76 用例全绿**（新增 `BlazeAndSeekLogicTest` 9 例：四档流转 0/1/2/3~11/12 球、过载触发、堆叠拆分、寻球过滤与最近候选）；`gradle build` 零错误。
+
+**未实机核验**：烈焰人 0/1/2/5/12 球的实际射击节奏与过载瞬发；僵尸/骷髅追球不抽搐、不撞墙、不追忠诚球；玩家躲墙后不隔墙投球；幻翼不叼忠诚球与诱饵金球。
 ## 1.2.3.41 —— 幻翼持球 / 俯冲投弹 定位栏方位指示（2026-12-16）
 
 ### 一、新增 `PhantomLocator`（双端安全，无 `net.minecraft.client.*`）
