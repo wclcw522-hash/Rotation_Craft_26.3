@@ -55,7 +55,27 @@ import org.jspecify.annotations.Nullable;
 // NeoForge 26.x 移除了 @OnlyIn 的运行时成员剥离行为，保留注解只会在每次启动时打印
 //   [ERROR] @OnlyIn used on class ...  （作者 2026-10-08 看到的「报错几十遍」就是它）
 // 客户端专用性已经由「注册时挂在客户端事件上」保证了，不需要这个注解。
-public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
+public class ComboChargeBallRenderer implements SpecialModelRenderer<ComboChargeBallRenderer.ComboSlots> {
+
+    /**
+     * <b>组合球四象限来源下标</b>（不可变值语义 record —— 作者 2026-12-16）。
+     *
+     * <p>原来 {@code extractArgument} 返回 {@code int[]}：数组没有重写 equals/hashCode，
+     * MC 26.3 的 {@code GuiItemAtlas} 物品图集缓存键靠它比较 → 命中率 0%，
+     * 每帧对所有组合球弩重复离屏 3D 渲染并刷爆图集。换成 record 后同组合共享同一个缓存槽位。</p>
+     */
+    public record ComboSlots(int s0, int s1, int s2, int s3) {
+        /** 按下标取象限（越界返回 {@link #NO_PIECE}） */
+        public int get(int index) {
+            return switch (index) {
+                case 0 -> s0;
+                case 1 -> s1;
+                case 2 -> s2;
+                case 3 -> s3;
+                default -> NO_PIECE;
+            };
+        }
+    }
 
     /** 模型空间 → 物品空间（原版物品几何是 0..16） */
     private static final float MODEL_SCALE = 1.0F / 16.0F;
@@ -183,6 +203,7 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
                                 mc.getTextureManager().release(id);
                             }
                         }
+                        invalidateSideFaceCache(id);   // 侧壁缓存同清（作者 2026-12-16）
                         return true;
                     }
                     return false;
@@ -217,6 +238,7 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
                 }
             }
             COMPOSED_PIXELS.clear();
+        clearSideFaceCache();   // 侧壁网格缓存同清（作者 2026-12-16）
         }
     }
 
@@ -232,7 +254,7 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
      * @return 四个象限的来源下标；连来源数据都没有时返回 null（此时只显示底图）
      */
     @Override
-    public int @Nullable [] extractArgument(ItemStack stack) {
+    public @Nullable ComboSlots extractArgument(ItemStack stack) {
         // ⚠️ 传进来的是**弩**（SpecialModelWrapper.update 传的是被渲染的物品栈），
         //    而组合球的四个象限组件在**装填的那颗球**上 —— 先把球从弩里拆出来再读。
         //    不拆的话这里恒返回 null，弩上永远只有底图。
@@ -263,7 +285,7 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
                 slots[i] = (v == null) ? NO_PIECE : ((v >= 0 && v < kinds) ? v : 0);
             }
             diag("② extractArgument() 读 combo_slot -> {}", Arrays.toString(slots));
-            return slots;
+            return new ComboSlots(slots[0], slots[1], slots[2], slots[3]);
         }
 
         List<Integer> indexes = BallFragments.parseIndexes(
@@ -277,16 +299,16 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
             slots[q] = (v >= 0 && v < kinds) ? v : NO_PIECE;
         }
         diag("② extractArgument() 从 combo_sources={} 现算 -> {}", indexes, Arrays.toString(slots));
-        return slots;
+        return new ComboSlots(slots[0], slots[1], slots[2], slots[3]);
     }
 
     // ===== 渲染 =====
 
     @Override
-    public void submit(int @Nullable [] slots, PoseStack poseStack,
+    public void submit(@Nullable ComboSlots slots, PoseStack poseStack,
                        SubmitNodeCollector collector, int lightCoords, int overlayCoords,
                        boolean hasFoil, int outlineColor) {
-        diag("③ submit() 被调用：slots={}", Arrays.toString(slots));
+        diag("③ submit() 被调用：slots={}", slots);
 
         Identifier texture = composedTexture(slots);
         if (texture == null) {
@@ -397,68 +419,108 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
      * <p>好处：不需要单独处理「侧壁 / 底面」—— 立方体天生六面齐全，
      * 缺面这个问题从根本上消失。</p>
      */
+    /** 一个外露侧壁面片的烘焙结果（4 顶点 + UV + 法线，作者 2026-12-16） */
+    private record SideQuad(
+            float ax, float ay, float az,
+            float bx, float by, float bz,
+            float cx, float cy, float cz,
+            float dx, float dy, float dz,
+            float u, float v,
+            float nx, float ny, float nz) {
+    }
+
+    /** 侧壁网格缓存（纹理 id → 烘焙好的外露侧壁面片），热路径不再逐像素读 NativeImage */
+    private static final Map<Identifier, SideQuad[]> SIDE_QUAD_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 作废单张贴图的侧壁缓存（LRU 淘汰旧纹理时调用） */
+    public static void invalidateSideFaceCache(@Nullable Identifier texture) {
+        if (texture != null) {
+            SIDE_QUAD_CACHE.remove(texture);
+        }
+    }
+
+    /** 作废全部侧壁缓存（资源包重载时调用） */
+    public static void clearSideFaceCache() {
+        SIDE_QUAD_CACHE.clear();
+    }
+
     public static void drawSideFaces(PoseStack poseStack, SubmitNodeCollector collector,
                                       Identifier texture, NativeImage img, int light, int overlay) {
-        if (img == null || img.isClosed()) {
+        SideQuad[] quads = SIDE_QUAD_CACHE.get(texture);
+        if (quads == null) {
+            // 首次烘焙时才扫 img（渲染热路径彻底 0 次 NativeImage.getPixel() 调用）
+            if (img == null || img.isClosed()) {
+                return;
+            }
+            quads = bakeSideQuads(img);
+            SIDE_QUAD_CACHE.put(texture, quads);
+        }
+        if (quads.length == 0) {
             return;
         }
         RenderType type = RenderTypes.itemCutout(texture);
-        int w = img.getWidth();
-        int h = img.getHeight();
-        float px = 16.0F / w;      // 一个像素在模型空间里的宽度
-        float py = 16.0F / h;
+        final SideQuad[] bakedQuads = quads;
         collector.submitCustomGeometry(poseStack, type, (pose, buffer) -> {
-            int boxes = 0;
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    if (!isOpaque(img, x, y)) {
-                        continue;
-                    }
-                    // 该像素在模型空间里的位置（y 翻转：贴图自上而下，模型自下而上）
-                    float x0 = x * px;
-                    float x1 = x0 + px;
-                    float y1 = 16.0F - y * py;
-                    float y0 = y1 - py;
-
-                    // UV 取该像素中心，保证每个面采到自己那一格
-                    float u = (x + 0.5F) / w;
-                    float v = (y + 0.5F) / h;
-
-                    // ===== 正 / 背 两面：总要画（这是"板"的两个面） =====
-                    quadXY(buffer, pose, x0, y0, x1, y1, SIDE_Z_FROM, SIDE_Z_TO, u, v, 0, 0, 1, light, overlay);
-                    quadXY(buffer, pose, x1, y0, x0, y1, SIDE_Z_FROM, SIDE_Z_TO, u, v, 0, 0, -1, light, overlay);
-
-                    // ===== 四周：**只画外露的那些面** =====
-                    //
-                    //    ⚠️ 之前六个面全画、还双面提交，顶点数到 6336 ——
-                    //    超过 submitCustomGeometry 的缓冲区，**尾部被静默丢弃**，
-                    //    表现就是「总是缺后面画的那几面」（作者反馈：左前、右后、底面缺）。
-                    //    现在把顶点数压到 ~1600：正背必画，四周只在邻居透明时才画。
-                    //    相邻像素之间的内部面本来也看不见，不画反而更对。
-                    if (!isOpaque(img, x, y - 1)) {
-                        // 上方外露 → +Y 面
-                        quadXZ(buffer, pose, x0, x1, y1, SIDE_Z_FROM, SIDE_Z_TO, u, v, 0, 1, 0, light, overlay);
-                    }
-                    if (!isOpaque(img, x, y + 1)) {
-                        // 下方外露 → -Y 面
-                        quadXZ(buffer, pose, x0, x1, y0, SIDE_Z_FROM, SIDE_Z_TO, u, v, 0, -1, 0, light, overlay);
-                    }
-                    if (!isOpaque(img, x - 1, y)) {
-                        // 左方外露 → -X 面
-                        quadYZ(buffer, pose, x0, y0, y1, SIDE_Z_FROM, SIDE_Z_TO, u, v, -1, 0, 0, light, overlay);
-                    }
-                    if (!isOpaque(img, x + 1, y)) {
-                        // 右方外露 → +X 面
-                        quadYZ(buffer, pose, x1, y0, y1, SIDE_Z_FROM, SIDE_Z_TO, u, v, 1, 0, 0, light, overlay);
-                    }
-                    boxes++;
-                }
-            }
-            if (SIDE_DIAG.getAndIncrement() < 1) {
-                RotationCraft.LOGGER.debug("[ball][弩] 像素立方体 {} 个（图 {}x{}，每像素 {}x{} 模型单位）",
-                        boxes, w, h, px, py);
+            for (SideQuad q : bakedQuads) {
+                quadDouble(buffer, pose,
+                        q.ax(), q.ay(), q.az(),
+                        q.bx(), q.by(), q.bz(),
+                        q.cx(), q.cy(), q.cz(),
+                        q.dx(), q.dy(), q.dz(),
+                        q.u(), q.v(),
+                        q.nx(), q.ny(), q.nz(),
+                        light, overlay);
             }
         });
+    }
+
+    /** 首次烘焙：扫 img 找出所有「外露侧壁」，一个不透明像素最多贡献 4 个面片 */
+    private static SideQuad[] bakeSideQuads(NativeImage img) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        float px = 16.0F / w;
+        float py = 16.0F / h;
+        java.util.ArrayList<SideQuad> out = new java.util.ArrayList<>();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (!isOpaque(img, x, y)) {
+                    continue;
+                }
+                float x0 = x * px;
+                float x1 = x0 + px;
+                float y1 = 16.0F - y * py;
+                float y0 = y1 - py;
+                float u = (x + 0.5F) / w;
+                float v = (y + 0.5F) / h;
+                // 四周只画外露的那些面（与原先 quadXZ / quadYZ 的顶点顺序逐一对齐）
+                if (!isOpaque(img, x, y - 1)) {
+                    out.add(new SideQuad(
+                            x0, y1, SIDE_Z_FROM, x1, y1, SIDE_Z_FROM,
+                            x1, y1, SIDE_Z_TO, x0, y1, SIDE_Z_TO,
+                            u, v, 0, 1, 0));
+                }
+                if (!isOpaque(img, x, y + 1)) {
+                    out.add(new SideQuad(
+                            x0, y0, SIDE_Z_FROM, x1, y0, SIDE_Z_FROM,
+                            x1, y0, SIDE_Z_TO, x0, y0, SIDE_Z_TO,
+                            u, v, 0, -1, 0));
+                }
+                if (!isOpaque(img, x - 1, y)) {
+                    out.add(new SideQuad(
+                            x0, y0, SIDE_Z_FROM, x0, y0, SIDE_Z_TO,
+                            x0, y1, SIDE_Z_TO, x0, y1, SIDE_Z_FROM,
+                            u, v, -1, 0, 0));
+                }
+                if (!isOpaque(img, x + 1, y)) {
+                    out.add(new SideQuad(
+                            x1, y0, SIDE_Z_FROM, x1, y0, SIDE_Z_TO,
+                            x1, y1, SIDE_Z_TO, x1, y1, SIDE_Z_FROM,
+                            u, v, 1, 0, 0));
+                }
+            }
+        }
+        return out.toArray(new SideQuad[0]);
     }
 
     /**
@@ -616,9 +678,8 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
      *
      * @param slots 四个象限的来源下标；{@code null} 表示没读到数据，此时只合成底图
      */
-    private static @Nullable Identifier composedTexture(int @Nullable [] slots) {
-        int[] key = (slots == null) ? new int[] { NO_PIECE, NO_PIECE, NO_PIECE, NO_PIECE } : slots;
-        String cacheKey = Arrays.toString(key);
+    private static @Nullable Identifier composedTexture(@Nullable ComboSlots slots) {
+        String cacheKey = cacheKey(slots);
         if (COMPOSED.containsKey(cacheKey)) {
             Identifier cached = COMPOSED.get(cacheKey);
             // 负缓存（合成失败过）直接返回 null，不要再读一遍贴图
@@ -630,15 +691,22 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
         return baked;
     }
 
+    /** 四象限的稳定缓存键（null = 全空） */
+    private static String cacheKey(@Nullable ComboSlots slots) {
+        if (slots == null) {
+            return "EMPTY";
+        }
+        return slots.s0() + "," + slots.s1() + "," + slots.s2() + "," + slots.s3();
+    }
+
     /**
      * 取这一次合成结果的<b>像素副本</b>（侧壁扫轮廓要用）。
      *
      * <p>键与 {@link #composedTexture} 一致；没合成过或合成失败时返回 null。</p>
      */
-    private static @Nullable NativeImage composedPixels(int @Nullable [] slots) {
-        int[] key = (slots == null) ? new int[] { NO_PIECE, NO_PIECE, NO_PIECE, NO_PIECE } : slots;
-        NativeImage img = COMPOSED_PIXELS.get(Arrays.toString(key));
-        // 每次都返回一份可读的副本副本没必要 —— 调用方只读不写，直接给同一个引用
+    private static @Nullable NativeImage composedPixels(@Nullable ComboSlots slots) {
+        NativeImage img = COMPOSED_PIXELS.get(cacheKey(slots));
+        // 每次都返回一份可读的副本没必要 —— 调用方只读不写，直接给同一个引用
         return (img == null || img.isClosed()) ? null : img;
     }
 
@@ -647,7 +715,7 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
      *
      * <p>逐像素对着 RGBA 做 source-over，透明像素不覆盖底下的内容。</p>
      */
-    private static @Nullable Identifier bake(int @Nullable [] slots) {
+    private static @Nullable Identifier bake(@Nullable ComboSlots slots) {
         NativeImage canvas = readTexture(BASE_TEXTURE);
         if (canvas == null) {
             RotationCraft.LOGGER.warn("[ball][弩] ★ 底图 {} 读不出来，弩的外观将不可见", BASE_TEXTURE);
@@ -660,16 +728,16 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
         if (slots != null) {
             // 二合一还是四合一？判据是「上半两象限的来源是不是同一个」——
             // 二合一时 0/1 同源、2/3 同源；四合一时四格互不相同（同种球会例外，见下）。
-            boolean twoPart = slots[0] == slots[1] && slots[2] == slots[3]
-                    && slots[0] != NO_PIECE && slots[2] != NO_PIECE;
-            if (twoPart && slots[0] != slots[2]) {
+            boolean twoPart = slots.s0() == slots.s1() && slots.s2() == slots.s3()
+                    && slots.s0() != NO_PIECE && slots.s2() != NO_PIECE;
+            if (twoPart && slots.s0() != slots.s2()) {
                 // ===== 二合一：两块各占一整个半圆，用整张半球贴图 =====
-                NativeImage topPiece = readTexture(halfTexture(slots[0], true));
+                NativeImage topPiece = readTexture(halfTexture(slots.s0(), true));
                 if (topPiece != null) {
                     overlay(canvas, topPiece);
                     topPiece.close();
                 }
-                NativeImage bottomPiece = readTexture(halfTexture(slots[2], false));
+                NativeImage bottomPiece = readTexture(halfTexture(slots.s2(), false));
                 if (bottomPiece != null) {
                     overlay(canvas, bottomPiece);
                     bottomPiece.close();
@@ -677,10 +745,11 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
             } else {
                 // ===== 四合一（或同种球合成）：逐象限拼 =====
                 for (int q = 0; q < 4; q++) {
-                    if (slots[q] == NO_PIECE) {
+                    int v = slots.get(q);
+                    if (v == NO_PIECE) {
                         continue;
                     }
-                    NativeImage piece = readTexture(pieceTexture(slots[q], q + 1));
+                    NativeImage piece = readTexture(pieceTexture(v, q + 1));
                     if (piece == null) {
                         continue;
                     }
@@ -693,7 +762,7 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
         // 每颗球一份贴图；使用递增序号避免缓存淘汰或重载后撞名覆盖
         Identifier id = resource("combo_charge/" + Integer.toHexString(canvas.hashCode())
                 + "_" + TEXTURE_SEQ.incrementAndGet());
-        String label = "rotation_craft combo charge " + Arrays.toString(slots);
+        String label = "rotation_craft combo charge " + cacheKey(slots);
         // 先留一份像素给侧壁用（canvas 交给 DynamicTexture 之后不能再碰）
         NativeImage pixels = new NativeImage(NativeImage.Format.RGBA, canvas.getWidth(), canvas.getHeight(), false);
         for (int py = 0; py < canvas.getHeight(); py++) {
@@ -701,10 +770,10 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
                 pixels.setPixel(px, py, canvas.getPixel(px, py));
             }
         }
-        COMPOSED_PIXELS.put(Arrays.toString(slots == null ? new int[] { NO_PIECE, NO_PIECE, NO_PIECE, NO_PIECE } : slots), pixels);
+        COMPOSED_PIXELS.put(cacheKey(slots), pixels);
 
         Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> label, canvas));
-        RotationCraft.LOGGER.debug("[ball][弩] ④ 合成装填贴图 {} <- slots={}（{}）", id, Arrays.toString(slots),
+        RotationCraft.LOGGER.debug("[ball][弩] ④ 合成装填贴图 {} <- slots={}（{}）", id, slots,
                 (slots == null) ? "只画底图" : "已叠象限/半球");
         return id;
     }
@@ -808,20 +877,20 @@ public class ComboChargeBallRenderer implements SpecialModelRenderer<int[]> {
     }
 
     /** 注册用的 Unbaked */
-    public record Unbaked() implements SpecialModelRenderer.Unbaked<int[]> {
+    public record Unbaked() implements SpecialModelRenderer.Unbaked<ComboChargeBallRenderer.ComboSlots> {
 
         public static final Unbaked INSTANCE = new Unbaked();
 
         public static final MapCodec<Unbaked> MAP_CODEC = MapCodec.unit(INSTANCE);
 
         @Override
-        public @Nullable SpecialModelRenderer<int[]> bake(SpecialModelRenderer.BakingContext context) {
+        public @Nullable SpecialModelRenderer<ComboChargeBallRenderer.ComboSlots> bake(SpecialModelRenderer.BakingContext context) {
             RotationCraft.LOGGER.debug("[ball][弩] ① Unbaked.bake() 被调用 —— special 渲染器注册生效");
             return ComboChargeBallRenderer.INSTANCE;
         }
 
         @Override
-        public MapCodec<? extends SpecialModelRenderer.Unbaked<int[]>> type() {
+        public MapCodec<? extends SpecialModelRenderer.Unbaked<ComboChargeBallRenderer.ComboSlots>> type() {
             return MAP_CODEC;
         }
     }

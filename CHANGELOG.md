@@ -5,6 +5,34 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.34 —— 物品栏 / 收纳袋拖拽卡顿性能优化（2026-12-16）
+
+### 一、`BallClusterSpecialRenderer` 修复 `GuiItemAtlas` 缓存击穿
+
+- 新增不可变值语义 `RenderKey(Identifier texture, int chargeStep)` 作为 `SpecialModelRenderer` 泛型参数；
+- `extractArgument(ItemStack)` 不再返回 `ItemStack` 副本（无 `equals/hashCode`），改为返回 `RenderKey`（只读查询，不 `copy()`）；
+- `chargeStep` 量化 0..20（`(charge<=0)?0:max(1,min(20,round(charge*20)))`）—— 所有 GUI 槽位（不蓄力）恒为 0，同类球堆共享同一个 `GuiItemAtlas` 缓存槽位；
+- `submit(RenderKey, ...)` 用 `key.texture()` + `chargeStep/20F`，保留原有中心缩放 `1 + 0.35*charge`；
+- 纹理缓存淘汰/清空时联动 `ComboChargeBallRenderer.invalidateSideFaceCache` / `clearSideFaceCache`。
+
+### 二、`ComboChargeBallRenderer` 修复 `GuiItemAtlas` 缓存击穿 + 侧壁网格预烘焙缓存
+
+- 新增 `ComboSlots(int s0,s1,s2,s3)` record（含 `get(int)`）替代 `int[]`（数组无值语义）作为 `SpecialModelRenderer` 泛型参数；`extractArgument` / `submit` / `composedTexture` / `composedPixels` / `bake` 全部改用 ComboSlots + `cacheKey(ComboSlots)`；
+- 新增 `SideQuad` record + `SIDE_QUAD_CACHE`（ConcurrentHashMap<Identifier, SideQuad[]>）与 `invalidateSideFaceCache(@Nullable Identifier)` / `clearSideFaceCache()`；
+- `drawSideFaces` 重写：首次烘焙一次（只在那时扫 `NativeImage` 找外露侧壁）→ 之后渲染热路径 **0 次 `NativeImage.getPixel()`**；**删除原逐像素的 `quadXY` 正背提交**（与外层 `drawQuad` 重复且斜切，白白贡献 ~2200 废顶点）；
+- COMPOSED LRU 淘汰旧纹理 / `clearCache()` 同时清侧壁缓存。
+
+### 三、`BallClusterContents` / `BallPouchContents` 值语义 `equals` / `hashCode`
+
+- 按原版 `ItemContainerContents` 的做法：用 `ItemStack.matches` / `listMatches` 与 `hashItemAndComponents` / `hashStackList` 重写值语义；
+- 解决 record 默认逐字段比较（ItemStack 无 equals）导致 `ItemStack.matches()` 假不等、冗余槽位同步的拖拽卡顿源；
+- `withAdded` 失败返回 `this` 的引用语义不变（3 处 `== existing` 判断仍成立）。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误（`ItemStack.listMatches` 出现 deprecated 警告，任务指定用法）。
+
+**未实机核验**：物品栏 / 收纳袋拖拽流畅度、球堆 / 组合球弩贴图与侧壁、资源包重载。
 ## 1.2.3.33 —— 磁引手环与收纳袋兼容修复 + 清理悬空误判（2026-12-16）
 
 ### 一、`BallReturnHelper`：删背包球堆提前截胡 + 到达判定优化

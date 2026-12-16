@@ -280,4 +280,29 @@ public record BallClusterContents(ItemStack icon, List<ItemStack> balls) {
         }
         return Math.max(0, BallBehavior.profileFor(stack).toughness());
     }
+
+    /**
+     * <b>值语义 equals</b>（作者 2026-12-16）—— MC 26.3 的 {@code ItemStack} 没重写 equals，
+     * record 默认的逐字段 equals 会把「内容完全一样但引用不同」的两个 ItemStack 判为不等，
+     * 于是容器比对 {@code ItemStack.matches()} 易发生假不等、反复触发冗余槽位同步（拖拽卡顿源之一）。
+     * 这里按原版 {@code ItemContainerContents} 的做法用 {@code ItemStack.matches/listMatches}。
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof BallClusterContents other)) {
+            return false;
+        }
+        return ItemStack.matches(this.icon, other.icon)
+                && ItemStack.listMatches(this.balls, other.balls);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = ItemStack.hashItemAndComponents(this.icon);
+        result = 31 * result + ItemStack.hashStackList(this.balls);
+        return result;
+    }
 }

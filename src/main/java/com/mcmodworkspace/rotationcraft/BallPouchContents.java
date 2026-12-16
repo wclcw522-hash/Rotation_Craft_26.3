@@ -149,4 +149,27 @@ public record BallPouchContents(List<ItemStack> ammo, List<ItemStack> transit) {
         }
         return n;
     }
+
+    /**
+     * <b>值语义 equals</b>（作者 2026-12-16）—— 见 {@code BallClusterContents.equals} 的同段说明：
+     * MC 26.3 的 {@code ItemStack} 未重写 equals，record 默认逐字段比较会假不等、触发冗余槽位同步。
+     */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof BallPouchContents other)) {
+            return false;
+        }
+        return ItemStack.listMatches(this.ammo, other.ammo)
+                && ItemStack.listMatches(this.transit, other.transit);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = ItemStack.hashStackList(this.ammo);
+        result = 31 * result + ItemStack.hashStackList(this.transit);
+        return result;
+    }
 }

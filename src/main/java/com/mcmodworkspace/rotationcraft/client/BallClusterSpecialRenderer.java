@@ -53,7 +53,20 @@ import java.util.function.Consumer;
  * 拼出来的，所以这里查不到时返回 {@code null}（不画）。球堆里出现组合球是少数情况；
  * 要支持它得把象限合成也搬过来，那部分在 {@code ComboChargeBallRenderer} 里已有现成实现。</p>
  */
-public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStack> {
+public class BallClusterSpecialRenderer implements SpecialModelRenderer<BallClusterSpecialRenderer.RenderKey> {
+
+    /**
+     * <b>渲染参数</b>（不可变值语义 record —— 作者 2026-12-16）。
+     *
+     * <p>原来 {@code extractArgument} 返回 {@code ItemStack} 副本：{@code ItemStack} 没有重写
+     * equals/hashCode，MC 26.3 的 {@code GuiItemAtlas} 物品图集缓存键靠它比较 → 命中率 0%，
+     * 每帧对所有球堆重复离屏 3D 渲染并刷爆图集。换成这个 record 后同类球堆共享同一个缓存槽位。</p>
+     *
+     * @param texture     球堆图标用的贴图 id
+     * @param chargeStep  蓄力进度量化档位 0..20（非蓄力恒 0，包括所有背包/GUI 槽位）
+     */
+    public record RenderKey(Identifier texture, int chargeStep) {
+    }
 
     // ===== 与 ComboChargeBallRenderer 逐字一致的几何常量 =====
 
@@ -102,6 +115,7 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
                         // NativeImage 也要一并丢（作者 2026-12-07）——
                         // 只 release 纹理不同步清像素表的话，那张图会一直挂在 COMBO_PIXELS 里。
                         releasePixelsById(COMBO_PIXELS, eldest.getValue());
+                        ComboChargeBallRenderer.invalidateSideFaceCache(eldest.getValue());   // 清侧壁缓存（作者 2026-12-16）
                         return true;
                     }
                     return false;
@@ -131,6 +145,7 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
         //    否则每次资源重载都会漏掉几十 MB 的堆外内存，重载几次就 OOM。
         releasePixels(PIXELS);
         releasePixels(COMBO_PIXELS);
+        ComboChargeBallRenderer.clearSideFaceCache();   // 侧壁网格缓存同清（作者 2026-12-16）
     }
 
     /** 逐个 close 后清空一张 NativeImage 表（clearCache 用） */
@@ -172,28 +187,33 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
     }
 
     @Override
-    public ItemStack extractArgument(ItemStack shell) {
+    public @org.jspecify.annotations.Nullable RenderKey extractArgument(ItemStack shell) {
         BallClusterContents contents = BallClusterItem.contents(shell);
         if (contents.isEmpty()) {
-            return ItemStack.EMPTY;
+            return null;
         }
-        // icon 从 1.1.0.0 起就存着「壳里那颗球」—— 它就是本渲染器的全部输入
-        ItemStack icon = contents.icon();
-        return icon.isEmpty() ? contents.lowest().copy() : icon.copy();
-    }
-
-    @Override
-    public void submit(ItemStack inner, PoseStack poseStack, SubmitNodeCollector collector,
-                       int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
-        if (inner == null || inner.isEmpty()) {
-            return;
+        // icon 从 1.1.0.0 起就存着「壳里那颗球」—— 它就是本渲染器的全部输入。
+        // 只做只读查询，不 copy（ItemStack 无值语义 equals — 见 RenderKey 的说明）。
+        ItemStack inner = contents.icon().isEmpty() ? contents.lowest() : contents.icon();
+        if (inner.isEmpty()) {
+            return null;
         }
         Identifier texture = textureFor(inner);
         if (texture == null) {
-            return;   // 既不是普通球、也合成不出组合球 → 不画
+            return null;   // 既不是普通球、也合成不出组合球 → 不画
         }
-
         float charge = chargeProgress(inner);
+        int chargeStep = (charge <= 0.0F) ? 0 : Math.max(1, Math.min(20, Math.round(charge * 20.0F)));
+        return new RenderKey(texture, chargeStep);
+    }
+
+    @Override
+    public void submit(RenderKey key, PoseStack poseStack, SubmitNodeCollector collector,
+                       int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
+        if (key == null || key.texture() == null) {
+            return;
+        }
+        float charge = key.chargeStep() / 20.0F;
 
         poseStack.pushPose();
         try {
@@ -211,7 +231,7 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
                 poseStack.translate(-8.0F, -8.0F, -8.0F);
             }
 
-            drawQuad(poseStack, collector, texture, lightCoords, overlayCoords);
+            drawQuad(poseStack, collector, key.texture(), lightCoords, overlayCoords);
         } finally {
             poseStack.popPose();
         }
@@ -467,7 +487,7 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
      * 本渲染器<b>不需要任何 json 参数</b> —— 画什么完全由物品栈上的组件决定，
      * 所以这里是个空壳，只负责把 {@code type()} 报出去让模型加载器认出来。</p>
      */
-    public static class Unbaked implements SpecialModelRenderer.Unbaked<ItemStack> {
+    public static class Unbaked implements SpecialModelRenderer.Unbaked<BallClusterSpecialRenderer.RenderKey> {
 
         public static final Identifier ID =
                 Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "ball_cluster");
@@ -476,12 +496,12 @@ public class BallClusterSpecialRenderer implements SpecialModelRenderer<ItemStac
                 MapCodec.unit(Unbaked::new);
 
         @Override
-        public SpecialModelRenderer<ItemStack> bake(BakingContext context) {
+        public SpecialModelRenderer<BallClusterSpecialRenderer.RenderKey> bake(BakingContext context) {
             return new BallClusterSpecialRenderer();
         }
 
         @Override
-        public MapCodec<? extends SpecialModelRenderer.Unbaked<ItemStack>> type() {
+        public MapCodec<? extends SpecialModelRenderer.Unbaked<BallClusterSpecialRenderer.RenderKey>> type() {
             return CODEC;
         }
     }
