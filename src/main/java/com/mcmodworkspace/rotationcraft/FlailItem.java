@@ -10,6 +10,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -120,6 +121,14 @@ public class FlailItem extends Item {
         out.set(ModComponents.FLAIL_BALL.get(), ball.copyWithCount(1));
         // 派生字段：物品模型的 select 只能比基础类型，所以球的短 id 要单独存一份
         out.set(ModComponents.FLAIL_KEY.get(), flailKeyOf(ball));
+        // 原版耐久组件（作者 2026-12-16）—— MAX_DAMAGE + DAMAGE=0 让原版耐久条 / F3+H /
+        // 【耐久】概率免扣 / 【经验修补】 / 原版铁砧合并修复全部自动生效。
+        // TOUGH_FOREVER（永久坚固）不设 —— 原版即表现为永不磨损。
+        int max = flailMaxToughness(out);
+        if (max > 0 && max != BallBehavior.TOUGH_FOREVER) {
+            out.set(DataComponents.MAX_DAMAGE, max);
+            out.set(DataComponents.DAMAGE, 0);
+        }
         return out;
     }
 
@@ -407,8 +416,7 @@ public class FlailItem extends Item {
         // 剩余耐久（作者 2026-10-23：信息显示里没写剩余耐久）
         int tMax = flailMaxToughness(stack);
         if (tMax > 0) {
-            Integer tLeft = stack.get(ModComponents.TOUGHNESS_LEFT.get());
-            int left = tLeft == null ? tMax : Math.max(0, tLeft);
+            int left = flailRemainingToughness(stack);
             tooltip.accept(Component.translatable("tooltip.rotation_craft.flail.toughness",
                     String.valueOf(left), String.valueOf(tMax))
                     .withStyle(left <= 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
@@ -442,10 +450,6 @@ public class FlailItem extends Item {
     // 耐久条配色与满宽 —— 与 `BallItem` 里那四个 private 常量**同值**。
     // 不改它们的可见性去 public：那是无谓地扩大 API 面，复制三个 int 更省事，
     // 而且颜色本来就是原版风格（绿 / 黄 / 红），不会各自漂移。
-    private static final int BAR_COLOR_HIGH = 0xFF00E000;
-    private static final int BAR_COLOR_MID = 0xFFFFD000;
-    private static final int BAR_COLOR_LOW = 0xFFFF3000;
-    private static final int BAR_FULL_WIDTH = 13;
 
     /**
      * 这把流星锤的耐久上限。
@@ -469,40 +473,53 @@ public class FlailItem extends Item {
         return Math.max(1, toughness); // 不坚固（<= 0）⇒ 1 点
     }
 
-    private static int flailRemainingToughness(ItemStack stack, int max) {
+    /**
+     * 这把流星锤当前剩余耐久（统一口径，作者 2026-12-16）：
+     * 优先读原版 {@code MAX_DAMAGE - DAMAGE}；尚未迁移的老存档读 {@code TOUGHNESS_LEFT}；都没有则视为满。
+     */
+    public static int flailRemainingToughness(ItemStack stack) {
+        int max = flailMaxToughness(stack);
+        if (max <= 0 || max == BallBehavior.TOUGH_FOREVER) {
+            return max;
+        }
+        if (stack.has(DataComponents.MAX_DAMAGE)) {
+            return Math.max(0, stack.getMaxDamage() - stack.getDamageValue());
+        }
         Integer left = stack.get(ModComponents.TOUGHNESS_LEFT.get());
-        return left == null ? max : left;
+        return left == null ? max : Math.max(0, Math.min(max, left));
     }
 
-    @Override
-    public boolean isBarVisible(ItemStack stack) {
+    /**
+     * 旧存档无缝迁移：把 {@code ModComponents.TOUGHNESS_LEFT} 折算成原版
+     * {@code DataComponents.MAX_DAMAGE} / {@code DAMAGE}（作者 2026-12-16）。
+     */
+    public static void ensureVanillaDurability(ItemStack stack) {
+        if (!isFlail(stack)) {
+            return;
+        }
         int max = flailMaxToughness(stack);
-        return !stack.isEmpty() && max > 0 && max != BallBehavior.TOUGH_FOREVER
-                && flailRemainingToughness(stack, max) < max;
+        if (max == BallBehavior.TOUGH_FOREVER || max <= 0) {
+            stack.remove(ModComponents.TOUGHNESS_LEFT.get());
+            stack.remove(DataComponents.MAX_DAMAGE);
+            stack.remove(DataComponents.DAMAGE);
+            return;
+        }
+        Integer currentMax = stack.get(DataComponents.MAX_DAMAGE);
+        if (currentMax == null || currentMax != max) {
+            stack.set(DataComponents.MAX_DAMAGE, max);
+        }
+        Integer oldLeft = stack.get(ModComponents.TOUGHNESS_LEFT.get());
+        if (oldLeft != null) {
+            int left = Math.max(0, Math.min(max, oldLeft));
+            stack.set(DataComponents.DAMAGE, max - left);
+            stack.remove(ModComponents.TOUGHNESS_LEFT.get());
+        } else if (!stack.has(DataComponents.DAMAGE)) {
+            stack.set(DataComponents.DAMAGE, 0);
+        }
     }
 
-    @Override
-    public int getBarWidth(ItemStack stack) {
-        int max = flailMaxToughness(stack);
-        if (max <= 0 || max == BallBehavior.TOUGH_FOREVER) {
-            return 0;
-        }
-        int left = Math.min(flailRemainingToughness(stack, max), max);
-        return Math.round(BAR_FULL_WIDTH * left / (float) max);
-    }
 
-    @Override
-    public int getBarColor(ItemStack stack) {
-        int max = flailMaxToughness(stack);
-        if (max <= 0 || max == BallBehavior.TOUGH_FOREVER) {
-            return BAR_COLOR_HIGH;
-        }
-        float ratio = Math.min(flailRemainingToughness(stack, max), max) / (float) max;
-        if (ratio > 0.5F) {
-            return BAR_COLOR_HIGH;
-        }
-        return ratio > 0.25F ? BAR_COLOR_MID : BAR_COLOR_LOW;
-    }
+
 
     /** 耐久是否已经用光 —— 用光了就不能再扔（作者 2026-10-19） */
     public static boolean isBroken(ItemStack stack) {
@@ -513,7 +530,7 @@ public class FlailItem extends Item {
         if (max <= 0 || max == BallBehavior.TOUGH_FOREVER) {
             return false;
         }
-        return flailRemainingToughness(stack, max) <= 0;
+        return flailRemainingToughness(stack) <= 0;
     }
 
     /**
@@ -541,6 +558,7 @@ public class FlailItem extends Item {
         if (!isFlail(stack)) {
             return InteractionResult.PASS;
         }
+        ensureVanillaDurability(stack);   // 旧存档迁移（作者 2026-12-16）
         // ===== 耐久耗尽：不能再扔，直接掉一根铁链并销毁（作者 2026-10-19）=====
         //
         // 作者原话：「耐久耗尽还能扔绳子，应该耐久耗尽后掉一根铁链直接爆掉」。
@@ -691,8 +709,9 @@ public class FlailItem extends Item {
         //   球的 `toughness == 0` 语义是「一碰就碎」（`isTough()` false ⇒ 撞什么都 burst），
         //   直接灌进去 ⇒ 锤头刚碰到东西就碎。作者 2026-11-01 定的是「不坚固的球做的流星锤
         //   耐久就设置成 1 点」—— 能挨一下。见 flailMaxToughness。
+        ensureVanillaDurability(stack);   // 旧存档迁移（作者 2026-12-16）
         int maxTough = flailMaxToughness(stack);
-        int curTough = (maxTough == BallBehavior.TOUGH_FOREVER) ? maxTough : flailRemainingToughness(stack, maxTough);
+        int curTough = (maxTough == BallBehavior.TOUGH_FOREVER) ? maxTough : flailRemainingToughness(stack);
         head.setToughness(curTough);
         head.setWeight(startProfile.weight());
         head.setBounce(startProfile.bounce());

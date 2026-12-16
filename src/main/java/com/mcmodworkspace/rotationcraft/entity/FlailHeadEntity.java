@@ -511,12 +511,9 @@ public class FlailHeadEntity extends BallProjectile {
     // ⚠️ 这里**故意不写 @Override**：javac 会报「Override 不是可重复的批注接口」
     //    （签名与 BallProjectile.tick() 完全一致，报错信息有误导性）。去掉不影响覆盖行为。
     public void tick() {
-        // 客户端只做平滑插值：消除与服务端物理打架及远距离闪烁抽搐
+        // 客户端：commonTick() 已在 tick() 之前做过 setOldPosAndRot / interpolate / tickCount++（作者 2026-12-16）——
+        // 这里直接返回，绝不能再重复调用（重复 setOldPosAndRot 会覆盖旧坐标 → 20 FPS 掉帧感）。
         if (this.level().isClientSide()) {
-            this.setOldPosAndRot();
-            this.tickCount++;
-            // 26.3 移除了 setInterpolationLength —— 插值步数在 interpolateTo(...) 时由参数决定，这里不再预设
-            this.getInterpolation().interpolate();
             return;
         }
 
@@ -545,8 +542,6 @@ public class FlailHeadEntity extends BallProjectile {
             }
             case RETURNING -> {
                 // 回收期间由绳子拉力与重力共同驱动实体物理移动，不走父类投掷物射线撞停/扣耐久
-                this.setOldPosAndRot();
-                this.tickCount++;
                 if (this.isNoGravity()) {
                     this.setNoGravity(false);
                 }
@@ -1474,59 +1469,48 @@ public class FlailHeadEntity extends BallProjectile {
         if (carried.isEmpty()) {
             return;
         }
-        BallBehavior.BallProfile profile = this.profile();
         int max = com.mcmodworkspace.rotationcraft.FlailItem.flailMaxToughness(this.flailStack());
         if (max == BallBehavior.TOUGH_FOREVER || max <= BallBehavior.NOT_TOUGH) {
             return;   // 永久坚固 / 不坚固 ⇒ 没有耐久可扣
         }
-        // ⚠️⚠️ **同一个 tick 只能扣一次**（作者 2026-10-24：「落地一次扣好几十耐久」）。
-        //
-        //   落地/贴墙时 onHit 会**每 tick 触发一次**（实体一直嵌在方块表面），
-        //   没有这道闸就是 20 点/秒 —— 看起来像"一次落地扣几十"。
-        //   球的 consumeDurability 本来就有同样的 lastDamageTick 检查，锤头这边漏了。
-        // ⚠️ 只防「同一 tick 重复」不够（作者 2026-10-30：「扔出会沉到方块里然后迅速消耗耐久碎掉」）。
-        //
-        //   锤头一旦嵌进方块，`onHit` 会**每 tick 都触发一次**，而 tickCount 每 tick 都在变，
-        //   原来那道「同 tick 才跳过」的闸根本拦不住 —— 铁球 99 耐久 5 秒就没了。
-        //
-        //   改成**最小间隔 4 tick**：每 0.2 秒最多扣 1 点。既保留「连续撞墙掉耐久」的语义，
-        //   又不会让「卡进方块」这种异常情况瞬间把锤头烧光。
-        // ⚠️⚠️ 必须**先确认前一次有效**再算差值 —— 字段初始值是 `Integer.MIN_VALUE`，
-        //    直接 `tickCount - Integer.MIN_VALUE` 会**整数溢出成负数**（100 - (-2147483648)
-        //    超出 int 范围），于是 `< 4` 恒成立、每次都提前返回 —— 表现就是
-        //    **耐久一点都不扣**（作者 2026-10-30：「现在流星锤耐久不消耗了」）。
+        // ⚠️⚠️ **4 tick 全局节流**（作者 2026-10-24 / 10-30）：落地/嵌墙时 onHit 每刻都会触发，
+        //    没有这道闸就是 20 点/秒。throttle = false 用于 SPIN 实体命中（已按实体独立限流）。
         if (throttle && this.flailLastDamageTick >= 0
                 && this.tickCount - this.flailLastDamageTick < TOUGHNESS_MIN_INTERVAL_TICKS) {
             return;
         }
         this.flailLastDamageTick = this.tickCount;
 
-
-        // ⚠️⚠️ **耐久必须写在玩家物品栏那一把上**（作者 2026-10-19：「耐久是根本不扣」）。
-        //
-        //   原来的写法是 `this.setItem(after)` —— 那只改**锤头实体自己**复制的那份物品栈，
-        //   而锤头 discard 之后它就不存在了，玩家手上那一把从头到尾没人碰过 ⇒ 耐久永远不变。
-        //
-        //   现在直接定位到玩家的物品栏格子（优先 originSlot、其次主手、再次副手），
-        //   在**那一份**上写 TOUGHNESS_LEFT，并同步锤头内部那份做缓存。
+        // 耐久必须写在玩家物品栏那一把上（锤头实体那份只是副本）
         ItemStack live = findLiveFlail();
         if (live.isEmpty()) {
             return;
         }
-        Integer leftComp = live.get(ModComponents.TOUGHNESS_LEFT.get());
-        int remaining = (leftComp == null ? max : leftComp) - 1;
-        if (remaining <= 0) {
+        // 旧存档迁移：先把 TOUGHNESS_LEFT 折算成原版 MAX_DAMAGE / DAMAGE（作者 2026-12-16）
+        com.mcmodworkspace.rotationcraft.FlailItem.ensureVanillaDurability(live);
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        if (max == BallBehavior.TOUGH_FOREVER || max <= 0 || !live.isDamageableItem()) {
+            return;   // 没有原版耐久组件 ⇒ 不扣
+        }
+        // ===== 走原版 hurtAndBreak（作者 2026-12-16）=====
+        // 自动吃【耐久】Enchantment 概率免扣、触发 ITEM_DURABILITY_CHANGED 准则、更新 DAMAGE 组件。
+        final boolean[] broken = { false };
+        net.minecraft.server.level.ServerPlayer serverPlayer =
+                (this.getOwner() instanceof net.minecraft.server.level.ServerPlayer sp) ? sp : null;
+        live.hurtAndBreak(1, serverLevel, serverPlayer, brokenItem -> broken[0] = true);
+        if (broken[0] || live.isEmpty()) {
             this.shatter();
             return;
         }
-        live.set(ModComponents.TOUGHNESS_LEFT.get(), remaining);
-        // 实体字段也要跟着走：球的 onHit / physicalVelocity 读的是它，
-        // 不同步的话它会一直是开头的值（撞方块的耐久判定就永远停在原地）。
+        int remaining = com.mcmodworkspace.rotationcraft.FlailItem.flailRemainingToughness(live);
+        // 实体字段也要跟着走：球的 onHit / physicalVelocity 读的是它
         this.setToughness(remaining);
         // 锤头内部那份同步一下（tooltip / 渲染读到的是它）
         ItemStack mirror = FlailItem.worldForm(live);   // 锤头那份不带 CASTING，否则世界里只剩绳
         this.setItem(mirror);
-        // 同步给客户端：耐久条实时更新（作者 2026-12-16）
+        // 同步给客户端：耐久条实时更新
         if (this.getOwner() instanceof Player player) {
             player.getInventory().setChanged();
             player.containerMenu.broadcastChanges();
@@ -1821,9 +1805,7 @@ public class FlailHeadEntity extends BallProjectile {
 
         // ③ 球的 consumeDurability 可能又动了实体字段 —— 以物品账本为准重置回去
         if (!this.isRemoved()) {
-            Integer leftComp = this.flailStack().get(ModComponents.TOUGHNESS_LEFT.get());
-            int max = com.mcmodworkspace.rotationcraft.FlailItem.flailMaxToughness(this.flailStack());
-            this.setToughness(leftComp == null ? max : leftComp);
+            this.setToughness(com.mcmodworkspace.rotationcraft.FlailItem.flailRemainingToughness(this.flailStack()));
         }
     }
 

@@ -5,6 +5,33 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.39 —— 根除流星锤掉帧感 + 耐久接回原版（2026-12-16）
+
+### 一、去掉 `Entity.commonTick()` 重复的插值调用（20 FPS 掉帧感根除）
+
+- `FlailHeadEntity.tick()` 客户端分支只保留 `if (this.level().isClientSide()) { return; }` —— 删除重复的 `setOldPosAndRot()` / `tickCount++` / `getInterpolation().interpolate()`（`commonTick()` 已在 `tick()` 之前执行过）；
+- `case RETURNING` 同样删除重复的 `setOldPosAndRot()` 与 `tickCount++`；
+- `createInterpolationHandler()` 仍返回 `SteppedInterpolationHandler.create(this)`；`FlailHeadRenderer` 用 `entity.getPosition(partialTick)`。
+
+### 二、流星锤全面接入原版耐久（`MAX_DAMAGE` + `DAMAGE`）
+
+- `FlailItem.of()`：`max = flailMaxToughness(out)`；`max>0 && != TOUGH_FOREVER` 时写 `MAX_DAMAGE=max`、`DAMAGE=0`（永久坚固不设）—— 原版耐久条 / F3+H /【耐久】/【经验修补】/ 铁砧修复全部自动生效；
+- 新增 `ensureVanillaDurability(ItemStack)`：把旧 `TOUGHNESS_LEFT` 折算成 `DAMAGE = max - left` 并移除旧组件；永久坚固 / 不坚固清理残留；
+- `flailRemainingToughness(ItemStack)`（public）：优先 `MAX_DAMAGE - DAMAGE`，回退旧 `TOUGHNESS_LEFT`；`isBroken` 改用统一口径；
+- 删除手写 `isBarVisible` / `getBarWidth` / `getBarColor` 与 `BAR_*` 常量 —— 交给原版；`appendHoverText` 改调 `flailRemainingToughness(stack)`；
+- 迁移调用点：`FlailItem.use()`、`FlailItem` 建锤头处、`FlailCastHandler.onPlayerTick`、`FlailHeadEntity.consumeOneToughness`；`onHit` 收尾改用 `flailRemainingToughness`；
+- `FlailHeadEntity.consumeOneToughness(String, boolean)` 改写：`findLiveFlail()` → `ensureVanillaDurability(live)` → `live.hurtAndBreak(1, serverLevel, serverPlayer, brokenItem -> broken[0] = true)`（自动吃【耐久】、更新 DAMAGE、触发准则）；`broken || live.isEmpty()` → `shatter()`；否则读回剩余 → `setToughness` / `setItem(worldForm)` / `setChanged`+`broadcastChanges`；保留 4 刻 throttle 节流；
+- `shatter()`：保持 `if (FlailItem.isFlail(at)) at.shrink(1)` 守卫（`hurtAndBreak` 归零已自行 shrink，此处对空栈 no-op，不误删其他流星锤）；仍掉 1 个 `Items.IRON_CHAIN` + `BallShatterDrops.roll`。
+
+### 三、铁砧：不同材质流星锤不能互相修补
+
+- `BallAnvilHandler.onAnvilUpdate`：左右同为 `FlailItem` 时用 `sameFlailKind`（内嵌球 `isSameBall`：普通球比物品、组合球比多重集）判定 —— 不同种 → `event.setCanceled(true)`；同种 `return` 放行给原版合并修复（保留原版合并附魔 + 修复耐久）。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误。
+
+**未实机核验**：SPIN / FLYING / RETURNING 流畅度；原版耐久条 / F3+H /【耐久】/【经验修补】/ 铁砧同种合并与不同种拦截；旧存档迁移；球类（64 堆叠）不受影响。
 ## 1.2.3.38 —— 流星锤视觉跳帧卡顿与高频开销优化（2026-12-16）
 
 ### 一、接通 MC 26.3 原版 `SteppedInterpolationHandler`（20 FPS 跳帧修复）

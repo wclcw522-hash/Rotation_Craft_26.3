@@ -44,6 +44,17 @@ public final class BallAnvilHandler {
 
     @SubscribeEvent
     public static void onAnvilUpdate(AnvilUpdateEvent event) {
+
+        // ===== 不同材质流星锤不能互相修补（作者 2026-12-16）=====
+        // 所有流星锤共用同一个物品 ID rotation_craft:flail —— 原版铁砧看到两边都是同一 ID 且带
+        // MAX_DAMAGE 就会允许把「木流星锤 + 铁流星锤」合并修复。这里按内嵌球种类拦掉；
+        // 同种流星锤放行，交给原版合并修复（保留原版合并附魔 + 修复耐久行为）。
+        if (FlailItem.isFlail(event.getLeft()) && FlailItem.isFlail(event.getRight())) {
+            if (!sameFlailKind(event.getLeft(), event.getRight())) {
+                event.setCanceled(true);
+            }
+            return;
+        }
         ItemStack left = event.getLeft();
         ItemStack right = event.getRight();
 
@@ -106,6 +117,17 @@ public final class BallAnvilHandler {
      * <p>组合球走<b>多重集比较</b>（顺序无关）—— 这是作者明确要求的：
      * 「组合球四个组件分别一致就行，顺序可以不一样」。</p>
      */
+    /** 两把流星锤的内嵌球是不是同种（普通球比物品、组合球比多重集；复用 isSameBall） */
+    private static boolean sameFlailKind(ItemStack a, ItemStack b) {
+        ItemStack ia = FlailItem.ballOfReadOnly(a);
+        ItemStack ib = FlailItem.ballOfReadOnly(b);
+        if (ia.isEmpty() || ib.isEmpty()) {
+            return false;
+        }
+        return isSameBall(ia, ib);
+    }
+
+
     private static boolean isSameBall(ItemStack a, ItemStack b) {
         boolean aCombo = a.getItem() instanceof ComboBallItem;
         boolean bCombo = b.getItem() instanceof ComboBallItem;
