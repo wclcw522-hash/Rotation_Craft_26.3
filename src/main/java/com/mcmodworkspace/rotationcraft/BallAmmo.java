@@ -361,9 +361,10 @@ public final class BallAmmo {
         int boostLevel = ModEnchantments.levelOn(level, weapon);
         float multiplier = ModEnchantments.launchMultiplier(boostLevel);
 
-        // 【极速】：在强弩之上再按等级抬高初速度，两者相乘，同时附上会叠得更远
-        multiplier *= ModEnchantments.swiftnessMultiplier(
-                ModEnchantments.swiftnessLevel(level, weapon));
+        // 【极速】不再在这里乘（作者 2026-12-16）：【极速】现在由 CrossbowItemMixin 在
+        // shootProjectile 入口乘到 velocity 上，对弩的所有弹射物（箭 / 烟花 / 雪球 / 末影珍珠 /
+        // 本模组球…）统一生效。这里只保留【强弩】—— 球在 BallPhysicsCore.shoot 时再乘
+        // launchMultiplier，总倍率仍为 velocity * swiftnessMultiplier * strongCrossbowMultiplier。
         ball.setLaunchMultiplier(multiplier);
 
         // 【轻盈】：把弹药重量减半（向上取整，最低 1）——

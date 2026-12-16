@@ -5,6 +5,36 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.35 —— 附魔【极速】直接作用于弩的全部弹射物（2026-12-16）
+
+### 一、`CrossbowItemMixin` 统一乘入弩发射初速
+
+- 引入 `@ModifyVariable`；新增 `PENDING_SWIFTNESS`（`ThreadLocal<Float>`，初始 1.0F）；
+- `rotationcraft$beginShootingRound`（`@Inject performShooting HEAD`）里读 `ModEnchantments.swiftnessLevel(level, weapon)` 并 `PENDING_SWIFTNESS.set(swiftnessMultiplier(...))`；
+- `rotationcraft$endShootingRound`（`@Inject performShooting RETURN`）里 `PENDING_SWIFTNESS.remove()`；
+- 新增 `@ModifyVariable(method = "shootProjectile(LivingEntity;Projectile;IFFFLivingEntity;)V", at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 0)` 方法 `rotationcraft$applySwiftnessVelocity(float velocity)` —— 把倍率乘到 `shootProjectile` 的第 1 个 float 参数（= `Projectile.shoot` 的 velocity）上。
+
+调用链已用 javap -c 核实：`CrossbowItem.performShooting` → `ProjectileWeaponItem.shoot` → `CrossbowItem.shootProjectile`（字节码 `fload 4` 即 velocity）。
+
+效果：箭 / 光灵箭 / 药箭、烟花火箭、雪球、末影珍珠、本模组球与组合球、多重射击附属弹、其他模组兼容弩弹射物、怪物持弩——**全部**吃到【极速】倍率（5 级 +70%）。
+
+### 二、`BallAmmo.createProjectile` 删除【极速】重复乘法
+
+- 保留【强弩】的 `launchMultiplier` 与 `ball.setLaunchMultiplier(multiplier)`；
+- 删掉 `multiplier *= ModEnchantments.swiftnessMultiplier(ModEnchantments.swiftnessLevel(level, weapon));` 两行；
+- 总倍率仍为 `velocity * swiftnessMultiplier * strongCrossbowMultiplier`（球在 `BallPhysicsCore.shoot` 时再乘 launchMultiplier），**无双倍叠乘**，【强弩】+【极速】同时附魔仍照常相乘。
+
+### 三、注释同步
+
+- `ModEnchantments.swiftnessMultiplier` 注释补注「2026-12-16 起由 CrossbowItemMixin 在 shootProjectile 统一乘到弩的所有弹射物初速上」；
+- 全工程 `swiftnessMultiplier` 调用点复核：仅剩 `CrossbowItemMixin`。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误；javap 已核实 `performShooting → shoot → shootProjectile` 调用链与 `fload 4` = velocity；
+- 启动日志无 `CrossbowItemMixin` 注入失败/跳过警告。
+
+**未实机核验**：极速 V 弩射箭矢 / 烟花 / 雪球 / 末影珍珠 / 球是否更快、无附魔弩不受影响、【强弩】+【极速】叠加。
 ## 1.2.3.34 —— 物品栏 / 收纳袋拖拽卡顿性能优化（2026-12-16）
 
 ### 一、`BallClusterSpecialRenderer` 修复 `GuiItemAtlas` 缓存击穿

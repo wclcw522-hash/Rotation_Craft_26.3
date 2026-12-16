@@ -12,6 +12,7 @@ import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -139,6 +140,19 @@ public abstract class CrossbowItemMixin {
     private static final ThreadLocal<ItemStack> PENDING_SHELL =
             ThreadLocal.withInitial(() -> ItemStack.EMPTY);
 
+    /**
+     * 一次 performShooting 生命周期内的【极速】倍率（作者 2026-12-16）。
+     *
+     * <p>performShooting（HEAD）按武器上的【极速】等级算好倍率存进来，
+     * shootProjectile 里用 {@code @ModifyVariable} 乘到 velocity 上，
+     * performShooting（RETURN）删除并恢复默认 1.0F。</p>
+     *
+     * <p>⚠️ 必须是 ThreadLocal 而不是普通静态字段：服务端每个玩家可能在各线程/重入里
+     * 并发射击；线程局部才能保证互不串台。</p>
+     */
+    private static final ThreadLocal<Float> PENDING_SWIFTNESS =
+            ThreadLocal.withInitial(() -> 1.0F);
+
     @Inject(
             method = "tryLoadProjectiles",
             at = @At("HEAD"),
@@ -228,6 +242,8 @@ public abstract class CrossbowItemMixin {
     private void rotationcraft$beginShootingRound(Level level, LivingEntity shooter, InteractionHand hand,
                                               ItemStack weapon, float velocity, float inaccuracy,
                                               LivingEntity target, CallbackInfo ci) {
+        int swiftness = ModEnchantments.swiftnessLevel(level, weapon);
+        PENDING_SWIFTNESS.set(ModEnchantments.swiftnessMultiplier(swiftness));
         BallAmmo.beginShootingRound();
     }
 
@@ -235,7 +251,33 @@ public abstract class CrossbowItemMixin {
     private void rotationcraft$endShootingRound(Level level, LivingEntity shooter, InteractionHand hand,
                                             ItemStack weapon, float velocity, float inaccuracy,
                                             LivingEntity target, CallbackInfo ci) {
+        PENDING_SWIFTNESS.remove();
         BallAmmo.endShootingRound();
+    }
+
+    /**
+     * 把【极速】倍率乘进弩的发射初速度（作者 2026-12-16）。
+     *
+     * <p>原版 {@code CrossbowItem.performShooting → ProjectileWeaponItem.shoot → shootProjectile}
+     * 最终以 {@code velocity} 参数调用 {@code projectile.shoot(x, y, z, velocity, inaccuracy)} ——
+     * 这里在 {@code shootProjectile} 的入口（{@code @At("HEAD")}，argsOnly）改掉这个 float 参数，
+     * 于是<b>任何弹射物</b>（箭 / 光灵箭 / 药箭 / 烟花火箭 / 雪球 / 末影珍珠 / 本模组球与组合球 /
+     * 多重射击附属弹 / 其他模组的兼容弩弹射物 / 怪物持弩）统一吃到【极速】倍率。</p>
+     *
+     * <p>ordinal = 0：{@code shootProjectile} 的三个 float 参数里，
+     * 第 1 个是 velocity（字节码 {@code fload 4}），第 2 个是 inaccuracy，第 3 个是发射器自身的
+     * pitch/偏角。</p>
+     */
+    @ModifyVariable(
+            method = "shootProjectile(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/projectile/Projectile;IFFFLnet/minecraft/world/entity/LivingEntity;)V",
+            at = @At("HEAD"),
+            argsOnly = true,
+            ordinal = 0,
+            require = 0
+    )
+    private float rotationcraft$applySwiftnessVelocity(float velocity) {
+        Float multiplier = PENDING_SWIFTNESS.get();
+        return (multiplier != null && multiplier != 1.0F) ? velocity * multiplier : velocity;
     }
 
     /**

@@ -18,13 +18,13 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  *
  * <h2>两个键</h2>
  * <ul>
- *   <li><b>G</b> —— 打开<b>饰品栏里</b>的收纳袋。<b>只认饰品栏</b>：袋子拿在手里
- *       （主手或副手）时按 G 不生效 —— 手持想开界面，用主手右键</li>
+ *   <li><b>C</b> —— 打开<b>饰品栏里</b>的收纳袋。<b>只认饰品栏</b>：袋子拿在手里
+ *       （主手或副手）时按 C 不生效 —— 手持想开界面，用主手右键</li>
  *   <li><b>R</b> —— <b>长按 0.2 秒</b>展开径向菜单（挑弹药）。<b>仅副手或饰品栏装备收纳袋时可展开</b>
  *       （作者 2026-12-16 收紧：背包 / 快捷栏 / 主手里的袋子不算供弹装备位）</li>
  * </ul>
  *
- * <p>G 键按下后只发一个空包给服务端，由服务端去找袋子并打开界面 —— 容器界面必须服务端开。</p>
+ * <p>C 键按下后只发一个空包给服务端，由服务端去找袋子并打开界面 —— 容器界面必须服务端开。</p>
  *
  * <h2>长按是怎么判的</h2>
  * <p>按下那一刻记下时刻，之后每刻看还按着没有、以及按了多久；满 0.5 秒就开轮盘，
@@ -69,10 +69,10 @@ public final class BallPouchKeys {
                     return false;
                 }
             };
-    /** G 键 —— 打开饰品栏里的收纳袋 */
+    /** C 键 —— 打开饰品栏里的收纳袋 */
     public static final KeyMapping OPEN_POUCH = new KeyMapping(
             "key.rotation_craft.open_pouch",
-            com.mojang.blaze3d.platform.InputConstants.KEY_G,
+            com.mojang.blaze3d.platform.InputConstants.KEY_C,
             CATEGORY);
 
     /** R 键 —— 长按展开径向菜单 */
@@ -101,7 +101,7 @@ public final class BallPouchKeys {
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
 
-        // G 键：只在世界内、没开其它界面时响应
+        // C 键：只在世界内、没开其它界面时响应
         if (minecraft.player != null) {
             while (OPEN_POUCH.consumeClick()) {
                 ClientPacketDistributor.sendToServer(OpenPouchPayload.INSTANCE);

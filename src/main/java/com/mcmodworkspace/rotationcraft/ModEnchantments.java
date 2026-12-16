@@ -251,6 +251,9 @@ public final class ModEnchantments {
     /**
      * 【极速】等级 → 初速度倍率。
      *
+     * <p>2026-12-16 起：这个倍率由 {@code CrossbowItemMixin} 在 {@code shootProjectile} 里
+     * 统一乘到弩的 velocity 上（作用于弩的所有弹射物），{@code BallAmmo.createProjectile} 不再重复乘。</p>
+     *
      * @return 无附魔 1.0；五级 1.70
      */
     public static float swiftnessMultiplier(int enchantLevel) {
