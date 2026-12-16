@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.RedstonePulse;
 import com.mcmodworkspace.rotationcraft.Config;
 
 import com.mcmodworkspace.rotationcraft.BallBehavior;
@@ -229,6 +230,16 @@ public class FlailHeadEntity extends BallProjectile {
     /** 环绕角度（弧度） */
     private float spinAngle;
 
+    /** 上一刻的 SPIN 位置 —— 供【磁吸】掉落物路径扫掠起点用（作者 2026-12-16） */
+    private Vec3 spinPrevPos = Vec3.ZERO;
+
+    /** SPIN 蓄力绕圈的单实体命中冷却（刻）—— 单次擦过不连击（作者 2026-12-16） */
+    private static final int SPIN_ENTITY_HIT_COOLDOWN_TICKS = 8;
+
+    /** SPIN 蓄力绕圈的单实体冷却表（不写 NBT） */
+    private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap spinEntityCooldowns =
+            new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+
     /** 掷出时占用的背包格 —— 回收必回这一格（作者指定） */
     private int originSlot = -1;
 
@@ -311,6 +322,24 @@ public class FlailHeadEntity extends BallProjectile {
         int ordinal = this.getEntityData().get(STAGE);
         Stage[] values = Stage.values();
         return (ordinal >= 0 && ordinal < values.length) ? values[ordinal] : Stage.FLYING;
+    }
+
+    /**
+     * SPIN 蓄力绕圈期间**禁止进入静止态**（作者 2026-12-16）。
+     *
+     * <p>SPIN 的位置由 spinPosition 公式摆放、每刻 setDeltaMovement(Vec3.ZERO)，
+     * 如果不禁止，会被 BallPhysicsCore 的落定判定误判成静止 —— 感应在铁块旁转圈却不积热、
+     * 熔融不冒火、引雷不劈、磁吸不吸全都停摆。</p>
+     */
+    @Override
+    protected boolean canEnterSettledState() {
+        return this.stage() != Stage.SPIN;
+    }
+
+    /** SPIN 的【磁吸】扫掠起点 = 上一刻的环绕位置（setPos 直接摆放，tickStartPos 不可靠） */
+    @Override
+    protected Vec3 magnetSweepStart(Vec3 tickStartPos) {
+        return this.stage() == Stage.SPIN ? this.spinPrevPos : tickStartPos;
     }
 
     public void setStage(Stage value) {
@@ -500,8 +529,14 @@ public class FlailHeadEntity extends BallProjectile {
         switch (this.stage()) {
             case SPIN -> {
                 this.noPhysics = true;
+                this.setNoGravity(true);
+                if (this.isSettled()) {
+                    this.setSettled(false);
+                    this.settleDropTicks = 0;
+                }
+                tickSpinPosition();   // 先更新本刻绕圈位置（setPos / 速度清零 / 线长）
                 super.tick();
-                tickSpin();
+                spinScanEntityHits(); // 最后结算本刻扫到的实体
             }
             case RETURNING -> {
                 // 回收期间由绳子拉力与重力共同驱动实体物理移动，不走父类投掷物射线撞停/扣耐久
@@ -544,12 +579,14 @@ public class FlailHeadEntity extends BallProjectile {
     }
 
     /** SPIN：位置完全由公式算出来，不用物理 */
-    private void tickSpin() {
+    private void tickSpinPosition() {
         Entity owner = this.getOwner();
         if (!(owner instanceof LivingEntity living)) {
             return;
         }
         // 作者 2026-10-19：「旋转方向反过来」⇒ 从 +（逆时针）改成 -（顺时针）
+        // 记录上一刻位置 —— 供【磁吸】掉落的路径扫掠起点用（magnetSweepStart）
+        this.spinPrevPos = this.position();
         this.spinAngle -= SPIN_STEP;
         if (this.spinAngle < -(float) (Math.PI * 2.0D)) {
             this.spinAngle += (float) (Math.PI * 2.0D);
@@ -562,25 +599,71 @@ public class FlailHeadEntity extends BallProjectile {
 
         this.getEntityData().set(LINE_LENGTH, (int) Math.round(this.lineLength() * 100.0D));
 
-        // ===== 蓄力期间**手动**结算实体碰撞（作者 2026-10-30：「还是没有生物碰撞判定」）=====
-        //
-        // 为什么 onHit 里那段 SPIN 分支从来没生效：
-        //   · SPIN 的位置是上面的 `setPos(...)` 直接摆出来的；
-        //   · 而 `onHit` 只在 `Entity.move()` 内部检测碰撞时才触发；
-        //   · 再加上 SPIN 阶段 `noPhysics = true`，`move()` 连方块都不碰。
-        // 三者叠加 ⇒ 那条分支是**死代码**，蓄力扫到怪永远不掉血。
-        //
-        // 所以在这里主动做一次碰撞查询：碰撞箱相交的活体（掷出者除外）逐个结算。
-        if (!this.level().isClientSide()) {
-            for (net.minecraft.world.entity.LivingEntity target : this.level().getEntitiesOfClass(
-                    net.minecraft.world.entity.LivingEntity.class,
-                    this.getBoundingBox().inflate(0.05D),
-                    e -> e != living
-                            && e.isAlive()
-                            && !e.isSpectator()
-                            && !e.isInvulnerable())) {
-                this.onHitEntity(new net.minecraft.world.phys.EntityHitResult(target));
-            }
+    }
+
+    /** SPIN 后段：手动结算本刻扫到的实体（位置已由 tickSpinPosition 摆好、super.tick() 已跑完） */
+    private void spinScanEntityHits() {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        for (LivingEntity target : this.level().getEntitiesOfClass(
+                LivingEntity.class,
+                this.getBoundingBox().inflate(0.05D),
+                e -> e != this.getOwner()
+                        && e.isAlive()
+                        && !e.isSpectator()
+                        && !e.isInvulnerable())) {
+            this.handleSpinEntityHit(target);
+        }
+    }
+
+    /**
+     * SPIN 蓄力绕圈命中一只生物（作者 2026-12-16）—— 伤害 + 击退 + 全部 onHitEntity 词条 + 扣 1 点耐久。
+     *
+     * <p>单实体 8 刻冷却（{@link #spinEntityCooldowns}）防单次擦过连击；
+     * 同一只怪转过下一圈（超过冷却）可以再扣。</p>
+     */
+    private void handleSpinEntityHit(LivingEntity target) {
+        if (this.level().isClientSide()
+                || this.isRemoved()
+                || this.traitsDisabled()
+                || target == this.getOwner()
+                || !target.isAlive()
+                || target.isSpectator()
+                || target.isInvulnerable()
+                || this.tickCount < SPAWN_GRACE_TICKS
+                || this.spinEntityCooldowns.getOrDefault(target.getId(), -1) > this.tickCount) {
+            return;
+        }
+        this.spinEntityCooldowns.put(target.getId(), this.tickCount + SPIN_ENTITY_HIT_COOLDOWN_TICKS);
+
+        if (BallBehavior.isGoldShiny(this.getItem())) {
+            this.refreshGoldLureWindow();
+        }
+        this.friendlyBounced = false;
+        this.interceptedByDog = false;
+        this.onHitEntity(new net.minecraft.world.phys.EntityHitResult(target));
+
+        if (!this.isRemoved()
+                && this.profile().hasFlag(BallBehavior.BallProfile.FLAG_PULSE)
+                && !this.interceptedByDog
+                && this.traitFired(TRAIT_PULSE)
+                && this.level() instanceof ServerLevel pulseLevel) {
+            RedstonePulse.detonate(pulseLevel, target.getBoundingBox().getCenter());
+        }
+
+        // 耐久（仅真实命中）：
+        if (this.isRemoved()) {
+            return;
+        }
+        if (this.friendlyBounced) {
+            this.friendlyBounced = false;
+            return;
+        }
+        if (!this.isTough()) {
+            this.shatter();
+        } else {
+            this.consumeOneToughness("蓄力命中生物", false);
         }
     }
 
@@ -693,6 +776,10 @@ public class FlailHeadEntity extends BallProjectile {
         //   之后 tick() 的 FLYING 分支也会设 false，但那是下一 tick 的事，来不及。
         this.noPhysics = false;
         this.ropeLimit = this.maxRopeLength;      // 绳子拉满 30 格
+        // 本次投掷从头来过：清掉落定 + 单实体命中冷却（作者 2026-12-16）
+        this.setSettled(false);
+        this.settleDropTicks = 0;
+        this.spinEntityCooldowns.clear();
         this.setRetrieving(false);
 
         Vec3 dir = shooter.getLookAngle();
@@ -1368,6 +1455,14 @@ public class FlailHeadEntity extends BallProjectile {
     }
 
     public void consumeOneToughness(String cause) {
+        this.consumeOneToughness(cause, true);
+    }
+
+    /**
+     * @param throttle true = 走 4 tick 的全局节流（方块碰撞防卡墙烧耐久）；false = 跳过
+     *                 （实体侧由 spinEntityCooldowns 按实体独立限流，见 handleSpinEntityHit）
+     */
+    public void consumeOneToughness(String cause, boolean throttle) {
         if (this.level().isClientSide()) {
             return;
         }
@@ -1396,7 +1491,7 @@ public class FlailHeadEntity extends BallProjectile {
         //    直接 `tickCount - Integer.MIN_VALUE` 会**整数溢出成负数**（100 - (-2147483648)
         //    超出 int 范围），于是 `< 4` 恒成立、每次都提前返回 —— 表现就是
         //    **耐久一点都不扣**（作者 2026-10-30：「现在流星锤耐久不消耗了」）。
-        if (this.flailLastDamageTick >= 0
+        if (throttle && this.flailLastDamageTick >= 0
                 && this.tickCount - this.flailLastDamageTick < TOUGHNESS_MIN_INTERVAL_TICKS) {
             return;
         }
@@ -1427,6 +1522,11 @@ public class FlailHeadEntity extends BallProjectile {
         // 锤头内部那份同步一下（tooltip / 渲染读到的是它）
         ItemStack mirror = FlailItem.worldForm(live);   // 锤头那份不带 CASTING，否则世界里只剩绳
         this.setItem(mirror);
+        // 同步给客户端：耐久条实时更新（作者 2026-12-16）
+        if (this.getOwner() instanceof Player player) {
+            player.getInventory().setChanged();
+            player.containerMenu.broadcastChanges();
+        }
     }
 
     /**
@@ -1673,12 +1773,10 @@ public class FlailHeadEntity extends BallProjectile {
         //   这里沿命中面的法线把它推出去「半个碰撞箱 + 一点余量」，再把速度清零：
         //   速度归零之后下 tick 的射线长度就是 0，不会再钉回方块里。
         if (this.stage() == Stage.SPIN) {
-            if (hitResult instanceof net.minecraft.world.phys.EntityHitResult entityHit) {
-                net.minecraft.world.entity.Entity target = entityHit.getEntity();
-                if (target != this.getOwner()
-                        && target instanceof net.minecraft.world.entity.LivingEntity) {
-                    this.onHitEntity(entityHit);
-                }
+            // SPIN：只结算生物命中；方块一律直接 return —— 绝不扣耐久、不触发方块碰撞效果（作者 2026-12-16）
+            if (hitResult instanceof net.minecraft.world.phys.EntityHitResult entityHit
+                    && entityHit.getEntity() instanceof net.minecraft.world.entity.LivingEntity living) {
+                this.handleSpinEntityHit(living);
             }
             return;
         }

@@ -80,34 +80,133 @@ public final class BallHeatHelper {
     /**
      * 【磁吸】每刻结算 —— 拽金属掉落物与穿金属的生物。
      */
-    static void magnetTick(BallPhysicsCore ball, ServerLevel level) {
-        // 【磁吸】本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定。
-        // 没中就整趟都不拽金属（不是每刻掷，所以不会一抽一抽）。
+    /**
+     * 【磁吸】金属掉落物 —— 每 tick 连续路径扫掠（作者 2026-12-16 手感优化）。
+     *
+     * <p>旧版每 5 刻才扫一次、且把物品速度直接覆写成「朝球心 · 球速×0.5」——
+     * 高速球会「跨过去吸不到」，被吸到的物品又会被踹上天或乱飞。</p>
+     *
+     * <p>新做法（胶囊线段 + 两股分量 + 阻尼限幅）：</p>
+     * <ul>
+     *   <li>整段「上刻 → 本刻」的位移构造胶囊（半径 = profile.magnetRadius()），高速也不漏；</li>
+     *   <li>① 径向向心收束（拉向路径中心线，0.35 格软核内卸力，距离边缘 falloff 衰减）；</li>
+     *   <li>② 沿球飞行方向的前向尾流（把物品顺着路径向落点带）；</li>
+     *   <li>③ 保留 72% 原速度 + 水平/竖直限幅，绝不乱飞。</li>
+     * </ul>
+     */
+    static void magnetItemsTick(BallPhysicsCore ball, ServerLevel level, Vec3 prevPos) {
         if (!ball.traitFired(BallPhysicsCore.TRAIT_MAGNET)) {
             return;
         }
         BallBehavior.BallProfile profile = ball.profile();
         if (!profile.hasMagnet() || ball.isSettled()) {
-            return; // 没这个性质，或者球已经落定 → 停手
+            return;
         }
-        double speed = ball.getDeltaMovement().length();
-        if (speed < 1.0E-3D) {
-            return; // 自己都停下来了，没什么可拽
+        double speed = ball.effectiveSpeed();
+        if (speed < 0.04D) {
+            return;   // 低速将停 —— 柔和卸力
+        }
+        double radius = profile.magnetRadius();
+        if (radius <= 0.0D) {
+            return;
         }
 
-        Vec3 self = ball.position();
-        double pull = speed * Config.prospectMagnetSpeedRatio();
-        List<ItemEntity> metals = level.getEntitiesOfClass(ItemEntity.class,
-                ball.getBoundingBox().inflate(profile.magnetRadius()),
-                item -> item.isAlive() && BallProspecting.isMetalEquipment(item.getItem()));
+        Vec3 segB = ball.position();
+        Vec3 segA = (prevPos != null) ? prevPos : new Vec3(ball.xo, ball.yo, ball.zo);
+        Vec3 segVec = segB.subtract(segA);
+        double abLenSqr = segVec.lengthSqr();
+        Vec3 moveDir;
+        if (abLenSqr < 1.0E-6D) {
+            segA = segB;
+            Vec3 dm = ball.getDeltaMovement();
+            double dl = dm.length();
+            moveDir = dl > 1.0E-6D ? dm.scale(1.0D / dl) : Vec3.ZERO;
+        } else {
+            moveDir = segVec.scale(1.0D / Math.sqrt(abLenSqr));
+        }
+
+        AABB sweepBox = new AABB(segA, segB).inflate(radius);
+        List<ItemEntity> metals = level.getEntitiesOfClass(ItemEntity.class, sweepBox,
+                item -> item.isAlive() && !item.isRemoved()
+                        && BallProspecting.isMetalEquipment(item.getItem()));
 
         for (ItemEntity item : metals) {
-            Vec3 toSelf = self.subtract(item.position());
-            if (toSelf.lengthSqr() < 1.0E-6D) {
-                continue;
+            Vec3 itemPos = item.getBoundingBox().getCenter();
+
+            // ===== 最近点（itemPos 到线段 segA→segB）=====
+            Vec3 closest;
+            if (abLenSqr > 1.0E-8D) {
+                double t = Mth.clamp(itemPos.subtract(segA).dot(segVec) / abLenSqr, 0.0D, 1.0D);
+                closest = segA.add(segVec.scale(t));
+            } else {
+                closest = segB;
             }
-            item.setDeltaMovement(toSelf.normalize().scale(pull));
+            Vec3 toAxis = closest.subtract(itemPos);
+            double dist = toAxis.length();
+            if (dist > radius) {
+                continue;   // AABB 角落但超出真实胶囊半径
+            }
+
+            double falloff = Mth.clamp(1.0D - (dist / Math.max(0.1D, radius)) * 0.72D, 0.28D, 1.0D);
+
+            // ===== ① 径向向心收束（0.35 格软核内卸力，防按死/过冲）=====
+            Vec3 radialDelta = Vec3.ZERO;
+            if (dist > 0.35D) {
+                double radialStrength = Math.min(dist * 0.28D,
+                        Mth.clamp(speed * Config.prospectMagnetSpeedRatio() * 0.24D, 0.05D, 0.22D) * falloff);
+                Vec3 dir = toAxis.scale(1.0D / dist);
+                double dy = Mth.clamp(dir.y * radialStrength * 0.30D, -0.08D, 0.10D);
+                if (item.onGround() && dy < 0.04D) {
+                    dy = 0.04D;   // 地面静摩擦 → 微弱抬升助其滑动，但绝不冲天
+                }
+                radialDelta = new Vec3(dir.x * radialStrength, dy, dir.z * radialStrength);
+            }
+
+            // ===== ② 沿球飞行方向的前向尾流 =====
+            Vec3 forwardDelta = Vec3.ZERO;
+            if (moveDir.lengthSqr() > 1.0E-6D) {
+                double forwardStrength = Mth.clamp(speed * Config.prospectMagnetSpeedRatio() * 0.18D, 0.03D, 0.18D) * falloff;
+                forwardDelta = new Vec3(
+                        moveDir.x * forwardStrength,
+                        Mth.clamp(moveDir.y * forwardStrength * 0.25D, -0.05D, 0.06D),
+                        moveDir.z * forwardStrength);
+            }
+
+            // ===== ③ 叠加 + 阻尼 + 限幅（杜绝乱飞）=====
+            Vec3 cur = item.getDeltaMovement();
+            Vec3 next = cur.scale(0.72D).add(radialDelta).add(forwardDelta);
+
+            double nx = next.x;
+            double nz = next.z;
+            double horiz = Math.hypot(nx, nz);
+            if (horiz > 0.45D) {
+                double s = 0.45D / horiz;
+                nx *= s;
+                nz *= s;
+            }
+            double ny = Mth.clamp(next.y, -0.30D, 0.20D);
+
+            item.setDeltaMovement(nx, ny, nz);
         }
+    }
+
+    /**
+     * 【磁吸】穿金属生物 —— 保持原机制与手感不变，仅把速度读取改用 {@code effectiveSpeed()}
+     * （兼容 SPIN 蓄力的「速度清零但仍在高速环绕」）。
+     */
+    static void magnetEntitiesTick(BallPhysicsCore ball, ServerLevel level) {
+        if (!ball.traitFired(BallPhysicsCore.TRAIT_MAGNET)) {
+            return;
+        }
+        BallBehavior.BallProfile profile = ball.profile();
+        if (!profile.hasMagnet() || ball.isSettled()) {
+            return;
+        }
+        double speed = ball.effectiveSpeed();
+        if (speed < 1.0E-3D) {
+            return;
+        }
+        double pull = speed * Config.prospectMagnetSpeedRatio();
 
         // ===== 【磁吸】对生物也生效（作者 2026-10-09 指定）=====
         //
@@ -149,6 +248,14 @@ public final class BallHeatHelper {
             double pullSpeed = Math.min(pull * factor, dist);
             living.setDeltaMovement(toSelf.scale(pullSpeed / dist));
         }
+    }
+
+    /**
+     * 【磁吸】兼容入口（旧的 5 刻节奏扫描用）—— 掉落物 + 生物一起结算。
+     */
+    static void magnetTick(BallPhysicsCore ball, ServerLevel level) {
+        magnetItemsTick(ball, level, new Vec3(ball.xo, ball.yo, ball.zo));
+        magnetEntitiesTick(ball, level);
     }
 
     /**

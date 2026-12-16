@@ -5,6 +5,42 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.37 —— 流星锤蓄力绕圈修复 + 【磁吸】金属物品聚拢手感优化（2026-12-16）
+
+### 一、禁止流星锤蓄力绕圈（SPIN）被误判为静止态
+
+- `BallPhysicsCore` 新增 `protected boolean canEnterSettledState()`（默认 true）；`ballTickPost()` 的落定判定（严格条件 / 兜底落定 / 泡水落定）前加守卫，为 false 时直接跳过；
+- `FlailHeadEntity` 覆写 `canEnterSettledState()` 返回 `this.stage() != Stage.SPIN`；
+- SPIN 分支改为：`noPhysics = true` + `setNoGravity(true)` + 防御性清 settled → **先** `tickSpinPosition()`（spinAngle / setPos / 速度清零 / 线长）→ `super.tick()`（让 rollTraitsOnce / 热量 / 磁吸 / 透镜 / 照明 / 熔融粒子都基于本刻最新位置）→ 最后 `spinScanEntityHits()`；
+- `launch()` 里显式重置 `setSettled(false)` / `settleDropTicks = 0` / `spinEntityCooldowns.clear()`。
+
+### 二、SPIN 碰撞生物正常结算（碰方块不扣耐久）
+
+- 新增单实体 8 刻冷却表 `spinEntityCooldowns`（Int2IntOpenHashMap，不写 NBT）防单次擦过连击；
+- 新增 `spinScanEntityHits()` 与 `handleSpinEntityHit(LivingEntity)`：早退（客户端 / isRemoved / traitsDisabled / owner / 死亡 / 旁观 / 无敌 / SPAWN_GRACE_TICKS / 冷却）→ 记冷却 → 金球刷新吸引窗口 → 清 friendlyBounced/interceptedByDog → `onHitEntity(new EntityHitResult(target))`（完整伤害、0.5x 击退与全部 onHitEntity 词条）→ 红石球触发 `RedstonePulse.detonate` → 耐久：isRemoved return；friendlyBounced 清零 return；`!isTough()` → `shatter()`；否则 `consumeOneToughness("蓄力命中生物", false)`；
+- `consumeOneToughness(String)` 重载出 `(String, boolean throttle)`：单参委托 true 保留方块碰撞的 4 tick 节流；false 跳过（实体侧已按实体限流）；扣完同步 `inventory.setChanged()` + `containerMenu.broadcastChanges()`；
+- `onHit` 的 SPIN 分支只处理 `EntityHitResult + LivingEntity` → `handleSpinEntityHit`；`BlockHitResult` 直接 return（绝不扣耐久、不触发方块碰撞效果）。
+
+### 三、【磁吸】金属物品吸附手感优化（路径中心线收束 + 前向尾流）
+
+- `BallPhysicsCore` 磁吸拆两档：金属掉落物（ItemEntity）**每 tick** 调 `BallHeatHelper.magnetItemsTick(this, serverLevel, magnetSweepStart(tickStartPos))`；穿金属生物（LivingEntity）仍每 `MAGNET_SCAN_INTERVAL`（5 刻）一次 `magnetEntitiesTick`；
+- 新增 `protected Vec3 magnetSweepStart(Vec3 tickStartPos)`（默认 tickStartPos）；`FlailHeadEntity` 覆写：SPIN 时返回上一刻位置 `spinPrevPos`（`tickSpinPosition` 开始时记）—— SPIN 的 `setPos` 摆放也能拿到真实位移线段；
+- `BallHeatHelper.magnetItemsTick`：以「上一刻 → 本刻」位移构造胶囊（半径 `profile.magnetRadius()`）查金属掉落物（`BallProspecting.isMetalEquipment`）；对胶囊内的每个物品：
+  - ① 径向向心收束（最近点到线段；0.35 格软核内卸力；falloff = `clamp(1 - dist/radius*0.72, 0.28, 1)`；`radialStrength = min(dist*0.28, clamp(speed*prospectMagnetSpeedRatio()*0.24, 0.05, 0.22)*falloff)`；Y 做柔和压制 `clamp(dy*0.30, -0.08, 0.10)`；地面物品给 0.04 微抬助滑动）；
+  - ② 前向尾流 `forwardStrength = clamp(speed*prospectMagnetSpeedRatio()*0.18, 0.03, 0.18)*falloff`，Y 分量×0.25（±0.05/0.06）；
+  - ③ 叠加 `cur.scale(0.72) + radialDelta + forwardDelta`，水平限幅 0.45、竖直限幅 [-0.30, 0.20]；
+- `magnetEntitiesTick`：其余拉拽逻辑一字不动，速度由 `getDeltaMovement().length()` 改为 `ball.effectiveSpeed()`；
+- 保留 `magnetTick` 兼容入口（掉落物 + 生物一起）。
+
+### 四、贴图
+
+- 工作区已重绘的 20 张流星锤弯曲长铁链 2D 物品贴图（`flail_rope_layer.png`、`flail_string_only.png`、`flail/*.png`）原样保留并一并提交（**未回滚**）。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误。
+
+**未实机核验**：SPIN 蓄力积热 / 烤矿 / 熔融 / 引雷 / 磁吸是否恢复；SPIN 扫中怪物伤害、击退、词条、扣耐久与冷却；贴墙 SPIN 不扣耐久；磁吸手感（漏吸 / 乱飞 / 聚拢）。
 ## 1.2.3.36 —— 锁链连接渲染形态 + 流星锤拴绳/配方/掉落物改铁链（2026-12-16）
 
 ### 一、新增可复用 3D 锁链连接渲染器 `ChainLinkRenderer`

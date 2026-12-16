@@ -761,7 +761,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private int impulseTicks;
 
     /** 落定后还剩多少刻的「向下坐实」动作 */
-    private int settleDropTicks;
+    protected int settleDropTicks;
 
     /** 【空气动力球】：这颗球静止后要自己飞回主人 */
     boolean returnToOwner;
@@ -1245,6 +1245,27 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     public boolean isSettled() {
         return this.entityData.get(SETTLED);
+    }
+
+    /**
+     * 是否允许在 ballTickPost 中进入静止态（作者 2026-12-16）。
+     *
+     * <p>默认 true。子类可在「速度清零但实际处于高速运动」的阶段（如流星锤蓄力 SPIN）
+     * 覆写为 false —— 否则会被误判为静止，所有持续运动类词条（感应 / 磁吸 / 透镜 /
+     * 照明 / 熔融 / 引雷 / 滚雪球）全部停摆。</p>
+     */
+    protected boolean canEnterSettledState() {
+        return true;
+    }
+
+    /**
+     * 【磁吸】掉落物路径扫掠的起点（作者 2026-12-16）。
+     *
+     * <p>默认就是本 tick 的起点 {@code tickStartPos}；子类在 SPIN 这类「setPos 直接摆位置」
+     * 的阶段可以覆写，返回上一刻的真实位置，保证连续扫掠线段准确。</p>
+     */
+    protected Vec3 magnetSweepStart(Vec3 tickStartPos) {
+        return tickStartPos;
     }
 
     void setSettled(boolean settled) {
@@ -2334,12 +2355,19 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 && (this.level().getGameTime() + this.getId()) % BALL_COLLIDE_INTERVAL == 0L) {
             this.collideBallsTick();   // 球特有的钩子（锤头不是球，不参与）
         }
-        // 「磁吸」：飞行中把身边的金属拽向自己（空心铁球）
-        // 磁吸扫描会遍历附近实体 —— 每 5 刻一次足够（它只是「把附近的金属拽过来」）
-        if (!this.isSettled()
-                && this.level() instanceof ServerLevel serverLevel
-                && (this.level().getGameTime() + this.getId()) % MAGNET_SCAN_INTERVAL == 0L) {
-            this.magnetTick(serverLevel);
+        // 「磁吸」拆两档（作者 2026-12-16）：
+        //   ① 金属掉落物（ItemEntity）—— **每 tick** 连续路径扫掠（胶囊线段收束 + 前向尾流，不再硬按死）
+        //   ② 穿金属生物（LivingEntity）—— 仍每 MAGNET_SCAN_INTERVAL(5) 刻一次（大范围查询限流）
+        if (this.level() instanceof ServerLevel serverLevel) {
+            if (!this.isSettled()) {
+                // SPIN 阶段的位置由 setPos 直接摆出来 —— 用 magnetSweepStart 拿上一刻的真实位置
+                Vec3 sweepFrom = this.magnetSweepStart(tickStartPos);
+                BallHeatHelper.magnetItemsTick(this, serverLevel, sweepFrom);
+            }
+            if (!this.isSettled()
+                    && (this.level().getGameTime() + this.getId()) % MAGNET_SCAN_INTERVAL == 0L) {
+                BallHeatHelper.magnetEntitiesTick(this, serverLevel);
+            }
         }
 
 
@@ -2367,6 +2395,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
 
         if (!this.isSettled()) {
+            if (this.canEnterSettledState()) {
             // 必须「脚下有支撑」才判定静止。只看速度的话，球飞到抛物线顶点时速度同样接近 0，
             // 一旦被误判成静止就会切断重力 —— 表现就是球飘在半空缓慢移动，
             // 直到玩家死亡、区块重载才掉下来。
@@ -2449,6 +2478,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 if (this.homingToOwner()) {
                     return;
                 }
+            }
             }
         } else {
             // 【空气动力球】：停在地上的球同样要起飞回家
@@ -3972,7 +4002,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     boolean wisdomGravityBefore = false;
 
     /** 【善良】已经在 onHitEntity 里反弹过 —— 告诉 onHit 不要再 bounceBack 覆盖它 */
-    private boolean friendlyBounced;
+    protected boolean friendlyBounced;
 
     /** 【智慧】的重锁倒计时（刻）—— 归零时重新搜索并锁定目标 */
     int wisdomRelockCooldown;
