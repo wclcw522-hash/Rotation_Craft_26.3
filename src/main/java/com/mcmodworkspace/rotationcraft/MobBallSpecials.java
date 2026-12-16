@@ -2,18 +2,27 @@ package com.mcmodworkspace.rotationcraft;
 
 import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.cubemob.Slime;
 import net.minecraft.world.entity.monster.spider.CaveSpider;
 import net.minecraft.world.entity.monster.spider.Spider;
-import net.minecraft.world.entity.monster.cubemob.Slime;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * <b>「敌对球」特效</b> —— 某些敌对生物捡球后会携带的特殊机制（作者 2026-10-11 指定）。
@@ -24,12 +33,13 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
  * <h2>⚠️ 静态初始化</h2>
  * <p>本类带 {@code @EventBusSubscriber}，会在 <b>mod 构造阶段</b>就被加载 ——
  * 所以静态字段里<b>不能</b>构造 {@code ItemStack} / {@code Item} / {@code Block}
- * 这类要查注册表的东西。这里只有基本类型常量，是安全的。</p>
+ * 这类要查注册表的东西。这里只有基本类型常量与纯 Java 集合，是安全的。</p>
  *
  * <h2>目前的清单</h2>
  * <ul>
  *   <li><b>蜘蛛</b> —— 它扔出的球击中任意生物后，给目标挂<b>缓慢 IV（5 秒）</b></li>
  *   <li><b>洞穴蜘蛛</b> —— 在蜘蛛的基础上再加<b>中毒 II（5 秒）</b></li>
+ *   <li><b>史莱姆</b> —— 持球近战全量接入【粘附】口径命中判定（作者 2026-12-17）</li>
  * </ul>
  */
 @EventBusSubscriber(modid = RotationCraft.MOD_ID)
@@ -87,40 +97,65 @@ public final class MobBallSpecials {
         }
     }
 
-    // ===== 二、史莱姆：拿着球时的近战继承 =====
+    // ===== 二、史莱姆：拿着球时的近战继承（作者 2026-12-17 全量接入）=====
+
+    /** 史莱姆近战词条的冷却（刻 = 0.5 秒）：防去无敌帧 mod / 挤压连拍刷爆实体 */
+    public static final long SLIME_TRAIT_COOLDOWN_TICKS = 10L;
+
+    /** 每只史莱姆下一次允许触发词条的世界游戏刻 */
+    private static final Map<UUID, Long> SLIME_TRAIT_COOLDOWN = new ConcurrentHashMap<>();
+
+    /** 防递归：onIncomingDamage 因穿甲/电击取消原伤害并用新 DamageSource 重调 hurtServer 期间为 true */
+    private static final ThreadLocal<Boolean> IN_SLIME_REHURT = ThreadLocal.withInitial(() -> false);
+
+    /** 防递归：LivingDamageEvent.Post 里执行全套击中词条期间为 true */
+    private static final ThreadLocal<Boolean> IN_SLIME_TRAITS = ThreadLocal.withInitial(() -> false);
+
+    /** 清理运行期缓存（供统一缓存清理入口调用） */
+    public static void clearRuntimeCaches() {
+        SLIME_TRAIT_COOLDOWN.clear();
+    }
+
+    /** 纯逻辑：冷却是否已到 —— now >= readyAt 即放行（作者 2026-12-17） */
+    public static boolean slimeTraitReady(long now, long readyAt) {
+        return now >= readyAt;
+    }
+
+    @SubscribeEvent
+    public static void onEntityLeaveLevelCleanup(EntityLeaveLevelEvent event) {
+        if (event.getEntity() instanceof Slime slime) {
+            SLIME_TRAIT_COOLDOWN.remove(slime.getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onSlimeDeathCleanup(LivingDeathEvent event) {
+        if (event.getEntity() instanceof Slime slime) {
+            SLIME_TRAIT_COOLDOWN.remove(slime.getUUID());
+        }
+    }
 
     /**
-     * <b>史莱姆拿着球时的近战</b>（作者 2026-10-11 指定）。
-     *
-     * <p>规则：<b>攻击力数值与球的基础伤害「相加」</b>，并且把球上
-     * <b>「能落在近战上」</b>的特性词条照常施加给被打的目标。</p>
-     *
-     * <h2>为什么挂在 {@code LivingIncomingDamageEvent} 上</h2>
-     * <p>这是<b>伤害真正结算之前</b>的事件，{@code setAmount} 加进去的数值
-     * 会照常走护甲减免、无敌帧那一套 —— 而不是绕过它们直接扣血。
-     * 挂在「结算之后」的事件上就等于无视护甲，那是错的。</p>
-     *
-     * <h2>哪些词条落在近战上</h2>
-     * <ul>
-     *   <li><b>【熔融】</b> —— 给目标挂「熔融物烧伤」</li>
-     *   <li><b>【魔法】</b> —— 给目标挂一个随机负面效果</li>
-     * </ul>
-     * <p><b>【引雷】落不到近战上</b>：它的实现是 {@code BallThunder.release(level, ball)}，
-     * 必须要一个<b>球实体</b>才能算落点与雷击；史莱姆手上那颗是物品，没有实体可传。
-     * 剩下那些（穿透 / 破坏王 / 弹性 / 磁性 / 变形 / 照明 / 透镜 / 重量 / 初速度 …）
-     * 全是<b>飞行时才成立</b>的，近战没有对应含义，按作者 2026-10-11 的裁定不做。</p>
+     * <b>第一段：只做数值叠加与伤害类型切换</b>（作者 2026-12-17）——
+     * 严禁在这里生成实体或触发任何词条特效（原版史莱姆每刻 playerTouch 会在无敌帧前狂触发本事件）。
      */
     @SubscribeEvent
+    /** 读 LivingEntity 的 protected lastHurt（走 @Accessor Mixin） */
+    private static float victimLastHurt(LivingEntity victim) {
+        return ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) victim).rotationcraft$getLastHurt();
+    }
+
     public static void onIncomingDamage(LivingIncomingDamageEvent event) {
+        if (Boolean.TRUE.equals(IN_SLIME_REHURT.get()) || Boolean.TRUE.equals(IN_SLIME_TRAITS.get())) {
+            return;
+        }
         if (!(event.getSource().getEntity() instanceof Slime slime)) {
             return;
         }
-        // 作者 2026-12-16：仅史莱姆本体近战撞击才触发（排除投射物等间接伤害）
         if (event.getSource().getDirectEntity() != slime) {
             return;
         }
         LivingEntity victim = event.getEntity();
-        // 自己打自己（摔落 / 反伤之类）不算
         if (slime == victim) {
             return;
         }
@@ -128,38 +163,129 @@ public final class MobBallSpecials {
         if (!BallAmmo.isBall(hand)) {
             return;
         }
-
         BallBehavior.BallProfile profile = BallBehavior.profileFor(hand);
 
-        // ① 攻击力数值：与原有的相加
-        float bonus = profile.damage();
-        if (bonus > 0.0F) {
-            event.setAmount(event.getAmount() + bonus);
-        }
+        float totalDamage = event.getAmount() + Math.max(0.0F, profile.damage());
 
-        // ② 能落在近战上的特性词条
-        if (victim.level() instanceof ServerLevel level) {
-            applyMeleeTraits(level, slime, victim, profile);
+        boolean pierce = profile.hasFlag(BallBehavior.BallProfile.FLAG_PIERCE);
+        boolean shock = profile.hasShock();
+        if (pierce || shock) {
+            // 防无敌帧空刷：正处无敌帧内且打不穿时直接放行，让原版拒绝，绝不每刻重发 hurtServer
+            if (victim.getInvulnerableTime() > 10 && totalDamage <= victimLastHurt(victim)) {
+                return;
+            }
+            if (victim.level() instanceof ServerLevel level) {
+                DamageSource newSource = pierce
+                        ? BallDamageTypes.truePhysical(level, slime, slime)
+                        : level.damageSources().source(DamageTypes.LIGHTNING_BOLT, slime, slime);
+                event.setCanceled(true);
+                IN_SLIME_REHURT.set(true);
+                try {
+                    victim.hurtServer(level, newSource, totalDamage);
+                } finally {
+                    IN_SLIME_REHURT.set(false);
+                }
+            }
+            return;
+        }
+        if (profile.damage() > 0.0F) {
+            event.setAmount(totalDamage);
         }
     }
 
     /**
-     * 把球上「能落在近战上」的词条施加给目标。
-     *
-     * <p>⚠️ <b>【熔融】的判据放宽了</b>：球那条路径要求
-     * {@code heat >= moltenThreshold}（得先在矿脉附近飞一会儿把矿石烤热）。
-     * 史莱姆手上那颗球<b>没有热量这个概念</b>，所以这里只看「这颗球带不带熔融词条」。
-     * 不这么放宽的话，那颗空心铁球（阈值 1000）在史莱姆手里永远不生效。</p>
+     * <b>第二段：有效命中之后</b>（已通过无敌帧、盾牌格挡）按 profile 一次性执行
+     * 全部可落近战的击中类词条（作者 2026-12-17）。
      */
-    private static void applyMeleeTraits(ServerLevel level, LivingEntity attacker,
-                                         LivingEntity victim, BallBehavior.BallProfile profile) {
-        // 【熔融】→ 熔融物烧伤
-        if (profile.hasMolten()) {
-            MoltenBurnEffect.applyMoltenBurn(level, victim, attacker, Config.moltenBurnTicks());
+    @SubscribeEvent
+    public static void onDamagePost(LivingDamageEvent.Post event) {
+        if (Boolean.TRUE.equals(IN_SLIME_TRAITS.get()) || Boolean.TRUE.equals(IN_SLIME_REHURT.get())) {
+            return;
         }
-        // 【魔法】→ 随机负面效果
-        if (profile.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
-            BallMagic.applyToVictim(level, victim);
+        if (!(event.getSource().getEntity() instanceof Slime slime)) {
+            return;
+        }
+        if (event.getSource().getDirectEntity() != slime) {
+            return;
+        }
+        LivingEntity victim = event.getEntity();
+        if (slime == victim) {
+            return;
+        }
+        if (event.getOriginalDamage() <= 0.0F) {
+            return;
+        }
+        if (!(victim.level() instanceof ServerLevel level)) {
+            return;
+        }
+        ItemStack hand = slime.getMainHandItem();
+        if (!BallAmmo.isBall(hand)) {
+            return;
+        }
+        // 冷却闸门
+        long now = level.getGameTime();
+        long readyAt = SLIME_TRAIT_COOLDOWN.getOrDefault(slime.getUUID(), Long.MIN_VALUE);
+        if (!slimeTraitReady(now, readyAt)) {
+            return;
+        }
+        SLIME_TRAIT_COOLDOWN.put(slime.getUUID(), now + SLIME_TRAIT_COOLDOWN_TICKS);
+
+        BallBehavior.BallProfile profile = BallBehavior.profileFor(hand);
+        boolean pierce = profile.hasFlag(BallBehavior.BallProfile.FLAG_PIERCE);
+        IN_SLIME_TRAITS.set(true);
+        try {
+            // 1.【熔融】免攒热量直接挂
+            if (profile.hasMolten()) {
+                MoltenBurnEffect.applyMoltenBurn(level, victim, slime, Config.moltenBurnTicks());
+            }
+            // 2.【魔法】
+            if (profile.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
+                BallMagic.applyToVictim(level, victim);
+            }
+            // 3.【电击N】
+            if (profile.hasShock()) {
+                BallShockChain.triggerFromLiving(level, slime, victim, event.getOriginalDamage(),
+                        profile.shock(), pierce, profile.kindness());
+            }
+            // 4.【敛财】
+            if (profile.hasFlag(BallBehavior.BallProfile.FLAG_MONEY)) {
+                BallExtraTraits.applyMoney(victim, slime);
+            }
+            // 5.【招蜂引蝶N】
+            if (profile.hasBees()) {
+                BallExtraTraits.summonBees(level, victim, profile.beeCount(), slime, pierce);
+            }
+            // 6.【封印】
+            if (profile.hasFlag(BallBehavior.BallProfile.FLAG_SEAL)) {
+                BallExtraTraits.seal(level, victim, slime);
+            }
+            // 7.【尖刺】
+            if (profile.hasFlag(BallBehavior.BallProfile.FLAG_SPIKE)) {
+                Vec3 hitCenter = victim.getBoundingBox().getCenter();
+                Vec3 dir = victim.position().subtract(slime.position());
+                if (dir.lengthSqr() < 1.0E-6D) {
+                    dir = new Vec3(0.0D, 1.0D, 0.0D);
+                }
+                BallExtraTraits.shootSpikes(level, hitCenter, dir, slime, pierce);
+            }
+            // 8.【脉冲】
+            if (profile.hasFlag(BallBehavior.BallProfile.FLAG_PULSE)) {
+                RedstonePulse.detonate(level, victim.getBoundingBox().getCenter());
+            }
+            // 9.【移形换位】先读全双方坐标再分别写
+            if (profile.transpose() && slime.isAlive() && !slime.isRemoved()
+                    && victim.isAlive() && slime.level() == victim.level()) {
+                double slimeX = slime.getX();
+                double slimeY = slime.getY();
+                double slimeZ = slime.getZ();
+                double victimX = victim.getX();
+                double victimY = victim.getY();
+                double victimZ = victim.getZ();
+                slime.teleportTo(victimX, victimY, victimZ);
+                victim.teleportTo(slimeX, slimeY, slimeZ);
+            }
+        } finally {
+            IN_SLIME_TRAITS.set(false);
         }
     }
 }

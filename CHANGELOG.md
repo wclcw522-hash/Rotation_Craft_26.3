@@ -5,6 +5,28 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.45 —— 史莱姆持球近战全量接入 + 「布鲁斯修球」转正与【好样的布鲁斯】成就（2026-12-17）
+
+### 一、史莱姆持球近战（【粘附】口径 + 四重防崩溃护栏）
+
+- `BallShockChain`：抽出公共核心 `triggerCore`；新增 `triggerFromLiving(ServerLevel, LivingEntity attacker, LivingEntity primaryTarget, float initialDealt, int chainCount, boolean pierce, boolean avoidSameSide)`（attacker 同时作 owner 与 DamageSource 的 direct/causing）；`findNext` 去掉 `BallPhysicsCore` 依赖（`owner != null` 即可，`BallWisdomHelper.isSameSide` 对史莱姆同样成立）；原 `trigger(…BallPhysicsCore…)` 委托核心，行为不变；
+- `MobBallSpecials` 改为**两段式**：
+  - `onIncomingDamage(LivingIncomingDamageEvent)` 只做数值叠加与伤害类型切换：`totalDamage = amount + max(0, profile.damage())`；【穿甲】优先于【电击】；无敌帧内且打不穿（`getInvulnerableTime() > 10 && totalDamage <= lastHurt`）直接放行；否则取消原事件并在 `IN_SLIME_REHURT` 标记下用 `BallDamageTypes.truePhysical(level, slime, slime)` 或 `source(DamageTypes.LIGHTNING_BOLT, slime, slime)` 重调 `victim.hurtServer(...)`；普通伤害只 `setAmount(totalDamage)`；
+  - `onDamagePost(LivingDamageEvent.Post)` 有效命中后执行**全部 9 项**近战词条（【熔融】【魔法】【电击N】→`triggerFromLiving`【敛财】【招蜂引蝶N】【封印】【尖刺】【脉冲】【移形换位】），整段在 `IN_SLIME_TRAITS` 的 try/finally 中；
+  - 四重护栏：两段事件分离、**绝不清 `invulnerableTime`**、两个 `ThreadLocal<Boolean>` 防递归、每只史莱姆 `SLIME_TRAIT_COOLDOWN_TICKS = 10` 的冷却（`SLIME_TRAIT_COOLDOWN`）；`clearRuntimeCaches()` 挂到 `BallIntegrationCheck` 统一清理，并在 `EntityLeaveLevelEvent` / `LivingDeathEvent` 移除 UUID；
+  - 为读 `LivingEntity.lastHurt`（protected）新增 `mixin/LivingEntityAccessorMixin`（`@Accessor("lastHurt")`），已注册到 `rotation_craft.mixins.json` 的 `mixins`。
+
+### 二、「布鲁斯修球」转正 + 成就【好样的布鲁斯】
+
+- `DogBallBehavior`：新增 `public static shouldAwardAttaboyBruce(ItemStack)`（耐久上限 ≤ 20 且扔出时为「将碎」CRUMBLING 档，抽纯函数 `shouldAwardAttaboyBruceFor(maxToughness, crumbling)`）与 `public static repairToFull(ItemStack)`（`stripIntangible` + 移除 `TOUGHNESS_LEFT`，其余组件保留）；
+- `pickUp(Wolf, Candidate)` 与 `tryIntercept(Wolf, BallProjectile)` 三点入口统一「先记下扔出时球状态 → 一律 `repairToFull` 修满」：`DOG_HELD_BALL` 存修满后的球；`ModAdvancements.award(owner, GOOD_DOG)` 之后，若 `shouldAwardAttaboyBruce(beforeRepair)` 再发 `ATTABOY_BRUCE`；
+- `ModAdvancements.ATTABOY_BRUCE = "attaboy_bruce"`；新增 `advancement/attaboy_bruce.json`（parent `good_dog`、`minecraft:impossible`、icon `rotation_craft:iron_ball` + item_model）、`items/advancement/attaboy_bruce.json`、`models/item/advancement/attaboy_bruce.json`、`zh_cn.json` / `en_us.json` 文案；作者已落盘的 PNG 未触碰。
+
+### 三、验证
+
+- `gradle test` **88 用例全绿**（新增 `SlimeAndBruceLogicTest` 3 例：史莱姆 10 刻冷却闸门、`BallShockChain` null 安全、`shouldAwardAttaboyBruceFor` 五分支）；`gradle build` 零错误；全部新增/修改 JSON 校验合法。
+
+**未实机核验**：史莱姆持全词条球贴脸挤压时伤害叠加/词条/冷却/递归护栏表现；狗叼回任意受损球三入口均修满、将碎且上限 ≤ 20 的球触发【好样的布鲁斯】；成就图标显示。
 ## 1.2.3.44 —— 恢复并优化「末影珍珠苦力怕」专属机制（2026-12-16）
 
 ### 一、`BallMobAI` 恢复苦力怕持有原版末影珍珠

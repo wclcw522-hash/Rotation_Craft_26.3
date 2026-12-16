@@ -63,6 +63,9 @@ public final class ModAdvancements {
     /** 【子弹我都抓得住！】玩家空手接住一颗由苦力怕发射并经过爆炸加速的球 */
     public static final String CATCH_CREEPER_BULLET = "catch_creeper_bullet";
 
+    /** 【好样的布鲁斯】通过狗修复一个耐久上限 ≤ 20 且扔出时已为「将碎」的球 */
+    public static final String ATTABOY_BRUCE = "attaboy_bruce";
+
     /**
      * 给玩家解锁一个成就。
      *

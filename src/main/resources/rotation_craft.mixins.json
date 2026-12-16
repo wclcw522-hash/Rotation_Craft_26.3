@@ -9,7 +9,7 @@
     "ServerPlayerMixin",
     "MobMixin",
     "StonecutterMenuMixin",
-    "PiglinMixin", "ItemStackDurabilityMixin", "BlazeMixin", "BlazeAttackGoalMixin"
+    "PiglinMixin", "ItemStackDurabilityMixin", "BlazeMixin", "BlazeAttackGoalMixin", "LivingEntityAccessorMixin"
   ],
   "client": [
     "LocalPlayerMixin", "client.WolfRenderStateMixin", "client.WolfRendererMixin", "client.WolfModelMixin", "client.AdvancementToastMixin", "client.EntityGlowingColorMixin", "client.LocatorBarMixin"

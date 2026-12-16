@@ -392,6 +392,10 @@ public final class DogBallBehavior {
     /** 真把球叼进嘴里 */
     private static void pickUp(Wolf wolf, Candidate pick) {
         // 捡球是 100% 成功（作者指定），这里不再掷概率
+        // 作者 2026-12-17：先记下「扔出时」的球状态（供【好样的布鲁斯】判定），之后一律修满
+        ItemStack beforeRepair = pick.ball != null
+                ? pick.ball.getItem().copyWithCount(1)
+                : pick.drop.getItem().copyWithCount(1);
         if (pick.ball != null) {
             pick.ball.discard();
         } else if (pick.drop != null) {
@@ -403,11 +407,14 @@ public final class DogBallBehavior {
                 pick.drop.setItem(dropStack);
             }
         }
-        wolf.setData(ModAttachments.DOG_HELD_BALL.get(), pick.stack);
+        wolf.setData(ModAttachments.DOG_HELD_BALL.get(), repairToFull(beforeRepair.copy()));
         // 【好狗狗】（作者 2026-12-05）：第一次帮忙捡到球就发给主人。
         // 放在「球已经进嘴」之后，捡失败/中途放弃都不算。
         if (wolf.getOwner() instanceof Player pickupOwner) {
             ModAdvancements.award(pickupOwner, ModAdvancements.GOOD_DOG);
+            if (shouldAwardAttaboyBruce(beforeRepair)) {
+                ModAdvancements.award(pickupOwner, ModAdvancements.ATTABOY_BRUCE);
+            }
         }
         wolf.getNavigation().stop();
         wolf.level().playSound(null, wolf.getX(), wolf.getY(), wolf.getZ(),
@@ -632,9 +639,9 @@ public final class DogBallBehavior {
         }
 
         // ===== 成功 =====
-        ItemStack stack = ball.getItem().copyWithCount(1);
-        BallItem.stripIntangible(stack);
-        BallItem.applyToughness(stack, ball.getToughness());
+        // 作者 2026-12-17：先记下扔出时状态 → 一律修满（不再 applyToughness 保留受损）
+        ItemStack beforeRepair = ball.getItem().copyWithCount(1);
+        ItemStack stack = repairToFull(beforeRepair.copy());
 
         wolf.setData(ModAttachments.DOG_HELD_BALL.get(), stack);
         // 拦截 CD 从「接到球」开始算；同时捡球 CD 一并重置（因为还要回去吐球）
@@ -644,6 +651,9 @@ public final class DogBallBehavior {
         // ⚠️ 拦截有两条独立分支 —— 这里是模组球（BallPhysicsCore 调进来的），
         //    原版弹射物那条在 onIncomingDamage 里，两处都要发。
         ModAdvancements.award(owner, ModAdvancements.GOOD_DOG);
+        if (shouldAwardAttaboyBruce(beforeRepair)) {
+            ModAdvancements.award(owner, ModAdvancements.ATTABOY_BRUCE);
+        }
         LAST_INTERCEPT_TICK.put(wolf.getUUID(), now);
         wolf.setData(ModAttachments.DOG_PICKUP_READY_AT.get(), now);
 
@@ -765,6 +775,35 @@ public final class DogBallBehavior {
     // ==================================================================
 
     /** 一个候选球：球实体 或 掉落物 */
+    /**
+     * <b>纯判定</b>（作者 2026-12-17）：狗叼回来的这颗球要不要发【好样的布鲁斯】——
+     * 有有限耐久且上限 ≤ 20，并且扔出时已处于「将碎」（< 20%）档。
+     */
+    public static boolean shouldAwardAttaboyBruce(ItemStack stackBeforeRepair) {
+        if (stackBeforeRepair == null || stackBeforeRepair.isEmpty()) {
+            return false;
+        }
+        int max = Math.max(0, BallBehavior.profileFor(stackBeforeRepair).toughness());
+        return shouldAwardAttaboyBruceFor(max,
+                BallClusterTier.of(stackBeforeRepair) == BallClusterTier.CRUMBLING);
+    }
+
+    /** 纯逻辑：耐久上限 ≤ 20（有有限耐久）且「将碎」档才发【好样的布鲁斯】（作者 2026-12-17） */
+    public static boolean shouldAwardAttaboyBruceFor(int maxToughness, boolean crumbling) {
+        if (maxToughness <= 0 || maxToughness > 20) {
+            return false;
+        }
+        return crumbling;
+    }
+
+    /** 把球修满：清掉「不可回收」标记与 TOUGHNESS_LEFT（其余组件原样保留） */
+    public static ItemStack repairToFull(ItemStack stack) {
+        BallItem.stripIntangible(stack);
+        stack.remove(ModComponents.TOUGHNESS_LEFT.get());
+        return stack;
+    }
+
+
     private record Candidate(ItemStack stack, BallProjectile ball, ItemEntity drop, int rarity) {
         Candidate(ItemStack stack, BallProjectile ball, ItemEntity drop) {
             this(stack, ball, drop, rarityOf(stack));

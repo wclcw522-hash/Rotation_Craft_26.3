@@ -1,0 +1,17 @@
+{
+  "__comment": "成就【attaboy_bruce】—— 由代码通过 ModAdvancements.award(player, ModAdvancements.ATTABOY_BRUCE) 发放，json 这边用 minecraft:impossible。",
+  "parent": "rotation_craft:good_dog",
+  "criteria": {
+    "unlocked": { "trigger": "minecraft:impossible" }
+  },
+  "display": {
+    "title": { "translate": "advancements.rotation_craft.attaboy_bruce.title" },
+    "description": { "translate": "advancements.rotation_craft.attaboy_bruce.description" },
+    "icon": {
+      "id": "rotation_craft:iron_ball",
+      "components": { "minecraft:item_model": "rotation_craft:advancement/attaboy_bruce" }
+    },
+    "frame": "task"
+  },
+  "requirements": [ [ "unlocked" ] ]
+}

@@ -70,6 +70,7 @@ public final class BallIntegrationCheck {
         CreeperBallBehavior.clearRuntimeCaches();
         BallPickupHandler.clearRuntimeCaches();
         BallMobAI.clearRuntimeCaches();
+        MobBallSpecials.clearRuntimeCaches();
         com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore.clearRuntimeCaches();
         // 作者 2026-12-07 补：这四张表原来没人清，跨局/重载会残留
         PiglinLure.clearRuntimeCaches();

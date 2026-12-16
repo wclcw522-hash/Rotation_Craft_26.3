@@ -65,7 +65,7 @@ public final class BallShockChain {
      */
     public static void trigger(ServerLevel level, BallPhysicsCore ball, LivingEntity primaryTarget,
                                float initialDealt, int chainCount) {
-        if (chainCount <= 0 || initialDealt <= MIN_DAMAGE || primaryTarget == null) {
+        if (ball == null || chainCount <= 0 || initialDealt <= MIN_DAMAGE || primaryTarget == null) {
             return;
         }
         Entity owner = ball.getOwner();
@@ -74,6 +74,31 @@ public final class BallShockChain {
                 && ball.traitFired(BallPhysicsCore.TRAIT_KINDNESS)
                 && ball.profile().kindness();
         boolean pierce = ball.piercesArmor();
+        triggerCore(level, ball, owner, primaryTarget, initialDealt, chainCount, pierce, avoidSameSide);
+    }
+
+    /**
+     * <b>供生物近战 / 无球实体调用的重载</b>（作者 2026-12-17）：
+     * 以 {@code attacker} 作为 owner 与伤害来源的 directEntity / causingEntity，绝不传 null。
+     *
+     * @param avoidSameSide true 时按「 attacker instanceof Enemy vs candidate instanceof Enemy」避同阵营
+     */
+    public static void triggerFromLiving(ServerLevel level, LivingEntity attacker, LivingEntity primaryTarget,
+                                         float initialDealt, int chainCount,
+                                         boolean pierce, boolean avoidSameSide) {
+        if (attacker == null || primaryTarget == null) {
+            return;
+        }
+        triggerCore(level, attacker, attacker, primaryTarget, initialDealt, chainCount, pierce, avoidSameSide);
+    }
+
+    /** 公共核心：电击链的逐跳弹射（球路径与生物近战路径共用） */
+    private static void triggerCore(ServerLevel level, @Nullable Entity directSource, @Nullable Entity owner,
+                                    LivingEntity primaryTarget, float initialDealt, int chainCount,
+                                    boolean pierce, boolean avoidSameSide) {
+        if (chainCount <= 0 || initialDealt <= MIN_DAMAGE || primaryTarget == null) {
+            return;
+        }
 
         Set<UUID> hitIds = new HashSet<>();
         hitIds.add(primaryTarget.getUUID());   // 首跳目标已算「打过」
@@ -84,7 +109,7 @@ public final class BallShockChain {
 
         while (remaining > 0) {
             Vec3 origin = current.getBoundingBox().getCenter();
-            LivingEntity next = findNext(level, ball, owner, origin, current, hitIds, avoidSameSide);
+            LivingEntity next = findNext(level, owner, origin, current, hitIds, avoidSameSide);
             if (next == null) {
                 return;   // 半径内没有合法候选 —— 收手
             }
@@ -100,8 +125,8 @@ public final class BallShockChain {
                 return;
             }
             DamageSource src = pierce
-                    ? BallDamageTypes.truePhysical(level, ball, owner)
-                    : level.damageSources().source(DamageTypes.LIGHTNING_BOLT, ball, owner);
+                    ? BallDamageTypes.truePhysical(level, directSource, owner)
+                    : level.damageSources().source(DamageTypes.LIGHTNING_BOLT, directSource, owner);
 
             // ⚠️ 绕过原版无敌帧防吞伤（作者 2026-12-20 指定）：
             //    伤害每跳减半，所以「弹回刚被打过的目标」时必然低于上一次 ——
@@ -128,7 +153,7 @@ public final class BallShockChain {
 
     /** 在 {@code origin} 周围按两档优先级挑下一个目标；没有合法候选时返回 {@code null} */
     @Nullable
-    private static LivingEntity findNext(ServerLevel level, BallPhysicsCore ball, Entity owner,
+    private static LivingEntity findNext(ServerLevel level, Entity owner,
                                          Vec3 origin, Entity current, Set<UUID> hitIds,
                                          boolean avoidSameSide) {
         double radius = Config.shockChainRadius();
