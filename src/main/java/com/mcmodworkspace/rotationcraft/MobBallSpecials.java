@@ -135,16 +135,16 @@ public final class MobBallSpecials {
         }
     }
 
-    /**
-     * <b>第一段：只做数值叠加与伤害类型切换</b>（作者 2026-12-17）——
-     * 严禁在这里生成实体或触发任何词条特效（原版史莱姆每刻 playerTouch 会在无敌帧前狂触发本事件）。
-     */
-    @SubscribeEvent
     /** 读 LivingEntity 的 protected lastHurt（走 @Accessor Mixin） */
     private static float victimLastHurt(LivingEntity victim) {
         return ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) victim).rotationcraft$getLastHurt();
     }
 
+    /**
+     * <b>第一段：只做数值叠加与伤害类型切换</b>（作者 2026-12-17）——
+     * 严禁在这里生成实体或触发任何词条特效（原版史莱姆每刻 playerTouch 会在无敌帧前狂触发本事件）。
+     */
+    @SubscribeEvent
     public static void onIncomingDamage(LivingIncomingDamageEvent event) {
         if (Boolean.TRUE.equals(IN_SLIME_REHURT.get()) || Boolean.TRUE.equals(IN_SLIME_TRAITS.get())) {
             return;
