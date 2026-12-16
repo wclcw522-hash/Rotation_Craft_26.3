@@ -518,13 +518,13 @@ public class FlailItem extends Item {
         if (!isFlail(stack)) {
             return InteractionResult.PASS;
         }
-        // ===== 耐久耗尽：不能再扔，直接掉一根线并销毁（作者 2026-10-19）=====
+        // ===== 耐久耗尽：不能再扔，直接掉一根铁链并销毁（作者 2026-10-19）=====
         //
-        // 作者原话：「耐久耗尽还能扔绳子，应该耐久耗尽后掉一根线直接爆掉」。
+        // 作者原话：「耐久耗尽还能扔绳子，应该耐久耗尽后掉一根铁链直接爆掉」。
         // 判据是 `isBroken(stack)`（本层 TOUGHNESS_LEFT ≤ 0）。
         if (isBroken(stack)) {
             if (!level.isClientSide()) {
-                player.drop(new ItemStack(net.minecraft.world.item.Items.STRING, 1), false, net.minecraft.util.Prediction.SERVER_ONLY);
+                player.drop(new ItemStack(net.minecraft.world.item.Items.IRON_CHAIN, 1), false, net.minecraft.util.Prediction.SERVER_ONLY);
                 stack.shrink(1);   // 直接销毁这把锤
             }
             return InteractionResult.CONSUME;

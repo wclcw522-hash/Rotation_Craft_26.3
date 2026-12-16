@@ -13,7 +13,7 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
 
 /**
- * <b>流星锤配方</b>：一个满耐久的球 + 一根线，<b>相邻对角</b>摆放（作者 2026-10-19 规格）。
+ * <b>流星锤配方</b>：一个满耐久的球 + 一根原版铁链，<b>相邻对角</b>摆放（作者 2026-10-19 规格）。
  *
  * <h2>为什么必须自定义，不能写 json 的 crafting_shaped</h2>
  * <p>原版 {@code crafting_shaped} 的 {@code result} 只能写<b>物品 id</b>，带不了数据组件。
@@ -31,8 +31,8 @@ import net.minecraft.world.level.Level;
  *
  * <h2>「对角」怎么判</h2>
  * <pre>
- *   球 .         . 线
- *   . 线   或    球 .
+ *   球 .         . 锁链
+ *   . 锁链 或    球 .
  * </pre>
  * <p>只认这两种摆法 —— 同行或同列相邻都不算（作者说的是「相邻对角」）。</p>
  */
@@ -72,12 +72,12 @@ public final class FlailRecipe extends CustomRecipe {
         return SERIALIZER;
     }
 
-    /** 找到的那一对：球 + 线的位置 */
-    private record Diagonal(ItemStack ball, int ballSlot, int stringSlot) {
+    /** 找到的那一对：球 + 锁链的位置 */
+    private record Diagonal(ItemStack ball, int ballSlot, int chainSlot) {
     }
 
     /**
-     * 在 2×2 里找「球与线对角相邻」的摆法。
+     * 在 2×2 里找「球与锁链对角相邻」的摆法。
      *
      * <p>网格编号（{@code CraftingInput} 的宽高都是 2）：
      * <pre>
@@ -106,13 +106,13 @@ public final class FlailRecipe extends CustomRecipe {
             ItemStack b = input.getItem(pair[1]);
             // 两种朝向都要认：球可能在对角线任一端
             ItemStack ball = ballOrNull(a);
-            ItemStack string = stringOrNull(b);
-            if (ball != null && string != null) {
+            ItemStack chain = chainOrNull(b);
+            if (ball != null && chain != null) {
                 return new Diagonal(ball, pair[0], pair[1]);
             }
             ball = ballOrNull(b);
-            string = stringOrNull(a);
-            if (ball != null && string != null) {
+            chain = chainOrNull(a);
+            if (ball != null && chain != null) {
                 return new Diagonal(ball, pair[1], pair[0]);
             }
         }
@@ -139,9 +139,9 @@ public final class FlailRecipe extends CustomRecipe {
         return stack;
     }
 
-    /** 这一格是不是线（原版 `minecraft:string`），且只有一根 */
-    private static ItemStack stringOrNull(ItemStack stack) {
-        if (stack.isEmpty() || !stack.is(Items.STRING) || stack.getCount() != 1) {
+    /** 这一格是不是原版铁链（`minecraft:iron_chain`），且只有一根 */
+    private static ItemStack chainOrNull(ItemStack stack) {
+        if (stack.isEmpty() || !stack.is(Items.IRON_CHAIN) || stack.getCount() != 1) {
             return null;
         }
         return stack;

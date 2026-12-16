@@ -5,6 +5,35 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.36 —— 锁链连接渲染形态 + 流星锤拴绳/配方/掉落物改铁链（2026-12-16）
+
+### 一、新增可复用 3D 锁链连接渲染器 `ChainLinkRenderer`
+
+- 新文件 `client/ChainLinkRenderer.java`：公开静态 `submit(PoseStack, SubmitNodeCollector, EntityRenderState.LeashState)` —— 与 `collector.submitLeash` 完全互换的入口；
+- 用原版铁链贴图 `minecraft:textures/block/iron_chain.png`（`IRON_CHAIN_TEXTURE`），`RenderTypes.entityCutout` + `submitCustomGeometry` 手写几何；
+- **悬链线**（与 `LeashFeatureRenderer` 同款的 baseY 公式，另加克制的 `extraSag = min(0.25, len*0.04)*4*t*(1-t)`，`|dy|` 小时的松弛不会塌成直线），`steps = clamp(ceil(len*4), 16, 48)`；
+- **平行标架传输**（uAxis 沿曲线去掉切向分量再归一化，退化回退参考轴）—— 十字交叉双平面平滑衔接，不突然翻转 180°；
+- **十字截面**：`HALF_WIDTH = 1.5/16`（总宽 3 像素 = 0.1875 格，与 `template_chain.json` 一致）；平面 A u∈[0,3/16]，平面 B u∈[3/16,6/16]；每面正反双面提交；
+- **弧长比例 V + 跨 1.0 自动拆段**：每 1.0 格弧长走完 16px 纵向周期，长距离也绝不拉伸；光照沿 t 用 `LightCoordsUtil.pack(Mth.lerp(...))` 在两端采样之间插值（与原版一致）。
+
+### 二、`FlailHeadRenderer` 改走锁链连接
+
+- `collector.submitLeash(poseStack, flailState.flailLeash)` → `ChainLinkRenderer.submit(poseStack, collector, flailState.flailLeash)`；
+- `extractRenderState` 里的端点插值、`slack = !isRopeTaut()`、两端方块光 / 天空光采样一律不动；注释同步。
+
+### 三、流星锤配方与掉落物：线 → 原版铁链（`Items.IRON_CHAIN`）
+
+- `FlailRecipe.java`：`Items.STRING` 校验 → `Items.IRON_CHAIN`；`stringOrNull` / `string` / `stringSlot` → `chainOrNull` / `chain` / `chainSlot`，注释同步（对角 2×2：满耐久球 + 1 个铁链）；
+- `RotationCraftJeiPlugin.java`：`stringDisplay()` → `chainDisplay()`，`Items.STRING` → `Items.IRON_CHAIN`；
+- `FlailItem.java`：耐久耗尽爆掉 → 掉 `Items.IRON_CHAIN`（不再掉线）；
+- `FlailHeadEntity.java`：锤头破碎掉落 → `Items.IRON_CHAIN`（`string` 变量 → `chain`），`BallShatterDrops.roll` 额外抽原料保留不变；
+- 全仓复查 `Items.STRING` 无残留。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误。
+
+**未实机核验**：锁链观感与任意视角、第一/第三人称及蓄力/飞行/落定/拉回、掉落铁链、JEI 显示。
 ## 1.2.3.35 —— 附魔【极速】直接作用于弩的全部弹射物（2026-12-16）
 
 ### 一、`CrossbowItemMixin` 统一乘入弩发射初速

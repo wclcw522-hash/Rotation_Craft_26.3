@@ -18,7 +18,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * <b>流星锤锤头的渲染器</b> —— 锤头本体 + 那根连向掷出者的线（作者 2026-10-19 规格）。
+ * <b>流星锤锤头的渲染器</b> —— 锤头本体 + 那根连向掷出者的锁链（作者 2026-10-19 规格，2026-12-16 起改 3D 锁链）。
  *
  * <h2>为什么锤头本体一行代码都不用写</h2>
  * <p>父类 {@link ThrownItemRenderer} 会按实体携带的物品栈渲染，而锤头携带的就是
@@ -28,7 +28,7 @@ import net.minecraft.world.phys.Vec3;
  * <h2>线的画法（26.2 的渲染管线）</h2>
  * <p>26.2 换成了「状态抽取 → 提交」三分段，老的 {@code VertexConsumer} 直连没了。画自定义几何要用</p>
  * <pre>
- * collector.submitLeash(poseStack, leashState);   // 走原版拴绳，不再手画直线
+ * ChainLinkRenderer.submit(poseStack, collector, leashState);   // 3D 锁链连接（作者 2026-12-16）
  * </pre>
  * <p>这是原版 {@code GuardianRenderer}（守卫者光束）的写法，不是我自己拼的。</p>
  *
@@ -130,7 +130,7 @@ public class FlailHeadRenderer extends ThrownItemRenderer<FlailHeadEntity> {
     }
 
     /**
-     * 提交：先让父类画锤头本体，再叠一根白色的线。
+     * 提交：先让父类画锤头本体，再叠一条 3D 锁链。
      */
     @Override
     public void submit(ThrownItemRenderState state, PoseStack poseStack, SubmitNodeCollector collector,
@@ -191,14 +191,14 @@ public class FlailHeadRenderer extends ThrownItemRenderer<FlailHeadEntity> {
             return;
         }
 
-        // ⚠️ 物品栈空了就别画绳（作者 2026-10-19 报「锤头消失只剩绳」）：
+        // ⚠️ 物品栈空了就别画锁链（作者 2026-10-19 报「锤头消失只剩绳」）：
         //    回收完成那一瞬 `discard()` 已下发，但客户端这一帧还可能留着实体壳，
         //    此时 getItem() 为空 ⇒ 锤头本体不渲染、绳却照画。加这一道闸。
         if (flailState.item.isEmpty()) {   // ItemStackRenderState.isEmpty()
             return;
         }
 
-        collector.submitLeash(poseStack, flailState.flailLeash);
+        ChainLinkRenderer.submit(poseStack, collector, flailState.flailLeash);
     }
 
 

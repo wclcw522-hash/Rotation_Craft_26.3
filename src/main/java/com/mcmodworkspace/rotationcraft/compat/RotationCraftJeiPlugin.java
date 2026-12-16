@@ -379,7 +379,7 @@ public class RotationCraftJeiPlugin implements IModPlugin {
                         anyBallDisplay(),           // 左上：任意球
                         SlotDisplay.Empty.INSTANCE, // 右上：空
                         SlotDisplay.Empty.INSTANCE, // 左下：空
-                        stringDisplay());           // 右下：线
+                        chainDisplay());            // 右下：原版铁链
             }
 
             @Override
@@ -475,10 +475,10 @@ public class RotationCraftJeiPlugin implements IModPlugin {
         return new SlotDisplay.Composite(each);
     }
 
-    /** 「一根线」的材料位展示 */
-    private static SlotDisplay stringDisplay() {
+    /** 「一根原版铁链」的材料位展示 */
+    private static SlotDisplay chainDisplay() {
         return new SlotDisplay.ItemStackSlotDisplay(
-                new net.minecraft.world.item.ItemStackTemplate(net.minecraft.world.item.Items.STRING));
+                new net.minecraft.world.item.ItemStackTemplate(net.minecraft.world.item.Items.IRON_CHAIN));
     }
     private static <R extends CraftingRecipe> ICraftingCategoryExtension<R> comboExtension(
             int width, int height, SlotDisplay ingredient) {

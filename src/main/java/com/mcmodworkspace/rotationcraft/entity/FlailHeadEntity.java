@@ -1493,14 +1493,14 @@ public class FlailHeadEntity extends BallProjectile {
                 sound.resolveBreakSound(), net.minecraft.sounds.SoundSource.NEUTRAL,
                 0.8F * sound.volume(), 1.2F);
 
-        net.minecraft.world.entity.item.ItemEntity string =
+        net.minecraft.world.entity.item.ItemEntity chain =
                 new net.minecraft.world.entity.item.ItemEntity(level, dropAt.x, dropAt.y + 0.2D, dropAt.z,
-                        new ItemStack(net.minecraft.world.item.Items.STRING, 1));
-        level.addFreshEntity(string);
+                        new ItemStack(net.minecraft.world.item.Items.IRON_CHAIN, 1));
+        level.addFreshEntity(chain);
 
         // ===== 额外：按合成表无放回抽原料掉一次（作者 2026-12-06）=====
         //
-        // 上面那根线是流星锤「必定掉」的那份，保持不变；这里再按球那一套
+        // 上面那根铁链是流星锤「必定掉」的那份，保持不变；这里再按球那一套
         // （抽 2 件 30% / 抽 1 件 20% / 不掉 50%，无放回抽不同槽位）额外掉一次。
         //
         // 组合球流星锤同样先等权抽一个来源部件 —— 与球本体碎裂完全同一套规则。
