@@ -56,6 +56,18 @@ public final class ChainLinkRenderer {
     /** 长度/归一化下限：低于它就不画/退化处理 */
     private static final float EPS = 1.0E-4F;
 
+    /** 每线程复用的采样点缓冲（steps ≤ 48 → 49 个点；px/py/pz 三段）—— 每帧 0 数组分配（作者 2026-12-16） */
+    private static final ThreadLocal<float[][]> POINT_BUFFERS =
+            ThreadLocal.withInitial(() -> new float[][] {
+                    new float[49], new float[49], new float[49]
+            });
+
+    /** 每线程复用的正交基向量（uAxis / vAxis）—— 每帧 0 Vector3f 分配（作者 2026-12-16） */
+    private static final ThreadLocal<Vector3f[]> AXIS_BUFFERS =
+            ThreadLocal.withInitial(() -> new Vector3f[] {
+                    new Vector3f(), new Vector3f()
+            });
+
     private ChainLinkRenderer() {
     }
 
@@ -86,9 +98,10 @@ public final class ChainLinkRenderer {
         final int steps = Mth.clamp((int) Math.ceil(len * 4.0F), 16, 48);
 
         // ===== 采样点 P[i]（含 t=i/steps 与两端光照）=====
-        final float[] px = new float[steps + 1];
-        final float[] py = new float[steps + 1];
-        final float[] pz = new float[steps + 1];
+        final float[][] pointBuffers = POINT_BUFFERS.get();
+        final float[] px = pointBuffers[0];
+        final float[] py = pointBuffers[1];
+        final float[] pz = pointBuffers[2];
 
         // 松弛时的自然悬垂下沉：|dy| 小时原版公式退化成直线，补一点克制的重力弧
         final float extraSagScale = Math.min(0.25F, len * 0.04F) * 4.0F;
@@ -111,7 +124,10 @@ public final class ChainLinkRenderer {
         final RenderType type = RenderTypes.entityCutout(IRON_CHAIN_TEXTURE);
         collector.submitCustomGeometry(poseStack, type, (pose, buffer) -> {
             // ===== 平行标架传输：uAxis / vAxis 沿曲线平滑衔接，无突然翻转 =====
-            Vector3f uAxis = null;
+            final Vector3f[] axes = AXIS_BUFFERS.get();
+            final Vector3f uAxis = axes[0];
+            final Vector3f vAxis = axes[1];
+            boolean hasAxis = false;
 
             float accum = 0.0F;
 
@@ -128,7 +144,7 @@ public final class ChainLinkRenderer {
                 ty /= segLen;
                 tz /= segLen;
 
-                if (uAxis == null) {
+                if (!hasAxis) {
                     // 第 0 段：参考轴（切向不接近竖直就用 +Y，否则用 +X）
                     float rx = 0.0F, ry = 1.0F, rz = 0.0F;
                     if (Math.abs(ty) >= 0.99F) {
@@ -147,7 +163,8 @@ public final class ChainLinkRenderer {
                         uz = 0.0F;
                         ul = 1.0F;
                     }
-                    uAxis = new Vector3f(ux / ul, uy / ul, uz / ul);
+                    uAxis.set(ux / ul, uy / ul, uz / ul);
+                    hasAxis = true;
                 } else {
                     // 平行标架传输：uAxis 减去在 T 上的投影再归一化
                     float dot = uAxis.x * tx + uAxis.y * ty + uAxis.z * tz;
@@ -174,7 +191,7 @@ public final class ChainLinkRenderer {
                             ul = 1.0F;
                         }
                     }
-                    uAxis = new Vector3f(ux / ul, uy / ul, uz / ul);
+                    uAxis.set(ux / ul, uy / ul, uz / ul);
                 }
 
                 // vAxis = normalize(T × uAxis)
@@ -185,7 +202,7 @@ public final class ChainLinkRenderer {
                 if (vl < EPS) {
                     continue;
                 }
-                Vector3f vAxis = new Vector3f(vx / vl, vy / vl, vz / vl);
+                vAxis.set(vx / vl, vy / vl, vz / vl);
 
                 // ===== 弧长比例 V —— 跨 1.0 自动拆段（彻底杜绝锁链拉伸） =====
                 float vStart = accum - (float) Math.floor(accum);

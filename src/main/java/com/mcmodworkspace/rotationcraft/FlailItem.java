@@ -137,12 +137,35 @@ public class FlailItem extends Item {
     }
 
     /**
+     * 只读取出内嵌球引用（不 copy，避免热路径高频 GC；作者 2026-12-16）。
+     * 调用方绝不可修改返回的栈。
+     */
+    public static ItemStack ballOfReadOnly(ItemStack flail) {
+        if (flail.isEmpty() || !(flail.getItem() instanceof FlailItem)) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack inner = flail.get(ModComponents.FLAIL_BALL.get());
+        return inner == null ? ItemStack.EMPTY : inner;
+    }
+
+    /**
      * 这把流星锤对应的球的数值档案；没有内嵌球时退回默认档案。
      */
+    /** 缺内嵌球时的默认档案（懒加载，避免类初始化期就碰注册表） */
+    private static BallBehavior.BallProfile defaultProfile;
+
+    private static BallBehavior.BallProfile defaultProfile() {
+        if (defaultProfile == null) {
+            defaultProfile = BallBehavior.profileFor(new ItemStack(ModItems.WOODEN_BALL.get()));
+        }
+        return defaultProfile;
+    }
+
+    /** 这把流星锤对应的球的数值档案；没有内嵌球时退回默认档案（只读，不拷贝） */
     public static BallBehavior.BallProfile profileOf(ItemStack flail) {
-        ItemStack inner = ballOf(flail);
+        ItemStack inner = ballOfReadOnly(flail);
         return inner.isEmpty()
-                ? BallBehavior.profileFor(new ItemStack(ModItems.WOODEN_BALL.get()))
+                ? defaultProfile()
                 : BallBehavior.profileFor(inner);
     }
 

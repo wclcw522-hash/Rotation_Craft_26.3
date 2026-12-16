@@ -5,6 +5,38 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.38 —— 流星锤视觉跳帧卡顿与高频开销优化（2026-12-16）
+
+### 一、接通 MC 26.3 原版 `SteppedInterpolationHandler`（20 FPS 跳帧修复）
+
+- 根因：`Entity.createInterpolationHandler()` 在 26.3 默认返回 `NO_OP`；`FlailHeadEntity` 未覆写、而是自建孤儿字段 `private final InterpolationHandler interpolation = ...` 并让客户端只驱动这个空壳 → 服务端坐标包全走 `NO_OP` 硬瞬移，锁链 120 FPS / 锤头 20 FPS；
+- 删除孤儿字段，覆写 `protected InterpolationHandler createInterpolationHandler() { return SteppedInterpolationHandler.create(this); }`；
+- 客户端 tick 顺序：`setOldPosAndRot()` → `tickCount++` → **`this.getInterpolation().interpolate()`**；
+- `ModEntities.FLAIL_HEAD.updateInterval(1)` 保持不变。
+
+### 二、消除每 tick 冗余同步与高频 `ItemStack.copy()`
+
+- 移除 `tick()` 每 tick 的 `storeAnchor(handAnchor(livingA))`（`ANCHOR_*` 字段 / `anchor()` 定义保留，但不再每 tick 变脏发包；渲染端用 `getRopeHoldPosition(partialTick)`）；
+- `setLineLength` 仅当整数厘米值变化才写 `LINE_LENGTH`；删掉 `tickSpinPosition` 里重复的 `getEntityData().set(LINE_LENGTH, ...)`；
+- `FlailItem` 新增 `ballOfReadOnly(ItemStack)`（不 copy）；`profileOf` 改用它并加懒加载的默认木球档案（不再每次 `new ItemStack(WOODEN_BALL)`）；`ballOf` 保持 copy 语义；
+- `FlailHeadEntity.getItem()` 改用 `ballOfReadOnly` —— `profile()` 走 `profileOf(flailStack())` 彻底 0 拷贝。
+
+### 三、`FlailCastHandler.onPlayerTick` 闲置时不扫 68³
+
+- 只是手持流星锤、无任何活跃状态（`!isCasting && !isRetrieving && !isRecovered && !hasCastingFlag`）时，不再每 tick 调 `FlailItem.findHead` 做 68×68×68 扫描 —— `player.tickCount % 10 != 0` 直接 return（每 10 刻一次兜底）；
+- 有任一活跃状态时照旧每 tick 精确维护锁定槽位与状态同步，逻辑零退化。
+
+### 四、`ChainLinkRenderer` 渲染循环零分配
+
+- 新增 `POINT_BUFFERS`（ThreadLocal float[3][49]）复用 px/py/pz 采样点数组（steps ≤ 48）；
+- 新增 `AXIS_BUFFERS`（ThreadLocal Vector3f[2]），`uAxis` / `vAxis` 改用 `.set()` 原地更新（原每段两次 `new Vector3f`）；
+- 几何、UV 弧长拆段、悬垂弧度与光照插值完全不变。
+
+### 验证
+
+- `gradle test` 65 用例全绿；`gradle build` 零错误。
+
+**未实机核验**：SPIN/FLYING/RETURNING 全阶段平滑度、跑动 + 转视角时锁链衔接、持锤逛街帧率、既有玩法（SPIN 命中 / 方块不扣耐久 / 积热 / 碎铁链）。
 ## 1.2.3.37 —— 流星锤蓄力绕圈修复 + 【磁吸】金属物品聚拢手感优化（2026-12-16）
 
 ### 一、禁止流星锤蓄力绕圈（SPIN）被误判为静止态

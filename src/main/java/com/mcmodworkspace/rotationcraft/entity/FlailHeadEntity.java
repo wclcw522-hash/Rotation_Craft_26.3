@@ -250,10 +250,15 @@ public class FlailHeadEntity extends BallProjectile {
     /** 上一次扣耐久所在的 tickCount —— 同 tick 重复碰撞不重复扣 */
     private int flailLastDamageTick = Integer.MIN_VALUE;
 
-    /** 客户端位置平滑插值处理器 */
-    // 26.3：InterpolationHandler 变成接口，具体实现走 SteppedInterpolationHandler 的静态工厂
-    private final InterpolationHandler interpolation =
-            net.minecraft.world.entity.SteppedInterpolationHandler.create(this);
+    /**
+     * 与 MC 26.3 原版 LivingEntity 一样的写法：返回真正的 SteppedInterpolationHandler，
+     * 接进 Entity 的同步管线（作者 2026-12-16 —— 之前自建了一个孤儿 InterpolationHandler
+     * 字段、没接进网络包，服务端坐标包全走 NO_OP 硬瞬移，造成 20 FPS 假插值跳帧）。
+     */
+    @Override
+    protected InterpolationHandler createInterpolationHandler() {
+        return net.minecraft.world.entity.SteppedInterpolationHandler.create(this);
+    }
 
     /** 回收过程中连续受阻卡住的刻数，用于判定极端封死地形时的平滑穿墙脱困 */
     private int returnStuckTicks;
@@ -351,7 +356,10 @@ public class FlailHeadEntity extends BallProjectile {
     }
 
     private void setLineLength(double value) {
-        this.getEntityData().set(LINE_LENGTH, (int) Math.round(value * 100.0D));
+        int cm = (int) Math.round(value * 100.0D);
+        if (this.getEntityData().get(LINE_LENGTH) != cm) {   // 仅当厘米值变化才写同步（作者 2026-12-16）
+            this.getEntityData().set(LINE_LENGTH, cm);
+        }
     }
 
     public boolean traitsDisabled() {
@@ -426,7 +434,7 @@ public class FlailHeadEntity extends BallProjectile {
      */
     public ItemStack getItem() {
         ItemStack flail = this.flailStack();
-        ItemStack inner = FlailItem.ballOf(flail);
+        ItemStack inner = FlailItem.ballOfReadOnly(flail);   // 只读不拷贝（作者 2026-12-16）
         return inner.isEmpty() ? super.getItem() : inner;
     }
     /**
@@ -508,7 +516,7 @@ public class FlailHeadEntity extends BallProjectile {
             this.setOldPosAndRot();
             this.tickCount++;
             // 26.3 移除了 setInterpolationLength —— 插值步数在 interpolateTo(...) 时由参数决定，这里不再预设
-            this.interpolation.interpolate();
+            this.getInterpolation().interpolate();
             return;
         }
 
@@ -522,9 +530,6 @@ public class FlailHeadEntity extends BallProjectile {
             return;
         }
 
-        if (this.getOwner() instanceof net.minecraft.world.entity.LivingEntity livingA) {
-            this.storeAnchor(handAnchor(livingA));
-        }
 
         switch (this.stage()) {
             case SPIN -> {
@@ -597,7 +602,6 @@ public class FlailHeadEntity extends BallProjectile {
         this.setDeltaMovement(Vec3.ZERO);
         this.setLineLength(distanceToOwner(living));
 
-        this.getEntityData().set(LINE_LENGTH, (int) Math.round(this.lineLength() * 100.0D));
 
     }
 

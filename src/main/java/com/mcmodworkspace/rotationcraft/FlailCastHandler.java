@@ -79,6 +79,16 @@ public final class FlailCastHandler {
         }
 
         // 只查一次场上锤头并复用，彻底消除全服每 tick 重复多次 68×68×68 实体扫描
+        // 作者 2026-12-16：只是拿着流星锤（没扔出 / 没回收 / 没状态标记）时不必每 tick 扫 68×68×68 格 ——
+        // 只每 10 tick 做一次兜底 findHead；一旦有任一活跃状态，照旧每 tick 精确维护。
+        boolean idleHolding = FlailItem.isFlail(held)
+                && !FlailItem.isCasting(held)
+                && !FlailItem.isRetrieving(held)
+                && !FlailItem.isRecovered(held)
+                && !FlailItem.hasCastingFlag(player);
+        if (idleHolding && player.tickCount % 10 != 0) {
+            return;
+        }
         FlailHeadEntity head = FlailItem.findHead(player.level(), player);
 
         if (head == null) {
