@@ -132,8 +132,6 @@ public final class CreeperBallBehavior {
     /** 苦力怕扔出的那颗末影珍珠的标记 */
     private static final String PEARL_PROJECTILE_TAG = "rotation_craft:pearl_projectile";
 
-    /** 冻结等待上限（刻 = 5 秒）：超时即解冻，不变成木桩（作者 2026-12-16） */
-    private static final int PEARL_WAIT_TIMEOUT_TICKS = 100;
 
     /** 等待珍珠落地的记录：苦力怕 UUID → (珍珠 UUID, 开始等待的世界游戏刻) */
     private record PearlPending(java.util.UUID pearlUuid, long startGameTime) {
@@ -300,7 +298,7 @@ public final class CreeperBallBehavior {
 
     /** 纯逻辑：冻结等待是否已超时（作者 2026-12-16） */
     public static boolean pearlWaitExpired(long nowGameTime, long startGameTime) {
-        return nowGameTime - startGameTime > PEARL_WAIT_TIMEOUT_TICKS;
+        return nowGameTime - startGameTime > Config.creeperPearlWaitTimeoutTicks();
     }
 
     /** 清理这只苦力怕的等待记录 */

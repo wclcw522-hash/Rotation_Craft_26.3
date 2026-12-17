@@ -1,10 +1,10 @@
 package com.mcmodworkspace.rotationcraft;
 
 import com.mcmodworkspace.rotationcraft.entity.BallProjectile;
-import com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
 import net.minecraft.world.item.ItemStack;
@@ -33,7 +33,7 @@ public final class BallHopperHelper {
     //  1. 哪些实体球允许被漏斗吸走
     // ============================================================
 
-    /** 判断这颗实体球是否允许被漏斗 / 漏斗矿车吸走（作者 2026-12-17） */
+    /** 判断这颗实体球是否允许被漏斗 / 漏斗矿车吸走（作者 2026-12-17 暴力版） */
     public static boolean canBeSucked(BallProjectile ball) {
         if (ball == null || !Config.hopperEnabled()) {
             return false;
@@ -44,9 +44,6 @@ public final class BallHopperHelper {
         if (!ball.isAlive() || ball.isRemoved()) {
             return false;
         }
-        if (ball instanceof FlailHeadEntity) {
-            return false;   // 严禁吸入流星锤锤头
-        }
         if (ball.isMultishotSide()) {
             return false;   // 严禁吸入多重射击附属弹（杜绝刷球）
         }
@@ -56,10 +53,11 @@ public final class BallHopperHelper {
         if (ball.tickCount < 4) {
             return false;   // 防发射瞬间被脚底漏斗秒吸
         }
+        // 暴力收球：默认（onlySettled=false）不再限制速度 —— 过了前 4 刻出膛期进入收集区就瞬吸
         if (Config.hopperOnlySettled()) {
             return ball.isSettled();
         }
-        return ball.isSettled() || ball.getDeltaMovement().lengthSqr() <= 0.16D;
+        return true;
     }
 
     // ============================================================
@@ -74,26 +72,31 @@ public final class BallHopperHelper {
         if (!(ball.level() instanceof ServerLevel level)) {
             return false;
         }
+        AABB bb = ball.getBoundingBox();
 
-        // ① 检测漏斗方块：球所在格 + 正下方一格（2 次 O(1) 查询）
-        BlockPos at = ball.blockPosition();
-        if (tryBlockHopper(level, ball, at) || tryBlockHopper(level, ball, at.below())) {
-            return true;
+        // ① 方块漏斗：遍历球体碰撞箱覆盖的格子（1~4 格，O(1)），消除边缘 / 跨格 / 贴面漏吸
+        BlockPos scanMin = BlockPos.containing(
+                Mth.floor(bb.minX), Mth.floor(bb.minY - 0.25D), Mth.floor(bb.minZ));
+        BlockPos scanMax = BlockPos.containing(
+                Mth.floor(bb.maxX), Mth.floor(bb.maxY), Mth.floor(bb.maxZ));
+        for (BlockPos pos : BlockPos.betweenClosed(scanMin, scanMax)) {
+            if (tryBlockHopper(level, ball, bb, pos)) {
+                return true;
+            }
         }
 
-        // ② 检测漏斗矿车：每 2 刻扫一次极小包围盒
-        if ((ball.tickCount & 1) != 0) {
-            return false;
-        }
-        AABB search = ball.getBoundingBox().inflate(0.25D, 1.0D, 0.25D);
+        // ② 漏斗矿车：每刻检（场上球 ≤ 50，零负担）；搜索盒向下完整覆盖 1.6 格，隔实心方块也能吸
+        AABB search = new AABB(
+                bb.minX - 0.35D, bb.minY - 1.60D, bb.minZ - 0.35D,
+                bb.maxX + 0.35D, bb.maxY + 0.25D, bb.maxZ + 0.35D);
         for (MinecartHopper cart : level.getEntitiesOfClass(MinecartHopper.class, search, MinecartHopper::isAlive)) {
             if (!cart.isEnabled()) {
                 continue;   // 激活铁轨锁住的漏斗矿车绝不吸球
             }
             AABB suckBox = cart.getSuckAabb().move(
                     cart.getLevelX() - 0.5D, cart.getLevelY() - 0.5D, cart.getLevelZ() - 0.5D);
-            boolean hit = suckBox.intersects(ball.getBoundingBox())
-                    || cart.getBoundingBox().inflate(0.25D, 0.0D, 0.25D).intersects(ball.getBoundingBox());
+            boolean hit = suckBox.inflate(0.05D).intersects(bb)
+                    || cart.getBoundingBox().inflate(0.25D, 0.15D, 0.25D).intersects(bb);
             if (!hit) {
                 continue;
             }
@@ -104,7 +107,7 @@ public final class BallHopperHelper {
         return false;
     }
 
-    private static boolean tryBlockHopper(ServerLevel level, BallProjectile ball, BlockPos pos) {
+    private static boolean tryBlockHopper(ServerLevel level, BallProjectile ball, AABB bb, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof HopperBlock)) {
             return false;
@@ -115,9 +118,9 @@ public final class BallHopperHelper {
         if (!(level.getBlockEntity(pos) instanceof HopperBlockEntity hopper)) {
             return false;
         }
-        // 精确收集盒校验（对齐原版 HopperBlockEntity，天然支持漏斗上方地毯 / 半砖穿透回收）
-        if (!ball.getBoundingBox().move(-pos.getX(), -pos.getY(), -pos.getZ())
-                .intersects(hopper.getSuckAabb())) {
+        // 收集盒校验：微扩 0.05 消除贴面边界浮点误差，覆盖漏斗碗 / 上方空气 / 地毯 / 半砖 / 方块边缘
+        if (!bb.move(-pos.getX(), -pos.getY(), -pos.getZ())
+                .intersects(hopper.getSuckAabb().inflate(0.05D))) {
             return false;
         }
         return tryInsert(level, ball, hopper);

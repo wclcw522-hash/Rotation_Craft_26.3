@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.BallDispenserBehavior;
 import com.mcmodworkspace.rotationcraft.ProjectileDamageLogic;
 import com.mcmodworkspace.rotationcraft.BallShockChain;
 import com.mcmodworkspace.rotationcraft.ShriekState;
@@ -1021,6 +1022,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>一旦进入静止态就清零（见 {@code setSettled}），避免球停稳后再被外力推起来蹭成就。</p>
      */
     private boolean creeperBlastBoosted;
+    private boolean fromDispenser = false;
 
 
     /** 标记「这颗球被苦力怕的爆炸加速过」（由 {@code CreeperBallBehavior.pushNearbyBalls} 调） */
@@ -1072,6 +1074,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         output.putBoolean("rc_homing_back", this.homingBack);
         output.putInt("rc_homing_ticks", this.homingTicks);
         output.putBoolean("rc_multishot_side", this.multishotSide);
+        output.putBoolean("rc_from_dispenser", this.fromDispenser);
         // ---- 金球吸引窗口 ----
         output.putLong("rc_gold_lure_until", this.goldLureUntilTick);
         // ---- 苦力怕爆炸加速标记（【子弹我都抓得住！】成就用）----
@@ -1093,6 +1096,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.homingBack = input.getBooleanOr("rc_homing_back", false);
         this.homingTicks = input.getIntOr("rc_homing_ticks", 0);
         this.multishotSide = input.getBooleanOr("rc_multishot_side", false);
+        this.fromDispenser = input.getBooleanOr("rc_from_dispenser", false);
         this.goldLureUntilTick = input.getLongOr("rc_gold_lure_until", 0L);
         this.creeperBlastBoosted = input.getBooleanOr("rc_creeper_blast_boosted", false);
         this.hiddenHp = input.getIntOr("HiddenHp", -1);   // -1 = 没存过，交给懒初始化
@@ -1141,6 +1145,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         ItemStack held = this.getItem();
         BallItem.stripIntangible(held);
         this.setItem(held);
+    }
+
+    /** 无主人构造器（作者 2026-12-17）：发射器发射的球没有发射者实体 */
+    public BallPhysicsCore(EntityType<? extends BallPhysicsCore> type, double x, double y, double z,
+                           Level level, ItemStack stack) {
+        super(type, level);
+        this.setPos(x, y, z);
+        this.setItem(stack);
     }
 
     /**
@@ -2115,7 +2127,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //
         //    「不回家」由 homingToOwner0() 开头那条 multishotSide 判据负责，与这里解耦。
         // 【真回归】只由「忠诚」给基础速度 —— 标准值 1.0（取 max，与【空气动力球】不叠加）。
-        if (this.profile().loyalty()) {
+        if (this.isLoyaltyActive()) {
             this.returnToOwner = true;
             this.setBaseReturnSpeed(1.0D);
         }
@@ -2470,7 +2482,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 this.setSettled(true);
                 this.settledTicks = 0;
                 this.settleDropTicks = SETTLE_DROP_TICKS;
-            } else if (this.returnToOwner && !this.profile().loyalty()
+            } else if (this.returnToOwner && !this.isLoyaltyActive()
                     && !this.traitFired(TRAIT_TIDAL) && this.tickInWater()) {
                 // 【潮涌】同样不走这条捷径（作者 2026-10-15 实测反馈：
                 //   「潮汐球参与组合球的时候，组合球在入水之后速度方向会偏移，导致到处乱飞」）。
@@ -4447,6 +4459,20 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     /** 这颗球有没有被认定成多重射击的附属弹 */
     public boolean isMultishotSide() {
         return this.multishotSide;
+    }
+
+    /** 发射器来源标记（持久化，屏蔽【忠诚】用，作者 2026-12-17） */
+    public boolean isFromDispenser() {
+        return this.fromDispenser;
+    }
+
+    public void setFromDispenser(boolean fromDispenser) {
+        this.fromDispenser = fromDispenser;
+    }
+
+    /** 统一的【忠诚】判定：发射器来源的球一律失效（作者 2026-12-17） */
+    public boolean isLoyaltyActive() {
+        return BallDispenserBehavior.loyaltyActive(this.fromDispenser, this.profile().loyalty());
     }
 
     /**

@@ -5,6 +5,34 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.48 —— 漏斗/漏斗矿车收集暴力修缮 + 发射器发射球 + 补齐 8 项遗漏配置（2026-12-17）
+
+### 一、漏斗 / 漏斗矿车收集（`BallHopperHelper` 暴力彻底版）
+
+- `canBeSucked`：移除冗余的 `FlailHeadEntity` 判断；`hopperOnlySettled` 为 false（默认）时**彻底取消速度门槛**（前 4 刻出膛期后进入收集区即瞬吸）；`true` 时才要求 `isSettled()`；
+- 方块漏斗：改为遍历球体碰撞箱覆盖格 `BlockPos.betweenClosed(floor(minX), floor(minY-0.25), floor(minZ), floor(maxX), floor(maxY), floor(maxZ))`；`HopperBlock` + `ENABLED` + `HopperBlockEntity`；`bb.move(-pos).intersects(hopper.getSuckAabb().inflate(0.05D))`；
+- 漏斗矿车：取消 `(tickCount & 1)` 隔刻；搜索盒改为 `(minX-0.35, minY-1.60, minZ-0.35, maxX+0.35, maxY+0.25, maxZ+0.35)` 向下完整覆盖 1.6 格；`isEnabled()`；`suckBox.inflate(0.05D).intersects(bb) || cart bbox.inflate(0.25D, 0.15D, 0.25D).intersects(bb)`；
+- `insertBallIntoContainer` 与纯逻辑 `planInsert` 保持（绝不吞球、5 格分类器兼容、球堆合并）。
+
+### 二、发射器发射球实装
+
+- `BallPhysicsCore`：新增无主人构造器 `(EntityType<? extends BallPhysicsCore>, x, y, z, Level, ItemStack)`；新增 `fromDispenser` 字段（NBT `rc_from_dispenser` 持久化）与 `isFromDispenser()/setFromDispenser()`；新增 `isLoyaltyActive()`（发射器来源一律屏蔽【忠诚】），替换 L2130 / L2485 两处忠诚判定；
+- `BallProjectile`：新增受保护的无主人构造器 `(Level, x, y, z, ItemStack)`（`fullyConstructed=true` + `stripIntangible` + `setItem`）；
+- `BallMobAI.isLoyal` 改用 `ball.isLoyaltyActive()`；`BallSnowballHelper` 合并 profile 处注明发射器屏蔽由 `isLoyaltyActive()` 统一处理；无主人各词条类（Illuminate/ShockChain/ExtraTraits/Magic/MoltenBurn/RedstonePulse/Thunder/Transmute/Breaker/Stick/Wisdom）经核对均空安全（【移形换位】无发射者安全跳过，【照明】owner 为 null 时按无主口径着色）；
+- 新增 `BallDispenserBehavior`（`DefaultDispenseItemBehavior`）：`execute` 支持受损球堆 `takeOneWithDecluster` 取单颗、普通球 shrink 1；`resolveChargeLevel(maxChargeLevels, configuredLevel)`（默认 1 级蓄力）；`velocity = profile.physicalVelocity() * BallCharge.velocityMultiplier(chargeLevel)`；`setDamage/setWeight/setToughness(remainingToughness)/setBounce/setFromCrossbow(false)/setFromDispenser(true)`；`shoot` + `addFreshEntity` + `levelEvent(1002)`；
+- `register()` 遍历 `ModItems.ITEMS.getEntries()` 中所有 `BallItem`（普通球/雪球系/组合球 `ComboBallItem extends BallItem`）+ `Items.SLIME_BALL` + `ModItems.BALL_CLUSTER`；`RotationCraft` 的 `FMLCommonSetupEvent` 内 `BallBehavior.init()` 之后 `event.enqueueWork(BallDispenserBehavior::register)`（保留 `Items.SNOWBALL`/`Items.ENDER_PEARL` 原版行为）。
+
+### 三、补齐 8 项遗漏配置（全部 STARTUP）
+
+- `misc.dispenser`：`enabled`(true) / `chargeLevel`(1, 0..20) / `inaccuracy`(0.0D, 0..20.0D) + getters；
+- `mob`：`slimeTraitCooldownTicks`(10, 0..200) → `MobBallSpecials`（移除硬编码常量）；`seekMaxTicks`(60,10..600)、`seekFailCooldownTicks`(40,0..600)、`seekMinTargetDistance`(3.5D,0..32.0D) → `MobSeekBallGoal`（退出贴脸阈值 `max(0, seekMinTargetDistance - 0.5)`）；
+- `mob.creeper`：`pearlWaitTimeoutTicks`(100,20..600) → `CreeperBallBehavior`（移除硬编码常量）。
+
+### 四、验证
+
+- `gradle test` **94 用例全绿**（新增 `BallDispenserBehavior.resolveChargeLevel` 与 `loyaltyActive` 两个纯逻辑用例；`SlimeAndBruceLogicTest` 冷却闸门改读 `Config.mobSlimeTraitCooldownTicks()` 并通过 `TestConfigBootstrap` 灌默认值）；`gradle build` 零错误。
+
+**未实机核验**：发射器装普通球/粘液球/组合球/受损球堆按 1 级蓄力发射、潮汐球【忠诚】失效、水中【潮涌】；球砸进/滚过漏斗碗、地毯/半砖、水流漏斗阵；矿车隔实心方块回收；激活铁轨/红石锁控；发射器+漏斗+投掷器闭环。
 ## 1.2.3.47 —— 漏斗与漏斗矿车自动收集实体球（零 Mixin · 生电向 · 2026-12-17）
 
 ### 一、新增 `BallHopperHelper`（零 Mixin，实体球主动检测）

@@ -145,6 +145,10 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue MOB_SEEK_RADIUS;
     private static final ModConfigSpec.DoubleValue MOB_SEEK_SPEED;
     private static final ModConfigSpec.IntValue MOB_SEEK_SCAN_INTERVAL;
+    private static final ModConfigSpec.IntValue MOB_SEEK_MAX_TICKS;
+    private static final ModConfigSpec.IntValue MOB_SEEK_FAIL_COOLDOWN_TICKS;
+    private static final ModConfigSpec.DoubleValue MOB_SEEK_MIN_TARGET_DISTANCE;
+    private static final ModConfigSpec.IntValue MOB_SLIME_TRAIT_COOLDOWN_TICKS;
     private static final ModConfigSpec.DoubleValue MOB_CATCH_CHANCE_EASY;
     private static final ModConfigSpec.DoubleValue MOB_CATCH_CHANCE_NORMAL;
     private static final ModConfigSpec.DoubleValue MOB_CATCH_CHANCE_HARD;
@@ -202,6 +206,7 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue CREEPER_PUSH_HAND_MULTIPLIER;
     private static final ModConfigSpec.DoubleValue CREEPER_EXPLOSION_RADIUS;
     private static final ModConfigSpec.DoubleValue CREEPER_HEAD_ICON_LIFT;
+    private static final ModConfigSpec.IntValue CREEPER_PEARL_WAIT_TIMEOUT_TICKS;
 
     // 嘎枝
     private static final ModConfigSpec.IntValue CREAKING_CHARGE_TICKS;
@@ -331,6 +336,9 @@ public final class Config {
     private static final ModConfigSpec.BooleanValue HOPPER_ENABLED;
     private static final ModConfigSpec.BooleanValue HOPPER_ONLY_SETTLED;
     private static final ModConfigSpec.BooleanValue HOPPER_MERGE_CLUSTER;
+    private static final ModConfigSpec.BooleanValue DISPENSER_ENABLED;
+    private static final ModConfigSpec.IntValue DISPENSER_CHARGE_LEVEL;
+    private static final ModConfigSpec.DoubleValue DISPENSER_INACCURACY;
     private static final ModConfigSpec.IntValue THUNDER_MIN_BOLTS;
     private static final ModConfigSpec.IntValue THUNDER_MAX_BOLTS;
     private static final ModConfigSpec.DoubleValue THUNDER_TOTAL_DAMAGE;
@@ -547,6 +555,14 @@ public final class Config {
                 .defineInRange("seekSpeed", 1.0D, 0.0D, 10.0D);
         MOB_SEEK_SCAN_INTERVAL = b.comment("寻球扫描间隔（刻）")
                 .defineInRange("seekScanInterval", 10, 1, 200);
+        MOB_SEEK_MAX_TICKS = b.comment("主动追球的最长持续（刻）")
+                .defineInRange("seekMaxTicks", 60, 10, 600);
+        MOB_SEEK_FAIL_COOLDOWN_TICKS = b.comment("放弃追球后的失败冷却（刻）")
+                .defineInRange("seekFailCooldownTicks", 40, 0, 600);
+        MOB_SEEK_MIN_TARGET_DISTANCE = b.comment("离球多近就不再追（格）")
+                .defineInRange("seekMinTargetDistance", 3.5D, 0.0D, 32.0D);
+        MOB_SLIME_TRAIT_COOLDOWN_TICKS = b.comment("史莱姆持球近战词条的触发冷却（刻，0 关闭冷却）")
+                .defineInRange("slimeTraitCooldownTicks", 10, 0, 200);
         MOB_CATCH_CHANCE_EASY = b.comment("简单难度下接住球的概率")
                 .defineInRange("catchChanceEasy", 0.05D, 0.0D, 1.0D);
         MOB_CATCH_CHANCE_NORMAL = b.comment("普通难度下接住球的概率")
@@ -653,6 +669,8 @@ public final class Config {
                 .defineInRange("explosionRadius", 3.0D, 0.0D, 64.0D);
         CREEPER_HEAD_ICON_LIFT = b.comment("头顶图标的抬升（格）")
                 .defineInRange("headIconLift", 0.42D, 0.0D, 8.0D);
+        CREEPER_PEARL_WAIT_TIMEOUT_TICKS = b.comment("末影珍珠苦力怕等待超时的时长（刻）")
+                .defineInRange("pearlWaitTimeoutTicks", 100, 20, 600);
         b.pop();
 
         b.comment("嘎枝").push("creaking");
@@ -886,6 +904,15 @@ public final class Config {
                 .define("mergeCluster", true);
         b.pop();
 
+        b.comment("发射器发射球").push("dispenser");
+        DISPENSER_ENABLED = b.comment("是否允许发射器发射球")
+                .define("enabled", true);
+        DISPENSER_CHARGE_LEVEL = b.comment("发射器发射球的蓄力等级（默认 1 级）")
+                .defineInRange("chargeLevel", 1, 0, 20);
+        DISPENSER_INACCURACY = b.comment("发射器发射球的额外散布")
+                .defineInRange("inaccuracy", 0.0D, 0.0D, 20.0D);
+        b.pop();
+
 
         b.comment("【引雷】").push("thunder");
         THUNDER_MIN_BOLTS = b.comment("最少雷击数")
@@ -1029,6 +1056,10 @@ public final class Config {
     public static double mobSeekRadius() { return MOB_SEEK_RADIUS.get(); }
     public static double mobSeekSpeed() { return MOB_SEEK_SPEED.get(); }
     public static int mobSeekScanInterval() { return MOB_SEEK_SCAN_INTERVAL.get(); }
+    public static int mobSeekMaxTicks() { return MOB_SEEK_MAX_TICKS.get(); }
+    public static int mobSeekFailCooldownTicks() { return MOB_SEEK_FAIL_COOLDOWN_TICKS.get(); }
+    public static double mobSeekMinTargetDistance() { return MOB_SEEK_MIN_TARGET_DISTANCE.get(); }
+    public static int mobSlimeTraitCooldownTicks() { return MOB_SLIME_TRAIT_COOLDOWN_TICKS.get(); }
     public static float mobCatchChanceEasy() { return MOB_CATCH_CHANCE_EASY.get().floatValue(); }
     public static float mobCatchChanceNormal() { return MOB_CATCH_CHANCE_NORMAL.get().floatValue(); }
     public static float mobCatchChanceHard() { return MOB_CATCH_CHANCE_HARD.get().floatValue(); }
@@ -1083,6 +1114,7 @@ public final class Config {
     public static double creeperPushHandMultiplier() { return CREEPER_PUSH_HAND_MULTIPLIER.get(); }
     public static float creeperExplosionRadius() { return CREEPER_EXPLOSION_RADIUS.get().floatValue(); }
     public static double creeperHeadIconLift() { return CREEPER_HEAD_ICON_LIFT.get(); }
+    public static int creeperPearlWaitTimeoutTicks() { return CREEPER_PEARL_WAIT_TIMEOUT_TICKS.get(); }
 
     public static int creakingChargeTicks() { return CREAKING_CHARGE_TICKS.get(); }
     public static int creakingChargeLevelTimes() { return CREAKING_CHARGE_LEVEL_TIMES.get(); }
@@ -1204,6 +1236,13 @@ public final class Config {
     public static boolean hopperOnlySettled() { return HOPPER_ONLY_SETTLED.get(); }
     /** 受损实体球吸入漏斗时是否自动合并为同球种同档位球堆 */
     public static boolean hopperMergeCluster() { return HOPPER_MERGE_CLUSTER.get(); }
+
+    /** 是否允许发射器发射球（作者 2026-12-17） */
+    public static boolean dispenserEnabled() { return DISPENSER_ENABLED.get(); }
+    /** 发射器发射球的蓄力等级（默认 1 级） */
+    public static int dispenserChargeLevel() { return DISPENSER_CHARGE_LEVEL.get(); }
+    /** 发射器发射球的额外散布 */
+    public static double dispenserInaccuracy() { return DISPENSER_INACCURACY.get(); }
     public static int thunderMinBolts() { return THUNDER_MIN_BOLTS.get(); }
     /**
      * 闪电数上限 —— <b>会与下限做交叉校验</b>（外部评审 2026-12-04 指出的崩溃点）。

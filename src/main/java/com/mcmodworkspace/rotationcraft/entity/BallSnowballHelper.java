@@ -123,6 +123,7 @@ public final class BallSnowballHelper {
                     .withShock(base.shock() + sub.shock())
                     .withTranspose(base.transpose() || sub.transpose())
                     .withTidalSurge(base.tidalSurge() || sub.tidalSurge())
+                    // ⚠️ 发射器来源的球由 ball.isLoyaltyActive() 统一屏蔽【忠诚】（作者 2026-12-17）
                     .withLoyalty(base.loyalty() || sub.loyalty())
                     .withNurture(base.nurture() + sub.nurture())
                     // 【粘附】组合类：子球的概率也叠上来，封顶 1.0（与【滋养】同一口径）

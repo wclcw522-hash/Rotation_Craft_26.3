@@ -858,7 +858,7 @@ public final class BallMobAI {
      * 这里就认。两个捡球入口（{@link #tryCatchBall} 与 {@link #tryPickUpBall}）都要过这一关。</p>
      */
     private static boolean isLoyal(BallProjectile ball) {
-        return BallBehavior.profileFor(ball.getItem()).loyalty();
+        return ball.isLoyaltyActive();
     }    /**
      * 顺手把脚边停着的球捡起来 —— 作者指定的规则：范围 1.5 格、<b>每 2 刻判定一次</b>、
      * 每次 <b>4%</b> 概率（= {@link #PICKUP_CHANCE} × {@link #PICKUP_TRY_INTERVAL}）；

@@ -99,8 +99,6 @@ public final class MobBallSpecials {
 
     // ===== 二、史莱姆：拿着球时的近战继承（作者 2026-12-17 全量接入）=====
 
-    /** 史莱姆近战词条的冷却（刻 = 0.5 秒）：防去无敌帧 mod / 挤压连拍刷爆实体 */
-    public static final long SLIME_TRAIT_COOLDOWN_TICKS = 10L;
 
     /** 每只史莱姆下一次允许触发词条的世界游戏刻 */
     private static final Map<UUID, Long> SLIME_TRAIT_COOLDOWN = new ConcurrentHashMap<>();
@@ -228,7 +226,7 @@ public final class MobBallSpecials {
         if (!slimeTraitReady(now, readyAt)) {
             return;
         }
-        SLIME_TRAIT_COOLDOWN.put(slime.getUUID(), now + SLIME_TRAIT_COOLDOWN_TICKS);
+        SLIME_TRAIT_COOLDOWN.put(slime.getUUID(), now + Config.mobSlimeTraitCooldownTicks());
 
         BallBehavior.BallProfile profile = BallBehavior.profileFor(hand);
         boolean pierce = profile.hasFlag(BallBehavior.BallProfile.FLAG_PIERCE);

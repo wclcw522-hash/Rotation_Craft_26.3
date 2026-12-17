@@ -61,7 +61,10 @@ public class RotationCraft {
 
         // 属性表里要引用本模组的物品，必须等注册完成才能取到实例，
         // 所以 BallBehavior.init() 放到 common setup 阶段执行。
-        modEventBus.addListener((FMLCommonSetupEvent event) -> BallBehavior.init());
+        modEventBus.addListener((FMLCommonSetupEvent event) -> {
+            BallBehavior.init();
+            event.enqueueWork(BallDispenserBehavior::register);
+        });
 
         // 「新球适配自检」不挂在这个阶段 —— 物品标签要等世界数据包加载完才可用。
         // 实测：挂在 FMLLoadCompleteEvent 上时标签仍是空的，自检会误报「球不在标签里」。

@@ -20,11 +20,7 @@ import java.util.EnumSet;
  */
 public class MobSeekBallGoal extends Goal {
 
-    /** 单次追球的最长时长（刻 = 3 秒） */
-    private static final int MAX_SEEK_TICKS = 60;
 
-    /** 追球失败后的冷却（刻 = 2 秒） */
-    private static final int FAIL_COOLDOWN_TICKS = 40;
 
     /** 启动阈值：球必须比目标近一半以上 */
     private static final double START_RATIO = 0.5D;
@@ -59,7 +55,7 @@ public class MobSeekBallGoal extends Goal {
         if (target == null || !target.isAlive()) {
             return false;
         }
-        if (this.mob.distanceTo(target) < 3.5D) {
+        if (this.mob.distanceTo(target) < Config.mobSeekMinTargetDistance()) {
             return false;
         }
         Entity best = BallMobAI.findSeekableBall(this.mob, Config.mobSeekRadius());
@@ -105,10 +101,10 @@ public class MobSeekBallGoal extends Goal {
             return false;
         }
         LivingEntity target = this.combatTarget;
-        if (target == null || !target.isAlive() || this.mob.distanceTo(target) < 3.0D) {
+        if (target == null || !target.isAlive() || this.mob.distanceTo(target) < Math.max(0.0D, Config.mobSeekMinTargetDistance() - 0.5D)) {
             return false;
         }
-        if (this.seekTicks > MAX_SEEK_TICKS) {
+        if (this.seekTicks > Config.mobSeekMaxTicks()) {
             return false;
         }
         Entity ball = this.targetBall;
@@ -126,7 +122,7 @@ public class MobSeekBallGoal extends Goal {
         this.mob.getNavigation().stop();
         if (this.targetBall != null && needsBall(this.mob)) {
             // 超时 / 被挡 / 玩家贴脸被迫放弃 → 短暂失败冷却，防止临界距离反复抽搐
-            this.cooldownUntil = this.mob.tickCount + FAIL_COOLDOWN_TICKS;
+            this.cooldownUntil = this.mob.tickCount + Config.mobSeekFailCooldownTicks();
         }
         this.targetBall = null;
         this.combatTarget = null;

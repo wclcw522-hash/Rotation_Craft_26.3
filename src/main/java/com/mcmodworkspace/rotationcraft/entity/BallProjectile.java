@@ -184,6 +184,15 @@ public class BallProjectile extends BallPhysicsCore {
         this.setItem(held);
     }
 
+    /** 发射器发射的球（无主人，作者 2026-12-17） */
+    public BallProjectile(Level level, double x, double y, double z, ItemStack stack) {
+        super(ModEntities.BALL.get(), x, y, z, level, stack);
+        this.fullyConstructed = true;   // 先置位，下面这次 setItem 才会真的刷新碰撞箱
+        ItemStack held = this.getItem();
+        BallItem.stripIntangible(held);
+        this.setItem(held);
+    }
+
     @Override
     protected void tickHopperCollect() {
         if (this.level().isClientSide()) {
