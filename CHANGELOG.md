@@ -5,6 +5,33 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.50 —— 球体地面支撑/滚动/静止物理历史遗留根治 + 漏斗秒吸与球堆刷球修复（2026-12-17）
+
+### 一、BallGroundLogic（新增纯逻辑类）
+- 常量 `GROUND_CLEARANCE=0.002` / `SUPPORT_PROBE_BELOW=0.08` / `SUPPORT_MAX_STEP_UP=0.06` / `HORIZONTAL_INSET=1.0E-4`；
+- `Box2DTop`、`findBestSupportTopY`（水平内缩、窗口 [foot-0.08, foot+0.06]、严格相交取最高顶面，无则 NaN）、`isBoxSupporting`（与 BallPhysicsCore 的 forAllBoxes 共用判断）；
+- `faceNudge`（UP 只推 +margin；DOWN 推 -(bbHeight+margin)；水平推 ±(bbWidth*0.5+margin)）。
+
+### 二、BallPhysicsCore 物理根治
+- 支撑面查询统一：`record SupportSurface(topY,pos,state)` + `findSupportSurface()`（bbox 覆盖格 + MutableBlockPos + forAllBoxes + isBoxSupporting，零分配）；缓存以 `(tick, X, Y, Z, surface)` 为键、位置一动即失效（消灭同 tick 脏缓存）；`hasSupportBelow()` 改调 `findSupportSurface() != null`；删除原 `hasSupportBelow0()`；
+- `rollTick()`：改用 `SupportSurface`；无支撑 → `setRolling(false)` 返回；**删掉 +bbHeight*0.5 悬浮坑**，精确 `setPos(x, topY + GROUND_CLEARANCE, z)`；摩擦取 `support.state().getBlock().getFriction()`；滚停 → 速度 ZERO、rolling false、附属弹 burst，否则 `enterSettledState(support.topY())`；
+- 新增 `enterSettledState(@Nullable Double supportTopY)`（贴到 topY+clearance、delta ZERO、rolling false、settled true、settledTicks=0）；
+- **彻底删除** `SETTLE_DROP_TICKS / SETTLE_DROP_SPEED / settleDropTicks` 与静止态 5 刻 -0.08 下压；严格落定分支先取 `SupportSurface support`，条件 `impulseTicks<=0 && wisdomHitGrace<=0 && support!=null && lengthSqr<SETTLE_SPEED_SQR` → `enterSettledState(support.topY())`；兜底落定分支：homingToOwner 早退、附属弹直接 burst、否则 `enterSettledState(fallback?.topY)`；静止维持分支去掉向下分量、`!delta.equals(ZERO)` 时 setDeltaMovement(ZERO)（`!hasSupportBelow()` 挖支撑同样解除静止）；`onHit` BLOCK 分支 `isSettled()` 直接 return（静止球不反弹不扣耐久不播音）；
+- `applyBounce(Vec3, boolean allowRoll)`（仅 allowRoll 且 shouldRoll 才转滚动）；`bounceOff(face)` 传 `face == UP`，撞天花板推离 `-(bbHeight + SURFACE_PUSH)`；`bounceBack()` 传 false；
+- 新增 `getSettledTicks()` / `isFullySettled(int minTicks)`；删除 BallPhysicsCore 自身旧常量 `GROUND_CLEARANCE=0.01`（统一用 BallGroundLogic）。
+
+### 三、FlailHeadEntity
+- 删除两处 `settleDropTicks = 0`；`onHit` 方块推离改用 `BallGroundLogic.faceNudge(..., bbWidth, bbHeight, 0.02)`（撞地面只推 0.02 不再多抬半个锤高）。
+
+### 四、BallHopperHelper
+- `SETTLED_GRACE_TICKS = 5`；`canBeSucked` 在 onlySettled 时改判 `isFullySettled(SETTLED_GRACE_TICKS)`；抽出纯函数 `shouldSuckBySettleState(onlySettled, settled, settledTicks, speedSqr)`；
+- **修复 CLUSTER_FROM_LOOSE 刷球**：`clusterize(singleBall.copyWithCount(1))` 已含新球，删除多余的 `withAdded(singleBall)`（合并后数量严格 == 原有 + 1）；其余四个 InsertAction 分支复核净增量均 == 1。
+
+### 五、验证
+- `gradle test` **105 用例全绿**：新增 `BallGroundLogicTest` 7 例（完整方块/2 倍金球/矮方块系列/漏斗透吸边界/漏斗多子盒/侧墙不误吸/faceNudge）；`BallHopperLogicTest` 新增静止宽限 5 刻用例；`gradle build` 零错误；
+- 残留检查：`settleDropTicks / SETTLE_DROP_* / hasSupportBelow0` 全仓零引用。
+
+**未实机核验**（待进服验收）：普通坚固球 & 金球滚停在完整方块 / 灵魂沙 / 耕地 / 悬空下半砖上视觉贴地不抖动、不扣耐久不播音；挖掉脚下方块立刻下落重新停稳；对着漏斗砸球先正常落进停稳约 0.25 秒再吸；矮方块+漏斗透吸、完整方块+方块漏斗不透吸（漏斗矿车可隔）；漏斗里已有 1 颗受损裸球再吸 1 颗同档 → 球堆数量严格 == 2；流星锤落地贴地不浮空、不连环掉耐久。
 ## 1.2.3.49 —— 漏斗改「静止后吸附」+ 严格对齐原版灵魂沙透吸范围 + 受损球自动整理成球堆（2026-12-17）
 
 ### 一、漏斗吸附条件与透吸范围

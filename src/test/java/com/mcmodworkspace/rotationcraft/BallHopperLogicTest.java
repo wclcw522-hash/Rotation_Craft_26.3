@@ -155,4 +155,25 @@ class BallHopperLogicTest {
         BallHopperHelper.Plan p2 = BallHopperHelper.planInsert(same, true, false);
         assertEquals(BallHopperHelper.InsertAction.GROW_SAME, p2.action());
     }
+    @Test
+    @DisplayName("静止宽限 SETTLED_GRACE_TICKS == 5：停稳不足 5 刻即使已 settled 也不吸")
+    void settledGraceTicks() {
+        assertEquals(5, BallHopperHelper.SETTLED_GRACE_TICKS);
+        // onlySettled = true
+        org.junit.jupiter.api.Assertions.assertFalse(
+                BallHopperHelper.shouldSuckBySettleState(true, true, 0, 0.0D), "刚停稳 0 刻 → 不吸");
+        org.junit.jupiter.api.Assertions.assertFalse(
+                BallHopperHelper.shouldSuckBySettleState(true, true, 4, 0.0D), "停稳 4 刻 → 仍不吸");
+        org.junit.jupiter.api.Assertions.assertTrue(
+                BallHopperHelper.shouldSuckBySettleState(true, true, 5, 0.0D), "停稳满 5 刻 → 吸");
+        org.junit.jupiter.api.Assertions.assertFalse(
+                BallHopperHelper.shouldSuckBySettleState(true, false, 10, 0.0D), "未静止 → 不吸");
+        // onlySettled = false：允许慢速滚动（速度平方 <= 0.25）
+        org.junit.jupiter.api.Assertions.assertTrue(
+                BallHopperHelper.shouldSuckBySettleState(false, false, 0, 0.25D), "0.25 上限内 → 吸");
+        org.junit.jupiter.api.Assertions.assertFalse(
+                BallHopperHelper.shouldSuckBySettleState(false, false, 0, 0.26D), "超过 0.25 → 不吸");
+        org.junit.jupiter.api.Assertions.assertTrue(
+                BallHopperHelper.shouldSuckBySettleState(false, true, 0, 5.0D), "已静止 → 吸");
+    }
 }

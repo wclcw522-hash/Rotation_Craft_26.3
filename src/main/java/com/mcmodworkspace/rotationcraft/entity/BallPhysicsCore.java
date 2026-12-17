@@ -1,6 +1,7 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
 import com.mcmodworkspace.rotationcraft.BallDispenserBehavior;
+import com.mcmodworkspace.rotationcraft.BallGroundLogic;
 import com.mcmodworkspace.rotationcraft.ProjectileDamageLogic;
 import com.mcmodworkspace.rotationcraft.BallShockChain;
 import com.mcmodworkspace.rotationcraft.ShriekState;
@@ -474,8 +475,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     private static final double SURFACE_PUSH = 0.02D;
 
-    /** 滚动时球底与方块顶面之间留的间隙，避免每 tick 都判定到地面碰撞（那就是抽搐的来源） */
-    private static final double GROUND_CLEARANCE = 0.01D;
 
     /** 静止后准星拾取外扩半径 —— 球碰撞箱已与模型统一为 0.5 格（金球 1.0 格），外扩归零以严丝合缝贴合碰撞箱与模型 */
     private static final float PICK_RADIUS = 0.0F;
@@ -532,17 +531,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     private static final double CONTACT_DISTANCE = 0.35D;
 
-    /**
-     * 落定之后的「坐实」刻数（作者指定 5 刻）。
-     *
-     * <p>球判定静止的瞬间往往还悬在地面之上一点点，这 5 刻里只做一个纯粹的向下动作：
-     * <b>不反弹、不滑动、不上飘</b>，把球踏踏实实按到地面上，之后才转入真正的静止。
-     * 期间的水平与向上分量全部为零。</p>
-     */
-    private static final int SETTLE_DROP_TICKS = 5;
-
-    /** 坐实阶段的下落速度（格/刻）—— 慢一点才看得出是「落定」而不是「又弹了一下」 */
-    private static final double SETTLE_DROP_SPEED = 0.08D;
 
     /** 【空气动力球】回归的起始速度（格/刻）—— 参考忠诚附魔：起步不快，然后加速 */
     static final double RETURN_BASE_SPEED = 0.6D;
@@ -764,8 +752,6 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     /** 剩余多少刻内禁止判定静止（被撞飞 / 被推开之后的一小段） */
     private int impulseTicks;
 
-    /** 落定后还剩多少刻的「向下坐实」动作 */
-    protected int settleDropTicks;
 
     /** 【空气动力球】：这颗球静止后要自己飞回主人 */
     boolean returnToOwner;
@@ -1260,6 +1246,16 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     public boolean isSettled() {
         return this.entityData.get(SETTLED);
+    }
+
+    /** 处于静止态并连续维持脚下有支撑的刻数（作者 2026-12-17） */
+    public int getSettledTicks() {
+        return this.settledTicks;
+    }
+
+    /** 是否已真正停稳至少 {@code minTicks} 刻（避免撞击/滚停当帧就被漏斗瞬间吞掉） */
+    public boolean isFullySettled(int minTicks) {
+        return this.isSettled() && this.settledTicks >= minTicks;
     }
 
     /**
@@ -2437,12 +2433,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             //
             // 刚被撞开的那几刻例外：碰撞传来的速度就在阈值附近，立刻判定静止的话
             // 球会「粘」在原地 —— 现象就是已经停下的球怎么撞都不动。
+            SupportSurface support = this.findSupportSurface();
             if (this.impulseTicks <= 0
                     // 【智慧x】刚命中过的那几刻**不判静止** —— 命中瞬间速度会被打到接近 0，
                     // 那一刻判静止就会把球按在地上滑行（作者 2026-10-09 反馈
                     // 「第一下打中之后有时候会掉地上然后滑行追踪」）。
                     && this.wisdomHitGrace <= 0
-                    && this.hasSupportBelow()
+                    && support != null
                     && this.getDeltaMovement().lengthSqr() < SETTLE_SPEED_SQR) {
                 // 多重射击的附属弹：一落定就碎，不留在地上、也不回家
                 if (this.multishotSide || this.shatterOnSettle) {
@@ -2455,10 +2452,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 if (this.returnToOwner && this.homingToOwner()) {
                     return;
                 }
-                this.setSettled(true);
-                this.settledTicks = 0;
-                // 先走 5 刻的「向下坐实」，再进真正的静止
-                this.settleDropTicks = SETTLE_DROP_TICKS;
+                this.enterSettledState(support.topY());
             } else if (this.returnToOwner && this.tickSlowStuck()) {
                 // 【空气动力球】的<b>兜底落定</b>。
                 //
@@ -2479,9 +2473,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 //
                 //    修法：不回家的球，这里就当作「停了」—— 落定之后走 5 刻「坐实」，
                 //    再落到下面那句 `if (multishotSide) burst()`，碎掉、特效随之消失。
-                this.setSettled(true);
-                this.settledTicks = 0;
-                this.settleDropTicks = SETTLE_DROP_TICKS;
+                if (this.multishotSide || this.shatterOnSettle) {
+                    this.burst();
+                    return;
+                }
+                SupportSurface fallback = this.findSupportSurface();
+                this.enterSettledState(fallback != null ? fallback.topY() : null);
             } else if (this.returnToOwner && !this.isLoyaltyActive()
                     && !this.traitFired(TRAIT_TIDAL) && this.tickInWater()) {
                 // 【潮涌】同样不走这条捷径（作者 2026-10-15 实测反馈：
@@ -2521,33 +2518,17 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 return;
             }
 
-            // 落定后的 5 刻「坐实」：只往下走，不弹、不滑、不上飘（作者指定）。
-            // 球判定静止那一瞬常常还悬在地面上方一点点，这几刻把它踏实按到地面。
-            if (this.settleDropTicks > 0) {
-                this.settleDropTicks--;
-                this.setDeltaMovement(0.0D, -SETTLE_DROP_SPEED, 0.0D);
-                return;
-            }
-
-            // 「坐实」走完 = 作者说明的「第二次静止」。附属弹到这一步<b>直接碎掉</b>。
-            //
-            // 作者指定按这个时机处理，理由很实在：第一次静止判定发生的那一瞬，
-            // 球往往还悬在地面上方一点点、状态还没稳定，检查有可能被别的分支抢先 return 掉。
-            // 放到这里就没有时序问题了 —— 只要它真的停稳，就一定裂。
+            // 附属弹到静止态直接碎掉（不留中间态给收纳袋误捡）
             if (this.multishotSide || this.shatterOnSettle) {
                 this.burst();
                 return;
             }
 
-            // 静止态的球：<b>除了「向下」，另外五个方向的速度全部持续归零</b>（作者指定）——
-            // 水平不让它滑、向上不让它飘，只留下坠的分量。
-            //
-            // 之所以特意留着向下那一份：万一球悬在半空（支撑面被挖掉了、区块变动），
-            // 靠它还能自己落回地面，而不是定死在空中。
-            Vec3 velocity = this.getDeltaMovement();
-            double down = Math.min(velocity.y, 0.0D);
-            if (velocity.x != 0.0D || velocity.z != 0.0D || velocity.y != down) {
-                this.setDeltaMovement(0.0D, down, 0.0D);
+            // 静止态强制速度归零（作者 2026-12-17）——
+            // 不再保留「向下」的残余分量：那是静止球越沉越深 / 一直撞地面的元凶。
+            // 支撑被挖掉时由下方 !hasSupportBelow() 解除静止、重力自然接管。
+            if (!this.getDeltaMovement().equals(Vec3.ZERO)) {
+                this.setDeltaMovement(Vec3.ZERO);
             }
             // 脚下已经没有支撑的话，解除静止让它按正常物理落回去
             if (!this.hasSupportBelow()) {
@@ -2631,24 +2612,108 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         BallHeatHelper.magnetTick(this, level);
     }
 
-    /** 一 tick 内方块状态不会变，缓存免得重复扫 */
-    private int supportCachedTick = -1;
-    private boolean supportCachedResult;
-
-    /** 脚下是否有可站立的碰撞箱（滚到悬崖边、或者还飞在半空时都会是 false） */
-    private boolean hasSupportBelow() {
-        if (this.supportCachedTick == this.tickCount) {
-            return this.supportCachedResult;
-        }
-        this.supportCachedTick = this.tickCount;
-        this.supportCachedResult = this.hasSupportBelow0();
-        return this.supportCachedResult;
+    /** 托住球的那个碰撞面（作者 2026-12-17）：顶面高度 + 所在格 + 方块状态 */
+    private record SupportSurface(double topY, BlockPos pos, BlockState state) {
     }
 
-    private boolean hasSupportBelow0() {
-        // 检查碰撞箱正下方 0.05 格是否有碰撞支撑（作者 2026-12-17）：
-        // 灵魂沙/泥巴/耕地/草径/下半砖/漏斗碗等高度 < 1 的方块上也能正确判定落定
-        return !this.level().noCollision(this, this.getBoundingBox().move(0.0D, -0.05D, 0.0D));
+    /** 一 tick 内支撑面缓存：位置一动（super.tick / rollTick / bounceOff 推离）立即失效（同 tick 脏缓存根治） */
+    private int supportCachedTick = -1;
+    private double supportCachedX;
+    private double supportCachedY;
+    private double supportCachedZ;
+    @Nullable
+    private SupportSurface supportCachedSurface;
+
+    /** 脚下是否有可站立的碰撞箱（滚到悬崖边、或者还飞在半空时都会是 false；与 rollTick / 落定检测同源同口径） */
+    private boolean hasSupportBelow() {
+        return this.findSupportSurface() != null;
+    }
+
+    /**
+     * 查找当前托住球脚底的最佳支撑面（作者 2026-12-17）——
+     * 覆盖完整方块、灵魂沙、泥巴、耕地、草径、下半砖、悬空半砖、地毯、漏斗碗底/碗沿。
+     * 用零分配 forAllBoxes 遍历，判断口径与 {@link BallGroundLogic} 完全一致。
+     */
+    @Nullable
+    private SupportSurface findSupportSurface() {
+        if (this.supportCachedTick == this.tickCount
+                && this.supportCachedX == this.getX()
+                && this.supportCachedY == this.getY()
+                && this.supportCachedZ == this.getZ()) {
+            return this.supportCachedSurface;
+        }
+        AABB bb = this.getBoundingBox();
+        double footY = bb.minY;
+        int minBx = Mth.floor(bb.minX);
+        int maxBx = Mth.floor(bb.maxX);
+        int minBz = Mth.floor(bb.minZ);
+        int maxBz = Mth.floor(bb.maxZ);
+        int minBy = Mth.floor(footY - BallGroundLogic.SUPPORT_PROBE_BELOW - 0.01D);
+        int maxBy = Mth.floor(footY + BallGroundLogic.SUPPORT_MAX_STEP_UP);
+
+        double hx0 = bb.minX + BallGroundLogic.HORIZONTAL_INSET;
+        double hx1 = bb.maxX - BallGroundLogic.HORIZONTAL_INSET;
+        if (hx0 >= hx1) {
+            hx0 = bb.minX;
+            hx1 = bb.maxX;
+        }
+        double hz0 = bb.minZ + BallGroundLogic.HORIZONTAL_INSET;
+        double hz1 = bb.maxZ - BallGroundLogic.HORIZONTAL_INSET;
+        if (hz0 >= hz1) {
+            hz0 = bb.minZ;
+            hz1 = bb.maxZ;
+        }
+        double minAllowedY = footY - BallGroundLogic.SUPPORT_PROBE_BELOW;
+        double maxAllowedY = footY + BallGroundLogic.SUPPORT_MAX_STEP_UP;
+        final double fhx0 = hx0;
+        final double fhx1 = hx1;
+        final double fhz0 = hz0;
+        final double fhz1 = hz1;
+        final double fminY = minAllowedY;
+        final double fmaxY = maxAllowedY;
+
+        double[] bestTop = {Double.NaN};
+        BlockPos[] bestPos = {null};
+        BlockState[] bestState = {null};
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int bx = minBx; bx <= maxBx; bx++) {
+            final int bx0 = bx;
+            for (int bz = minBz; bz <= maxBz; bz++) {
+                final int bz0 = bz;
+                for (int by = minBy; by <= maxBy; by++) {
+                    final int by0 = by;
+                    cursor.set(bx, by, bz);
+                    BlockState state = this.level().getBlockState(cursor);
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    net.minecraft.world.phys.shapes.VoxelShape shape =
+                            state.getCollisionShape(this.level(), cursor);
+                    if (shape.isEmpty()) {
+                        continue;
+                    }
+                    shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
+                        double topY = by0 + maxY;
+                        if (BallGroundLogic.isBoxSupporting(fhx0, fhz0, fhx1, fhz1, fminY, fmaxY,
+                                bx0 + minX, bz0 + minZ, bx0 + maxX, bz0 + maxZ, topY)) {
+                            if (Double.isNaN(bestTop[0]) || topY > bestTop[0]) {
+                                bestTop[0] = topY;
+                                bestPos[0] = cursor.immutable();
+                                bestState[0] = state;
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        SupportSurface result = bestPos[0] == null
+                ? null : new SupportSurface(bestTop[0], bestPos[0], bestState[0]);
+        this.supportCachedTick = this.tickCount;
+        this.supportCachedX = this.getX();
+        this.supportCachedY = this.getY();
+        this.supportCachedZ = this.getZ();
+        this.supportCachedSurface = result;
+        return result;
     }
 
     /**
@@ -2660,19 +2725,17 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private void rollTick() {
         Vec3 velocity = this.getDeltaMovement();
 
-        BlockPos below = this.blockPosition().below();
-        BlockState state = this.level().getBlockState(below);
-        VoxelShape shape = state.getCollisionShape(this.level(), below);
-
-        if (shape.isEmpty()) {
+        SupportSurface support = this.findSupportSurface();
+        if (support == null) {
+            // 滚离方块边缘、或滚进漏斗碗口中央（不再脚踏任何支撑面）：自然退出滚动、恢复重力下落
             this.setRolling(false);
             return;
         }
 
-        double topY = below.getY() + shape.max(Direction.Axis.Y);
-        this.setPos(this.getX(), topY + this.getBbHeight() * 0.5D + GROUND_CLEARANCE, this.getZ());
+        // 精确贴地（作者 2026-12-17）：boost 掉错误的 + bbHeight*0.5 悬浮坑
+        this.setPos(this.getX(), support.topY() + BallGroundLogic.GROUND_CLEARANCE, this.getZ());
 
-        double keep = BallRoll.keepFactor(this.getWeight(), state.getBlock().getFriction());
+        double keep = BallRoll.keepFactor(this.getWeight(), support.state().getBlock().getFriction());
         double vx = velocity.x * keep;
         double vz = velocity.z * keep;
         this.setDeltaMovement(vx, 0.0D, vz);
@@ -2680,23 +2743,24 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (vx * vx + vz * vz < SETTLE_SPEED_SQR) {
             this.setDeltaMovement(Vec3.ZERO);
             this.setRolling(false);
-            // ⚠️ **多重射击的附属弹：滚停即碎**（作者 2026-10-15 报的 bug）。
-            //
-            //    这条路径原来直接 `setSettled(true)` —— 没有那套「附属弹一落定就碎」的判定。
-            //    于是附属弹变成「**已落定、却没碎**」的状态挂在地上，而收纳袋的自动收纳
-            //    （{@code BallPouchCurios.autoCollect}）只判 {@code isSettled()}，
-            //    就把它当普通球收进袋子里了 —— 表现正是作者说的
-            //    「附属球在即将停稳但未到达破碎时被收纳袋错误收纳」。
-            //
-            //    落定即碎是附属弹的既定设计（见 L1591 / L1666 那两处同款判定），这里补齐。
             if (this.multishotSide || this.shatterOnSettle) {
                 this.burst();
                 return;
             }
-            // 同一 tick 内转入静止态，让重力立刻断掉
-            this.setSettled(true);
-            this.settledTicks = 0;
+            // 统一落定入口（同一 tick 内转入静止态，让重力立刻断掉）
+            this.enterSettledState(support.topY());
         }
+    }
+
+    /** 统一落定入口（作者 2026-12-17）：精确贴到支撑面顶面 + 速度归零 + 退出滚动 + 进入静止态 */
+    private void enterSettledState(@Nullable Double supportTopY) {
+        if (supportTopY != null) {
+            this.setPos(this.getX(), supportTopY + BallGroundLogic.GROUND_CLEARANCE, this.getZ());
+        }
+        this.setDeltaMovement(Vec3.ZERO);
+        this.setRolling(false);
+        this.setSettled(true);
+        this.settledTicks = 0;
     }
 
     /**
@@ -3516,9 +3580,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             if (this.isRolling() && blockHit.getDirection().getAxis() == Direction.Axis.Y) {
                 return;
             }
-            // 落定后的「坐实」阶段不结算反弹 —— 作者指定这 5 刻只有下落、不弹。
-            // 位置本身仍受方块碰撞约束（那是 move() 干的），所以它只是贴到地面，不会陷进去。
-            if (this.settleDropTicks > 0) {
+            // 静止贴地的球绝不触发反弹扣耐久或播撞击音（作者 2026-12-17）
+            if (this.isSettled()) {
                 return;
             }
             this.bounceOff(blockHit.getDirection());
@@ -3559,30 +3622,34 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.setDeltaMovement(Vec3.ZERO);
     }
 
-    /** 撞方块反弹：先沿碰撞面法线推离，再做镜面反射，最后按弹射衰减 */
-    private void bounceOff(Direction face) {        Vec3 vel = this.getDeltaMovement();
+    /** 撞方块反弹：先沿碰撞面法线推离，再做镜面反射，最后按弹射衰减（只有撞地面才允许转入滚动） */
+    private void bounceOff(Direction face) {
+        Vec3 vel = this.getDeltaMovement();
         double nx = face.getStepX();
         double ny = face.getStepY();
         double nz = face.getStepZ();
         double dot = vel.x * nx + vel.y * ny + vel.z * nz;
 
+        // 撞天花板（DOWN）时推离距离要算上整个碰撞箱高度，防止球嵌进天花板；
+        // 撞地面（UP）与四个水平面维持 SURFACE_PUSH
+        double pushY = face == Direction.DOWN ? -(this.getBbHeight() + SURFACE_PUSH) : ny * SURFACE_PUSH;
         this.setPos(this.getX() + nx * SURFACE_PUSH,
-                this.getY() + ny * SURFACE_PUSH,
+                this.getY() + pushY,
                 this.getZ() + nz * SURFACE_PUSH);
 
         this.applyBounce(new Vec3(
                 vel.x - 2.0D * dot * nx,
                 vel.y - 2.0D * dot * ny,
-                vel.z - 2.0D * dot * nz));
+                vel.z - 2.0D * dot * nz), face == Direction.UP);
     }
 
-    /** 撞实体反弹：水平速度反向，竖直分量保留 */
+    /** 撞实体反弹：水平速度反向，竖直分量保留（绝不转入滚动） */
     private void bounceBack() {
         Vec3 vel = this.getDeltaMovement();
-        this.applyBounce(new Vec3(-vel.x, vel.y, -vel.z));
+        this.applyBounce(new Vec3(-vel.x, vel.y, -vel.z), false);
     }
 
-    private void applyBounce(Vec3 direction) {
+    private void applyBounce(Vec3 direction, boolean allowRoll) {
         if (this.level().isClientSide()) {
             return;
         }
@@ -3598,7 +3665,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
         // 转入滚动的判据按「这一跳还能弹多高」算（高度 = vy² / 2g），而不是绝对速度
         double gravity = BallWeight.gravityFor(this.getWeight(), this.isFromCrossbow());
-        if (BallRoll.shouldRoll(bounced.y, gravity)) {
+        if (allowRoll && BallRoll.shouldRoll(bounced.y, gravity)) {
             bounced = new Vec3(bounced.x, 0.0D, bounced.z);
             this.setRolling(true);
         }

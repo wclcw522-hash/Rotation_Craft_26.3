@@ -33,6 +33,16 @@ public final class BallHopperHelper {
     //  1. 哪些实体球允许被漏斗吸走
     // ============================================================
 
+    /** 真正停稳多少刻后才开始吸入判定（0.25 秒，作者 2026-12-17：杜绝砸上去当帧秒吸） */
+    public static final int SETTLED_GRACE_TICKS = 5;
+
+    /** 纯逻辑：按「是否仅静止 / 是否已停稳 / 停稳刻数 / 速度平方」决定能否吸入（供单测） */
+    public static boolean shouldSuckBySettleState(boolean onlySettled, boolean settled, int settledTicks, double speedSqr) {
+        if (onlySettled) {
+            return settled && settledTicks >= SETTLED_GRACE_TICKS;
+        }
+        return settled || speedSqr <= 0.25D;
+    }
     /** 判断这颗实体球是否允许被漏斗 / 漏斗矿车吸走（作者 2026-12-17 暴力版） */
     public static boolean canBeSucked(BallProjectile ball) {
         if (ball == null || !Config.hopperEnabled()) {
@@ -53,9 +63,9 @@ public final class BallHopperHelper {
         if (ball.tickCount < 4) {
             return false;   // 防发射瞬间被脚底漏斗秒吸
         }
-        // 默认（onlySettled=true）：球真正停稳静止后才开始判定；false 时允许慢速滚动（避免高速凌空掠过被吞）
+        // 默认（onlySettled=true）：停稳满 SETTLED_GRACE_TICKS 刻后才开始判定；false 时允许慢速滚动
         if (Config.hopperOnlySettled()) {
-            return ball.isSettled();
+            return ball.isFullySettled(SETTLED_GRACE_TICKS);
         }
         return ball.isSettled() || ball.getDeltaMovement().lengthSqr() <= 0.25D;
     }
@@ -305,12 +315,11 @@ public final class BallHopperHelper {
                 return true;
             }
             case CLUSTER_FROM_LOOSE -> {
-                // 把该槽全部裸受损球（count 颗）逐颗展开放进同一个球堆，再塞入新球
+                // clusterize(singleBall) 已包含新吸入的 1 颗 singleBall，再合并该槽原有裸受损球（slot）即可，
+                // 严禁重复 withAdded(singleBall) 导致刷球（作者 2026-12-17）
                 ItemStack slot = container.getItem(idx);
                 ItemStack cluster = BallClusterItem.clusterize(singleBall.copyWithCount(1));
-                BallClusterContents c = BallClusterItem.contents(cluster);
-                c = c.withAdded(slot);                 // withAdded 按 count 拆成一颗一个元素
-                c = c.withAdded(singleBall);
+                BallClusterContents c = BallClusterItem.contents(cluster).withAdded(slot);
                 BallClusterItem.setContents(cluster, c);
                 container.setItem(idx, cluster);
                 container.setChanged();

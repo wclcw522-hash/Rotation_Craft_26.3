@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.BallGroundLogic;
 import com.mcmodworkspace.rotationcraft.RedstonePulse;
 import com.mcmodworkspace.rotationcraft.Config;
 
@@ -534,7 +535,6 @@ public class FlailHeadEntity extends BallProjectile {
                 this.setNoGravity(true);
                 if (this.isSettled()) {
                     this.setSettled(false);
-                    this.settleDropTicks = 0;
                 }
                 tickSpinPosition();   // 先更新本刻绕圈位置（setPos / 速度清零 / 线长）
                 super.tick();
@@ -777,7 +777,6 @@ public class FlailHeadEntity extends BallProjectile {
         this.ropeLimit = this.maxRopeLength;      // 绳子拉满 30 格
         // 本次投掷从头来过：清掉落定 + 单实体命中冷却（作者 2026-12-16）
         this.setSettled(false);
-        this.settleDropTicks = 0;
         this.spinEntityCooldowns.clear();
         this.setRetrieving(false);
 
@@ -1778,9 +1777,9 @@ public class FlailHeadEntity extends BallProjectile {
         // 先沿法线推离方块防埋地，但保留当前速度供 super.onHit 的【破坏王】与弹射计算使用
         if (hitResult instanceof net.minecraft.world.phys.BlockHitResult blockHit) {
             net.minecraft.core.Direction face = blockHit.getDirection();
-            Vec3 nudge = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ())
-                    .scale(this.getBbHeight() * 0.5D + 0.02D);
-            this.setPos(this.position().add(nudge));
+            double[] nudge = BallGroundLogic.faceNudge(face.getStepX(), face.getStepY(), face.getStepZ(),
+                    this.getBbWidth(), this.getBbHeight(), 0.02D);
+            this.setPos(this.position().add(nudge[0], nudge[1], nudge[2]));
         }
 
         // ① 撞方块扣 1 点（写物品组件 + 同步实体字段）。
