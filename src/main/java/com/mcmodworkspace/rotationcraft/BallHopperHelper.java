@@ -53,11 +53,11 @@ public final class BallHopperHelper {
         if (ball.tickCount < 4) {
             return false;   // 防发射瞬间被脚底漏斗秒吸
         }
-        // 暴力收球：默认（onlySettled=false）不再限制速度 —— 过了前 4 刻出膛期进入收集区就瞬吸
+        // 默认（onlySettled=true）：球真正停稳静止后才开始判定；false 时允许慢速滚动（避免高速凌空掠过被吞）
         if (Config.hopperOnlySettled()) {
             return ball.isSettled();
         }
-        return true;
+        return ball.isSettled() || ball.getDeltaMovement().lengthSqr() <= 0.25D;
     }
 
     // ============================================================
@@ -76,7 +76,7 @@ public final class BallHopperHelper {
 
         // ① 方块漏斗：遍历球体碰撞箱覆盖的格子（1~4 格，O(1)），消除边缘 / 跨格 / 贴面漏吸
         BlockPos scanMin = BlockPos.containing(
-                Mth.floor(bb.minX), Mth.floor(bb.minY - 0.25D), Mth.floor(bb.minZ));
+                Mth.floor(bb.minX), Mth.floor(bb.minY - 1.05D), Mth.floor(bb.minZ));
         BlockPos scanMax = BlockPos.containing(
                 Mth.floor(bb.maxX), Mth.floor(bb.maxY), Mth.floor(bb.maxZ));
         for (BlockPos pos : BlockPos.betweenClosed(scanMin, scanMax)) {
@@ -118,9 +118,9 @@ public final class BallHopperHelper {
         if (!(level.getBlockEntity(pos) instanceof HopperBlockEntity hopper)) {
             return false;
         }
-        // 收集盒校验：微扩 0.05 消除贴面边界浮点误差，覆盖漏斗碗 / 上方空气 / 地毯 / 半砖 / 方块边缘
+        // 收集盒校验：严格按原版 SUCK_AABB（< 1 格的方块顶部透吸，完整方块顶部不透吸）
         if (!bb.move(-pos.getX(), -pos.getY(), -pos.getZ())
-                .intersects(hopper.getSuckAabb().inflate(0.05D))) {
+                .intersects(hopper.getSuckAabb())) {
             return false;
         }
         return tryInsert(level, ball, hopper);
@@ -145,14 +145,16 @@ public final class BallHopperHelper {
 
     /** 插入动作（纯逻辑） */
     public enum InsertAction {
-        /** 与已有同组件槽位叠加 */
+        /** 与已有同组件槽位叠加（满耐久 / 无耐久球，或 mergeCluster == false） */
         GROW_SAME,
-        /** 放进空槽 */
+        /** 放进空槽（裸球：满耐久 / 无耐久球，或 mergeCluster == false） */
         FILL_EMPTY,
         /** 塞进已有同球种同档位且未满的球堆 */
         CLUSTER_ADD,
-        /** 把球堆里的散球与该球封成新球堆 */
-        CLUSTER_FROM_LOOSE
+        /** 把同槽全部同球种同档位的裸受损球与该球封成新球堆 */
+        CLUSTER_FROM_LOOSE,
+        /** 空槽直接封成球堆（受损球第一颗进漏斗即为球堆形态） */
+        FILL_EMPTY_CLUSTER
     }
 
     /** 一个槽位的纯逻辑快照（供 {@link #planInsert} 决策；MC 侧由 {@link #insertBallIntoContainer} 构造） */
@@ -174,8 +176,8 @@ public final class BallHopperHelper {
     }
 
     /**
-     * 纯逻辑：决定把单颗球放到哪个槽位、做什么动作（作者 2026-12-17）。
-     * 规则与 {@link #insertBallIntoContainer} 完全一致（后者只是取值 + 应用动作）。
+     * 纯逻辑：决定把单颗球放到哪个槽位、做什么动作（作者 2026-12-17）；
+     * 受损球 + mergeCluster 时绝不走 GROW_SAME（杜绝两颗同耐久受损球先叠成裸球而永久锁死球堆合并）。
      */
     public static Plan planInsert(List<SlotView> slots, boolean clustered, boolean mergeCluster) {
         if (slots == null || slots.isEmpty()) {
@@ -206,29 +208,29 @@ public final class BallHopperHelper {
                     return new Plan(InsertAction.CLUSTER_ADD, i);
                 }
             }
-            // ② 其次找可合并的同球种同档位散球（含同组件未满槽）
-            for (int i = 0; i < slots.size(); i++) {
-                SlotView s = slots.get(i);
-                if (!s.empty() && s.sameComponents() && s.count() < s.maxStack()) {
-                    return new Plan(InsertAction.GROW_SAME, i);
-                }
-            }
+            // ② 其次：把同槽全部同球种同档位的裸受损球（任意数量，合计 ≤ 64）与该球封成新球堆
             for (int i = 0; i < slots.size(); i++) {
                 SlotView s = slots.get(i);
                 if (s.looseDamagedBall() && s.looseClusterMatches()) {
                     return new Plan(InsertAction.CLUSTER_FROM_LOOSE, i);
                 }
             }
-        } else {
-            // mergeCluster == false：只找同组件未满槽叠加，不自动封壳
+            // ③ 最后：空槽直接封壳（第一颗受损球进漏斗即为球堆形态，后续直接走 ① 合并）
             for (int i = 0; i < slots.size(); i++) {
                 SlotView s = slots.get(i);
-                if (!s.empty() && s.sameComponents() && s.count() < s.maxStack()) {
-                    return new Plan(InsertAction.GROW_SAME, i);
+                if (s.empty() && s.canPlace()) {
+                    return new Plan(InsertAction.FILL_EMPTY_CLUSTER, i);
                 }
             }
+            return null;
         }
-        // ③ 最后放空槽
+        // mergeCluster == false：只找同组件未满槽叠加，不自动封壳
+        for (int i = 0; i < slots.size(); i++) {
+            SlotView s = slots.get(i);
+            if (!s.empty() && s.sameComponents() && s.count() < s.maxStack()) {
+                return new Plan(InsertAction.GROW_SAME, i);
+            }
+        }
         for (int i = 0; i < slots.size(); i++) {
             SlotView s = slots.get(i);
             if (s.empty() && s.canPlace()) {
@@ -267,8 +269,9 @@ public final class BallHopperHelper {
             boolean loose = false;
             boolean looseMatches = false;
             if (mergeCluster && !empty && !cluster && clustered
-                    && BallAmmo.isBall(slot) && slot.getCount() == 1
-                    && BallClusterTier.of(slot).isClustered()) {
+                    && BallAmmo.isBall(slot)
+                    && BallClusterTier.of(slot).isClustered()
+                    && slot.getCount() + 1 <= BallClusterContents.MAX_BALLS) {
                 loose = true;
                 ItemStack probe = BallClusterItem.clusterize(slot.copyWithCount(1));
                 looseMatches = BallClusterItem.contents(probe).matches(singleBall);
@@ -302,11 +305,19 @@ public final class BallHopperHelper {
                 return true;
             }
             case CLUSTER_FROM_LOOSE -> {
+                // 把该槽全部裸受损球（count 颗）逐颗展开放进同一个球堆，再塞入新球
                 ItemStack slot = container.getItem(idx);
-                ItemStack cluster = BallClusterItem.clusterize(slot.copyWithCount(1));
+                ItemStack cluster = BallClusterItem.clusterize(singleBall.copyWithCount(1));
                 BallClusterContents c = BallClusterItem.contents(cluster);
-                BallClusterItem.setContents(cluster, c.withAdded(singleBall));
+                c = c.withAdded(slot);                 // withAdded 按 count 拆成一颗一个元素
+                c = c.withAdded(singleBall);
+                BallClusterItem.setContents(cluster, c);
                 container.setItem(idx, cluster);
+                container.setChanged();
+                return true;
+            }
+            case FILL_EMPTY_CLUSTER -> {
+                container.setItem(idx, BallClusterItem.clusterize(singleBall.copyWithCount(1)));
                 container.setChanged();
                 return true;
             }

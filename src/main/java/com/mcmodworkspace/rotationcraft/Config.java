@@ -898,8 +898,8 @@ public final class Config {
         b.comment("漏斗与漏斗矿车自动收集实体球").push("hopper");
         HOPPER_ENABLED = b.comment("是否允许漏斗与漏斗矿车自动吸入实体球")
                 .define("enabled", true);
-        HOPPER_ONLY_SETTLED = b.comment("是否仅吸入已完全落定静止的实体球（false = 允许慢速滚入漏斗的球直接回收）")
-                .define("onlySettled", false);
+        HOPPER_ONLY_SETTLED = b.comment("是否仅吸入已完全落定静止的实体球（默认 true，防止飞行/弹跳途中被漏斗提前吸走）")
+                .define("onlySettled", true);
         HOPPER_MERGE_CLUSTER = b.comment("受损实体球吸入漏斗时是否自动合并为同球种同档位球堆")
                 .define("mergeCluster", true);
         b.pop();

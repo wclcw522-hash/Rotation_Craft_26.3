@@ -5,6 +5,29 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.49 —— 漏斗改「静止后吸附」+ 严格对齐原版灵魂沙透吸范围 + 受损球自动整理成球堆（2026-12-17）
+
+### 一、漏斗吸附条件与透吸范围
+
+- `Config`：`misc.hopper.onlySettled` 默认 `false` → **`true`**，注释改为「是否仅吸入已完全落定静止的实体球（默认 true，防止飞行/弹跳途中被漏斗提前吸走）」；
+- `BallHopperHelper.canBeSucked`：默认（onlySettled=true）仅在 `ball.isSettled()` 后判定；`false` 时放宽为 `isSettled() || lengthSqr() <= 0.25D`；保留 enabled / 服务端存活 / 非多重射击附属弹 / 非回归磁吸粘附 / tickCount>=4；
+- 方块漏斗扫描下界 Y 改为 `Mth.floor(bb.minY - 1.05D)`（覆盖灵魂沙 +1.875 / 耕地 +1.9375 / 半砖 +1.5 上方的漏斗）；`tryBlockHopper` 去掉 `inflate(0.05)`，严格用原版 `hopper.getSuckAabb()`（完整方块顶部 2.0 不透吸，留给漏斗矿车）；
+- 漏斗矿车保持每刻检测与向下 1.60D 搜索盒（受同一静止门控）；
+- `BallPhysicsCore.hasSupportBelow0()` 改为 `!this.level().noCollision(this, this.getBoundingBox().move(0.0D, -0.05D, 0.0D))`——矮方块（灵魂沙/泥巴/耕地/半砖/漏斗碗）表面也能正确判定落定。
+
+### 二、受损球自动整理成球堆
+
+- `BallHopperHelper.InsertAction` 新增 `FILL_EMPTY_CLUSTER`；
+- `planInsert`（`clustered && mergeCluster`）：**删除先叠裸球的 `GROW_SAME`**，严格三步：① `CLUSTER_ADD`（同球种同档未满球堆 `withAdded`）→ ② `CLUSTER_FROM_LOOSE`（同球种同档裸受损球槽，取消 `count == 1` 限制，`count + 1 <= MAX_BALLS(64)`）→ ③ `FILL_EMPTY_CLUSTER`（空槽直接 `clusterize(singleBall.copyWithCount(1))` 封壳）；
+- `insertBallIntoContainer`：`CLUSTER_FROM_LOOSE` 把该槽全部 `count` 颗散球以 `withAdded(slot)`（按 count 拆颗）并入同一球堆再放入新球；`FILL_EMPTY_CLUSTER` 空槽写入 `clusterize(...)` 球堆；
+- `mergeCluster == false` 与满耐久/无耐久球保持 `GROW_SAME` → `FILL_EMPTY` 原逻辑（裸球堆叠、兼容 5 格漏斗分类器）。
+
+### 三、验证
+
+- `gradle test` **97 用例全绿**（`BallHopperLogicTest` 重写并新增：受损球进空漏斗走 `FILL_EMPTY_CLUSTER`、两颗精确耐久相同的受损球不再叠成 `count==2` 裸球、槽内 `count==3` 裸受损球全量合并为 `size==4`、不同档分槽/球堆已满/满 64 边界、`mergeCluster=false` 与满耐久球逻辑不受影响）；`gradle build` 零错误；
+- 测试端旧 `rotation_craft-startup.toml` 已同步 `onlySettled = true`。
+
+**未实机核验**：投掷/飞过漏斗不被提前吸、静止瞬间被吸；灵魂沙 / 泥巴 / 耕地 / 半砖 / 地毯表面 100% 透吸、完整方块不透吸（漏斗矿车可透）；连续吸入受损球全部自动归入对应档位球堆不散占 5 格。
 ## 1.2.3.48 —— 漏斗/漏斗矿车收集暴力修缮 + 发射器发射球 + 补齐 8 项遗漏配置（2026-12-17）
 
 ### 一、漏斗 / 漏斗矿车收集（`BallHopperHelper` 暴力彻底版）

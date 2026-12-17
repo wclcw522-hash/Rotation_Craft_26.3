@@ -2645,10 +2645,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         return this.supportCachedResult;
     }
 
-    private boolean hasSupportBelow0() {        BlockPos below = this.blockPosition().below();
-        return !this.level().getBlockState(below)
-                .getCollisionShape(this.level(), below)
-                .isEmpty();
+    private boolean hasSupportBelow0() {
+        // 检查碰撞箱正下方 0.05 格是否有碰撞支撑（作者 2026-12-17）：
+        // 灵魂沙/泥巴/耕地/草径/下半砖/漏斗碗等高度 < 1 的方块上也能正确判定落定
+        return !this.level().noCollision(this, this.getBoundingBox().move(0.0D, -0.05D, 0.0D));
     }
 
     /**
