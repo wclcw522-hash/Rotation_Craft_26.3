@@ -2032,6 +2032,18 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 放的是「这一趟飞过的路径」排下来的队，与球现在在哪无关，
         // 所以撞到东西之后它还会把剩下的那一段播完 —— 那才是「一道音波扫过去」。
         this.emitShriekTrail();
+
+        // ===== 漏斗 / 漏斗矿车自动收集钩子（作者 2026-12-17）=====
+        this.tickHopperCollect();
+
+
+    }
+
+    /**
+     * 漏斗 / 漏斗矿车自动收集钩子（作者 2026-12-17）——
+     * 默认空实现；仅 {@code BallProjectile} 覆写，流星锤锤头不走此分支。
+     */
+    protected void tickHopperCollect() {
     }
 
     /** tick 的前半段：上限检查、回归开关、票据 */

@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.BallHopperHelper;
 import com.mcmodworkspace.rotationcraft.Config;
 
 import com.mcmodworkspace.rotationcraft.BallItem;
@@ -181,5 +182,13 @@ public class BallProjectile extends BallPhysicsCore {
         ItemStack held = this.getItem();
         BallItem.stripIntangible(held);
         this.setItem(held);
+    }
+
+    @Override
+    protected void tickHopperCollect() {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        BallHopperHelper.tryCollect(this);
     }
 }

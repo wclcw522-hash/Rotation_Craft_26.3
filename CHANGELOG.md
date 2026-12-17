@@ -5,6 +5,26 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.47 —— 漏斗与漏斗矿车自动收集实体球（零 Mixin · 生电向 · 2026-12-17）
+
+### 一、新增 `BallHopperHelper`（零 Mixin，实体球主动检测）
+
+- `canBeSucked(ball)`：`Config.hopperEnabled()`；ServerLevel + `isAlive && !isRemoved`；非 `FlailHeadEntity`；`!isMultishotSide()`；`!isHomingBack && !isActiveMagneticPulling && !isStickActive`；`tickCount >= 4`；`hopperOnlySettled ? isSettled() : (isSettled() || getDeltaMovement().lengthSqr() <= 0.16)`；
+- `tryCollect(ball)`：2 次 O(1) 查漏斗方块（`blockPosition()` / `below()`；`HopperBlock` + `ENABLED` 为 true；`HopperBlockEntity`；`ball.getBoundingBox().move(-pos).intersects(hopper.getSuckAabb())`）→ 未命中且偶数 tick 每隔 2 刻扫 `inflate(0.25, 1.0, 0.25)` 内的 `MinecartHopper`（`isEnabled()`，`getSuckAabb().move(levelX-0.5, levelY-0.5, levelZ-0.5)` 相交或车身 `inflate(0.25,0,0.25)` 相交）→ 写入容器成功才 `ball.discard()`；
+- `insertBallIntoContainer(container, singleBall, mergeCluster)`：标准单颗栈（`copyWithCount(1)` + `stripIntangible` + `applyToughness(ball.getToughness())` + 清 `PIGLIN_IGNORED`）；非受损球：同组件未满槽叠加 → 空槽（`canPlaceItem`）→ false；受损球：`mergeCluster` 时 ① 未满且 `matches` 的球堆 `withAdded` → ② 同组件未满槽 / `count==1` 的 clustered 散球 `clusterize` 后 `matches` 即 `withAdded` 成新球堆 → ③ 空槽；`mergeCluster=false` 只做同组件叠加 → 空槽；全放不下返回 `false`，绝不吞球；
+- 插入决策抽成纯逻辑 `SlotView` + `Plan` + `planInsert(List<SlotView>, clustered, mergeCluster)`（`InsertAction`: GROW_SAME / FILL_EMPTY / CLUSTER_ADD / CLUSTER_FROM_LOOSE），供纯单测覆盖。
+
+### 二、接入
+
+- `BallPhysicsCore`：`tick()` 末段调用新钩子 `protected void tickHopperCollect() {}`（默认空实现）；
+- `BallProjectile`：覆写 `tickHopperCollect()`（仅服务端）调用 `BallHopperHelper.tryCollect(this)` —— 锤头（`FlailHeadEntity`）不覆写，永不进入此分支；
+- `Config`（`misc` → `hopper` 子分组，STARTUP）：`enabled`（默认 true）、`onlySettled`（默认 false）、`mergeCluster`（默认 true）+ getter `hopperEnabled()` / `hopperOnlySettled()` / `hopperMergeCluster()`。
+
+### 三、验证
+
+- `gradle test` **92 用例全绿**（新增 `BallHopperLogicTest` 3 例：满耐久堆叠优先与满/不匹配返回 null、受损球合并成球堆及第 3 颗续塞/不同档分槽/球堆已满分槽、`mergeCluster=false` 不封壳）；`gradle build` 零错误。
+
+**未实机核验**：发射器+漏斗闭环、红石锁控（漏斗/激活铁轨）、漏斗矿车隔方块回收、5 格漏斗分类器与容器满不吞球、防误吸（锤头/多重射击附属弹/回归磁吸粘附/前 4 刻）。
 ## 1.2.3.46 —— 「布鲁斯修球（每次 +20 耐久）」转正 + 成就【好样的布鲁斯】判定更新（2026-12-17）
 
 - `Config`（`dog` 分组，STARTUP）：新增 `repairAmount`（`DOG_REPAIR_AMOUNT`，`IntValue`，默认 **20**，范围 0~1000，注释「狗叼回球时每次修复的耐久点数（设为 0 关闭修复）」）与 getter `Config.dogRepairAmount()`；

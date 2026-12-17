@@ -328,6 +328,9 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_ACTIVE_SPEED;
     private static final ModConfigSpec.DoubleValue MAGNETIC_BRACELET_ACTIVE_RADIUS;
     private static final ModConfigSpec.IntValue MAGNETIC_BRACELET_DRAIN_INTERVAL_TICKS;
+    private static final ModConfigSpec.BooleanValue HOPPER_ENABLED;
+    private static final ModConfigSpec.BooleanValue HOPPER_ONLY_SETTLED;
+    private static final ModConfigSpec.BooleanValue HOPPER_MERGE_CLUSTER;
     private static final ModConfigSpec.IntValue THUNDER_MIN_BOLTS;
     private static final ModConfigSpec.IntValue THUNDER_MAX_BOLTS;
     private static final ModConfigSpec.DoubleValue THUNDER_TOTAL_DAMAGE;
@@ -874,6 +877,15 @@ public final class Config {
         MAGNETIC_BRACELET_DRAIN_INTERVAL_TICKS = b.comment("磁引手环吸引球时，每颗球每消耗 1 点耐久的时间间隔（刻，默认 100 = 5 秒；每次吸引第 1 刻立刻扣首点）")
                 .defineInRange("magneticBraceletDrainIntervalTicks", 100, 1, 20000);
 
+        b.comment("漏斗与漏斗矿车自动收集实体球").push("hopper");
+        HOPPER_ENABLED = b.comment("是否允许漏斗与漏斗矿车自动吸入实体球")
+                .define("enabled", true);
+        HOPPER_ONLY_SETTLED = b.comment("是否仅吸入已完全落定静止的实体球（false = 允许慢速滚入漏斗的球直接回收）")
+                .define("onlySettled", false);
+        HOPPER_MERGE_CLUSTER = b.comment("受损实体球吸入漏斗时是否自动合并为同球种同档位球堆")
+                .define("mergeCluster", true);
+        b.pop();
+
 
         b.comment("【引雷】").push("thunder");
         THUNDER_MIN_BOLTS = b.comment("最少雷击数")
@@ -1185,6 +1197,13 @@ public final class Config {
 
     /** 磁引手环吸引球时每颗球每消耗 1 点耐久的间隔（刻，默认 100 = 5 秒） */
     public static int magneticBraceletDrainIntervalTicks() { return MAGNETIC_BRACELET_DRAIN_INTERVAL_TICKS.get(); }
+
+    /** 是否允许漏斗与漏斗矿车自动吸入实体球（作者 2026-12-17） */
+    public static boolean hopperEnabled() { return HOPPER_ENABLED.get(); }
+    /** 是否仅吸入已完全落定静止的实体球 */
+    public static boolean hopperOnlySettled() { return HOPPER_ONLY_SETTLED.get(); }
+    /** 受损实体球吸入漏斗时是否自动合并为同球种同档位球堆 */
+    public static boolean hopperMergeCluster() { return HOPPER_MERGE_CLUSTER.get(); }
     public static int thunderMinBolts() { return THUNDER_MIN_BOLTS.get(); }
     /**
      * 闪电数上限 —— <b>会与下限做交叉校验</b>（外部评审 2026-12-04 指出的崩溃点）。
