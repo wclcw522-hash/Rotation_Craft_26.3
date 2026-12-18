@@ -254,7 +254,7 @@ public class BallClusterItem extends Item {
         if (current.size() != 1) {
             return ItemStack.EMPTY;
         }
-        ItemStack last = current.balls().get(0).copy();
+        ItemStack last = current.lowest();
         setContents(shell, BallClusterContents.EMPTY);   // 摘掉球堆组件
         shell.setCount(0);                                // 那一格变空
         return last;
@@ -383,20 +383,21 @@ public class BallClusterItem extends Item {
 
     @Override
     public int getMaxDamage(ItemStack stack) {
-        ItemStack lowest = contents(stack).lowest();
-        return lowest.isEmpty() ? 0 : lowest.getMaxDamage();
+        return contents(stack).maxToughness();
     }
 
     @Override
     public int getDamage(ItemStack stack) {
-        ItemStack lowest = contents(stack).lowest();
-        return lowest.isEmpty() ? 0 : lowest.getDamageValue();
+        BallClusterContents c = contents(stack);
+        int max = c.maxToughness();
+        return (max <= 0 || c.isEmpty()) ? 0 : Math.max(0, max - Math.min(c.lowestToughness(), max));
     }
 
     @Override
     public boolean isDamaged(ItemStack stack) {
-        ItemStack lowest = contents(stack).lowest();
-        return !lowest.isEmpty() && lowest.isDamaged();
+        BallClusterContents c = contents(stack);
+        int max = c.maxToughness();
+        return max > 0 && !c.isEmpty() && c.lowestToughness() < max;
     }
 
     @Override

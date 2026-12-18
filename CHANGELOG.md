@@ -5,6 +5,35 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.51 —— 球堆内核瘦身换芯（模板 + 升序 int[] 耐久数组）+ 漏斗全链路球堆原子合并（2026-12-18）
+
+### 一、BallClusterContents 重构（老存档零坏档）
+- record(icon, balls) → final class「1 份模板球 template + 严格升序 int[] toughness（0..64）」，EMPTY_INTS 共享常量；
+- 纯静态 int[] 工具：`insertSorted` / `mergeSorted` / `dropLeading` / `sliceArray` / `leadingGroupSize`；
+- `normalizeTemplate`（count 1、剥 TOUGHNESS_LEFT / PIGLIN_IGNORED / intangible，保留物品 ID、COMBO_SLOTS、附魔、改名等全部非耐久组件）+ `materialize(int)`；
+- `matches(ItemStack)`：档位一致 + `isSameItemSameComponents(template, normalizeTemplate(ball))`；新增 `matchesCluster(other)`；
+- 既有方法全量兼容：`icon()`→template、`size`、`isEmpty`、`hasRoom`、`tier()`（空 PRISTINE，否则 `fromRatio(toughness[0]/max)`）、`lowest`、`lowestN`、`balls()`（兼容）、`lowestGroupSize`、`withoutLowest/withoutFirst`、`withAdded`（原守卫 + matches + insertSorted(count)）；
+- 新增零分配/批量：`remainingRoom` / `lowestToughness` / `maxToughness` / `withMergedSlice(source, from, count)` / `slice(from, count)`；值语义 equals/hashCode；
+- `CODEC = Codec.either(NEW_CODEC[template,toughness], LEGACY_CODEC[icon,balls])`，读盘兼容旧格式（balls 按 count 展开、上限 64、升序）写盘一律新格式；`STREAM_CODEC` 用 `ItemStack.OPTIONAL_STREAM_CODEC` + `VAR_INT list`。
+
+### 二、热路径微调
+- `BallClusterItem.declusterInto`：`balls().get(0).copy()` → `current.lowest()`；
+- `BallClusterItem.getMaxDamage/getDamage/isDamaged` 改读 `maxToughness()/lowestToughness()`（零临时 ItemStack）；
+- `AbstractContainerMenuMixin` 右键取组：改用 `lowestGroupSize()` + `lowest()` + `copyWithCount(actualGroup)`。
+
+### 三、漏斗全链路球堆原子合并
+- `insertBallIntoContainer` 的 `CLUSTER_ADD` 显式 `container.setItem(idx, slot)` 写回；
+- 新增纯逻辑 `ClusterDestSlot` / `TransferStepKind` / `TransferStep` / `planAtomicClusterTransfer`（① 未满匹配球堆 → ② 匹配裸受损球 → ③ 空槽；装不下 → null；无任何合并步 → null 交还原版 addItem）；
+- 新增 `hasNonFullCluster(container, direction)`、`tryMergeHopperTransfer(source, destination, stack, direction)`（分支 A 球堆 int[] 切片原子转移：MERGE_INTO_CLUSTER / MERGE_WITH_LOOSE / PLACE_NEW_CLUSTER；分支 B 受损裸球逐颗并入/合并/封壳）；面权限校验 `canInsertIntoSlot` 复刻原版 `canPlaceItem + canPlaceItemThroughFace`；MERGE_WITH_LOOSE 在切片档位漂移时用数组归并兜底保证颗数守恒。
+
+### 四、HopperBlockEntityMixin（已注册 rotation_craft.mixins.json）
+- `addItem(Container, Container, ItemStack, Direction)` HEAD cancellable → `tryMergeHopperTransfer` 非 null 即 setReturnValue；
+- `isFullContainer(Container, Direction)` RETURN → 原版 true 且 `hasNonFullCluster` 时改为 false。
+
+### 五、验证
+- `gradle test` **116 用例全绿**：新增 `BallClusterArrayLogicTest` 5 例（insertSorted/mergeSorted/dropLeading+sliceArray/leadingGroupSize/64 次 dropLeading 模拟）；`BallHopperLogicTest` 新增 `planAtomicClusterTransfer` 6 例（单球堆合并 / 跨 2 球堆 62+2（65→62+3）拆分 / 合并+空槽 / 装不下 null / 裸受损球合并 / 纯空槽 null）；`gradle build` 零错误。
+
+**未实机核验**（供进服验收）：老存档箱子/背包旧球堆无感升级（数量、耐久、Alt 预览、图标、名字完好）；连弩高速装填 / 右键连扔 / Shift+右键释放一组流畅无卡、最低优先消耗、只剩 1 颗自动退壳；漏斗→箱子/漏斗链/Q 扔受损球进漏斗全部合进同一个同档球堆、总数 100% 守恒零刷球零吞球；满格箱子含未满球堆仍能继续并入直到 64 颗满堆。
 ## 1.2.3.50 —— 球体地面支撑/滚动/静止物理历史遗留根治 + 漏斗秒吸与球堆刷球修复（2026-12-17）
 
 ### 一、BallGroundLogic（新增纯逻辑类）

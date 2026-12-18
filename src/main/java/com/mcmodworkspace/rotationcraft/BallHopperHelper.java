@@ -3,15 +3,19 @@ package com.mcmodworkspace.rotationcraft;
 import com.mcmodworkspace.rotationcraft.entity.BallProjectile;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Container;
+import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -311,6 +315,7 @@ public final class BallHopperHelper {
                 ItemStack slot = container.getItem(idx);
                 BallClusterContents c = BallClusterItem.contents(slot);
                 BallClusterItem.setContents(slot, c.withAdded(singleBall));
+                container.setItem(idx, slot);   // 显式写回（作者 2026-12-18）
                 container.setChanged();
                 return true;
             }
@@ -334,5 +339,288 @@ public final class BallHopperHelper {
                 return false;
             }
         }
+    }
+
+    // ============================================================
+    //  4. 全链路漏斗球堆原子合并（作者 2026-12-18）
+    // ============================================================
+
+    /** 目标槽位快照（纯逻辑，供 planAtomicClusterTransfer 决策） */
+    public record ClusterDestSlot(int slotIndex, boolean empty, boolean canPlace, boolean matchingCluster,
+                                  int clusterRoom, boolean matchingLoose, int looseCount) {
+    }
+
+    public enum TransferStepKind { MERGE_INTO_CLUSTER, MERGE_WITH_LOOSE, PLACE_NEW_CLUSTER }
+
+    public record TransferStep(TransferStepKind kind, int slotIndex, int takeCount) {
+    }
+
+    /**
+     * 纯逻辑：对含 {@code incomingBalls} 颗球的球堆做<b>全有或全无（All-or-Nothing）</b>原子转移规划。
+     *
+     * @return 计划步骤；装不下 / 没有任何可合并目标（纯进空槽交给原版 addItem）→ {@code null}
+     */
+    @Nullable
+    public static List<TransferStep> planAtomicClusterTransfer(int incomingBalls, List<ClusterDestSlot> slots) {
+        if (incomingBalls <= 0 || slots == null || slots.isEmpty()) {
+            return null;
+        }
+        int remaining = incomingBalls;
+        List<TransferStep> steps = new ArrayList<>();
+
+        // ① 填进已有匹配未满球堆
+        for (ClusterDestSlot s : slots) {
+            if (remaining <= 0) {
+                break;
+            }
+            if (s.matchingCluster() && s.clusterRoom() > 0) {
+                int take = Math.min(remaining, s.clusterRoom());
+                steps.add(new TransferStep(TransferStepKind.MERGE_INTO_CLUSTER, s.slotIndex(), take));
+                remaining -= take;
+            }
+        }
+        // ② 与目标容器内裸受损球合并成球堆
+        for (ClusterDestSlot s : slots) {
+            if (remaining <= 0) {
+                break;
+            }
+            if (s.matchingLoose() && s.looseCount() > 0 && s.looseCount() < BallClusterContents.MAX_BALLS) {
+                int take = Math.min(remaining, BallClusterContents.MAX_BALLS - s.looseCount());
+                if (take > 0) {
+                    steps.add(new TransferStep(TransferStepKind.MERGE_WITH_LOOSE, s.slotIndex(), take));
+                    remaining -= take;
+                }
+            }
+        }
+        // ③ 空槽（剩余 <= MAX_BALLS 才放；否则算装不下）
+        if (remaining > 0 && remaining <= BallClusterContents.MAX_BALLS) {
+            for (ClusterDestSlot s : slots) {
+                if (s.empty() && s.canPlace()) {
+                    steps.add(new TransferStep(TransferStepKind.PLACE_NEW_CLUSTER, s.slotIndex(), remaining));
+                    remaining = 0;
+                    break;
+                }
+            }
+        }
+        if (remaining > 0) {
+            return null;
+        }
+        // 没有任何合并步（纯进空槽）→ 交还原版 addItem（保留原版空漏斗冷却等行为）
+        boolean hasMerge = false;
+        for (TransferStep step : steps) {
+            if (step.kind() == TransferStepKind.MERGE_INTO_CLUSTER || step.kind() == TransferStepKind.MERGE_WITH_LOOSE) {
+                hasMerge = true;
+                break;
+            }
+        }
+        return hasMerge ? steps : null;
+    }
+
+    /** 这个容器允许槽位里有没有「未满的球堆」（供 isFullContainer 别误判为满） */
+    public static boolean hasNonFullCluster(Container container, @Nullable Direction direction) {
+        if (!Config.hopperMergeCluster() || container == null) {
+            return false;
+        }
+        for (int i : allowedSlots(container, direction)) {
+            ItemStack slot = container.getItem(i);
+            if (!slot.isEmpty() && BallClusterItem.isCluster(slot) && BallClusterItem.contents(slot).hasRoom()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int[] allowedSlots(Container container, @Nullable Direction direction) {
+        if (direction != null && container instanceof WorldlyContainer wc) {
+            return wc.getSlotsForFace(direction);
+        }
+        int n = container.getContainerSize();
+        int[] out = new int[n];
+        for (int i = 0; i < n; i++) {
+            out[i] = i;
+        }
+        return out;
+    }
+
+    /** 面权限校验：严格复刻原版 dest.canPlaceItem + WorldlyContainer.canPlaceItemThroughFace 口径 */
+    private static boolean canInsertIntoSlot(Container dest, ItemStack probeStack, int slot, @Nullable Direction dir) {
+        if (!dest.canPlaceItem(slot, probeStack)) {
+            return false;
+        }
+        if (dest instanceof WorldlyContainer wc && dir != null) {
+            return wc.canPlaceItemThroughFace(slot, probeStack, dir);
+        }
+        return true;
+    }
+
+    /**
+     * 漏斗传输合并入口（供 HopperBlockEntityMixin 调用）。
+     *
+     * @return {@code null} = 不接管（交给原版 addItem）；非 null = Mixin 立刻 setReturnValue
+     */
+    @Nullable
+    public static ItemStack tryMergeHopperTransfer(@Nullable Container source, Container destination,
+                                                   ItemStack stack, @Nullable Direction direction) {
+        if (destination == null || stack == null || stack.isEmpty() || !Config.hopperMergeCluster()) {
+            return null;
+        }
+        int[] allowed = allowedSlots(destination, direction);
+
+        // ===== 分支 A：整堆球堆原子转移 =====
+        if (BallClusterItem.isCluster(stack)) {
+            BallClusterContents incoming = BallClusterItem.contents(stack);
+            if (incoming.isEmpty()) {
+                return null;
+            }
+            List<ClusterDestSlot> views = new ArrayList<>(allowed.length);
+            for (int slotIdx : allowed) {
+                ItemStack destSlot = destination.getItem(slotIdx);
+                boolean empty = destSlot.isEmpty();
+                boolean canPlace = empty && canInsertIntoSlot(destination, stack, slotIdx, direction);
+                boolean matchingCluster = false;
+                int clusterRoom = 0;
+                boolean matchingLoose = false;
+                int looseCount = 0;
+                if (!empty && canInsertIntoSlot(destination, stack, slotIdx, direction)) {
+                    if (BallClusterItem.isCluster(destSlot)) {
+                        BallClusterContents dc = BallClusterItem.contents(destSlot);
+                        clusterRoom = dc.remainingRoom();
+                        matchingCluster = dc.hasRoom() && dc.matchesCluster(incoming);
+                    } else if (BallAmmo.isBall(destSlot)
+                            && BallClusterTier.of(destSlot).isClustered()
+                            && destSlot.getCount() < BallClusterContents.MAX_BALLS
+                            && incoming.matches(destSlot)) {
+                        matchingLoose = true;
+                        looseCount = destSlot.getCount();
+                    }
+                }
+                views.add(new ClusterDestSlot(slotIdx, empty, canPlace, matchingCluster, clusterRoom,
+                        matchingLoose, looseCount));
+            }
+            List<TransferStep> plan = planAtomicClusterTransfer(incoming.size(), views);
+            if (plan == null) {
+                return null;
+            }
+            int cursor = 0;
+            for (TransferStep step : plan) {
+                switch (step.kind()) {
+                    case MERGE_INTO_CLUSTER -> {
+                        ItemStack destSlot = destination.getItem(step.slotIndex());
+                        BallClusterContents merged = BallClusterItem.contents(destSlot)
+                                .withMergedSlice(incoming, cursor, step.takeCount());
+                        BallClusterItem.setContents(destSlot, merged);
+                        destination.setItem(step.slotIndex(), destSlot);
+                        cursor += step.takeCount();
+                    }
+                    case MERGE_WITH_LOOSE -> {
+                        ItemStack destSlot = destination.getItem(step.slotIndex());
+                        BallClusterContents part = incoming.slice(cursor, step.takeCount());
+                        BallClusterContents base = part.withAdded(destSlot);
+                        if (base.size() != part.size() + destSlot.getCount()) {
+                            // 切片后档位可能变化（tier 由最低耐久派生）→ 零分配数组归并兜底，保证颗数守恒
+                            BallClusterContents loose = BallClusterContents.EMPTY.withAdded(destSlot);
+                            base = part.withMergedSlice(loose, 0, loose.size());
+                        }
+                        ItemStack newShell = new ItemStack(ModItems.BALL_CLUSTER.get());
+                        BallClusterItem.setContents(newShell, base);
+                        destination.setItem(step.slotIndex(), newShell);
+                        cursor += step.takeCount();
+                    }
+                    case PLACE_NEW_CLUSTER -> {
+                        BallClusterContents part = incoming.slice(cursor, step.takeCount());
+                        ItemStack newShell = new ItemStack(ModItems.BALL_CLUSTER.get());
+                        BallClusterItem.setContents(newShell, part);
+                        destination.setItem(step.slotIndex(), newShell);
+                        cursor += step.takeCount();
+                    }
+                }
+            }
+            destination.setChanged();
+            return ItemStack.EMPTY;
+        }
+
+        // ===== 分支 B：受损裸球逐颗移入（并入球堆 → 与裸受损球合并 → 空槽封壳） =====
+        if (BallAmmo.isBall(stack) && BallClusterTier.of(stack).isClustered()) {
+            int moved = 0;
+            while (!stack.isEmpty()) {
+                ItemStack single = stack.copyWithCount(1);
+                boolean placed = false;
+                // ① 匹配未满球堆
+                for (int slotIdx : allowed) {
+                    ItemStack destSlot = destination.getItem(slotIdx);
+                    if (destSlot.isEmpty() || !BallClusterItem.isCluster(destSlot)) {
+                        continue;
+                    }
+                    BallClusterContents dc = BallClusterItem.contents(destSlot);
+                    if (!dc.hasRoom() || !dc.matches(single)) {
+                        continue;
+                    }
+                    if (!canInsertIntoSlot(destination, single, slotIdx, direction)) {
+                        continue;
+                    }
+                    BallClusterItem.setContents(destSlot, dc.withAdded(single));
+                    destination.setItem(slotIdx, destSlot);
+                    placed = true;
+                    break;
+                }
+                // ② 与匹配裸受损球合并为球堆
+                if (!placed) {
+                    for (int slotIdx : allowed) {
+                        ItemStack destSlot = destination.getItem(slotIdx);
+                        if (destSlot.isEmpty() || BallClusterItem.isCluster(destSlot)) {
+                            continue;
+                        }
+                        if (!BallAmmo.isBall(destSlot) || !BallClusterTier.of(destSlot).isClustered()) {
+                            continue;
+                        }
+                        if (destSlot.getCount() >= BallClusterContents.MAX_BALLS) {
+                            continue;
+                        }
+                        if (!canInsertIntoSlot(destination, single, slotIdx, direction)) {
+                            continue;
+                        }
+                        BallClusterContents base = BallClusterContents.EMPTY.withAdded(single).withAdded(destSlot);
+                        if (base.size() != 1 + destSlot.getCount()) {
+                            continue;   // 档位 / 模板不匹配
+                        }
+                        ItemStack newShell = new ItemStack(ModItems.BALL_CLUSTER.get());
+                        BallClusterItem.setContents(newShell, base);
+                        destination.setItem(slotIdx, newShell);
+                        placed = true;
+                        break;
+                    }
+                }
+                // ③ 空槽直接封壳
+                if (!placed) {
+                    for (int slotIdx : allowed) {
+                        ItemStack destSlot = destination.getItem(slotIdx);
+                        if (!destSlot.isEmpty()) {
+                            continue;
+                        }
+                        if (!canInsertIntoSlot(destination, single, slotIdx, direction)) {
+                            continue;
+                        }
+                        ItemStack shell = BallClusterItem.clusterize(single);
+                        if (!BallClusterItem.isCluster(shell)) {
+                            continue;
+                        }
+                        destination.setItem(slotIdx, shell);
+                        placed = true;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    break;
+                }
+                stack.shrink(1);
+                moved++;
+            }
+            if (moved <= 0) {
+                return null;
+            }
+            destination.setChanged();
+            return stack.isEmpty() ? ItemStack.EMPTY : stack;
+        }
+        return null;
     }
 }

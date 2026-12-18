@@ -222,13 +222,13 @@ public abstract class AbstractContainerMenuMixin {
 
         // ===== 取「最低耐久那一组」=====
         int groupSize = contents.lowestGroupSize();
-        List<ItemStack> balls = contents.balls();
-        if (groupSize <= 0 || balls.isEmpty()) {
+        ItemStack lowest = contents.lowest();
+        if (groupSize <= 0 || lowest.isEmpty()) {
             return;
         }
-        int actualGroup = Math.min(groupSize, balls.get(0).getMaxStackSize());
+        int actualGroup = Math.min(groupSize, lowest.getMaxStackSize());
         // 同组球组件完全一致 ⇒ 一个数量 actualGroup 的栈就代表它们全部
-        ItemStack taken = balls.get(0).copyWithCount(actualGroup);
+        ItemStack taken = lowest.copyWithCount(actualGroup);
 
         // 剩余写回同一个槽（壳只占一格，掏空了那一格就消失）
         BallClusterContents rest = contents.withoutFirst(actualGroup);

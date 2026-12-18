@@ -176,4 +176,101 @@ class BallHopperLogicTest {
         org.junit.jupiter.api.Assertions.assertTrue(
                 BallHopperHelper.shouldSuckBySettleState(false, true, 0, 5.0D), "已静止 → 吸");
     }
+    // ============================================================
+    //  球堆跨容器原子转移规划（作者 2026-12-18）
+    // ============================================================
+
+    private static BallHopperHelper.ClusterDestSlot destSlot(int slot, boolean empty, boolean canPlace,
+                                                              boolean matchingCluster, int clusterRoom,
+                                                              boolean matchingLoose, int looseCount) {
+        return new BallHopperHelper.ClusterDestSlot(slot, empty, canPlace, matchingCluster, clusterRoom,
+                matchingLoose, looseCount);
+    }
+
+    @Test
+    @DisplayName("原子转移：单目标未满球堆直接合并（MERGE_INTO_CLUSTER）")
+    void atomicMergeIntoOneCluster() {
+        List<BallHopperHelper.TransferStep> plan = BallHopperHelper.planAtomicClusterTransfer(5,
+                List.of(destSlot(0, false, false, true, 10, false, 0)));
+        assertEquals(1, plan.size());
+        assertEquals(BallHopperHelper.TransferStepKind.MERGE_INTO_CLUSTER, plan.get(0).kind());
+        assertEquals(0, plan.get(0).slotIndex());
+        assertEquals(5, plan.get(0).takeCount());
+    }
+
+    @Test
+    @DisplayName("原子转移：跨 2 个未满球堆拆分填满（62 + 2 / 余下进第 2 个球堆）")
+    void atomicSplitAcrossTwoClusters() {
+        List<BallHopperHelper.ClusterDestSlot> slots = List.of(
+                destSlot(0, false, false, true, 62, false, 0),
+                destSlot(1, false, false, true, 10, false, 0));
+        List<BallHopperHelper.TransferStep> plan = BallHopperHelper.planAtomicClusterTransfer(64, slots);
+        assertEquals(2, plan.size());
+        assertEquals(BallHopperHelper.TransferStepKind.MERGE_INTO_CLUSTER, plan.get(0).kind());
+        assertEquals(0, plan.get(0).slotIndex());
+        assertEquals(62, plan.get(0).takeCount());
+        assertEquals(BallHopperHelper.TransferStepKind.MERGE_INTO_CLUSTER, plan.get(1).kind());
+        assertEquals(1, plan.get(1).slotIndex());
+        assertEquals(2, plan.get(1).takeCount());
+
+        // 65 颗（超出单堆上限的边界输入）：62 + 3
+        List<BallHopperHelper.TransferStep> plan2 = BallHopperHelper.planAtomicClusterTransfer(65, slots);
+        assertEquals(2, plan2.size());
+        assertEquals(62, plan2.get(0).takeCount());
+        assertEquals(3, plan2.get(1).takeCount());
+    }
+
+    @Test
+    @DisplayName("原子转移：填满已有球堆 + 余下进空槽（MERGE_INTO_CLUSTER + PLACE_NEW_CLUSTER）")
+    void atomicMergeThenEmptySlot() {
+        List<BallHopperHelper.TransferStep> plan = BallHopperHelper.planAtomicClusterTransfer(10,
+                List.of(destSlot(0, false, false, true, 6, false, 0),
+                        destSlot(1, true, true, false, 0, false, 0)));
+        assertEquals(2, plan.size());
+        assertEquals(BallHopperHelper.TransferStepKind.MERGE_INTO_CLUSTER, plan.get(0).kind());
+        assertEquals(0, plan.get(0).slotIndex());
+        assertEquals(6, plan.get(0).takeCount());
+        assertEquals(BallHopperHelper.TransferStepKind.PLACE_NEW_CLUSTER, plan.get(1).kind());
+        assertEquals(1, plan.get(1).slotIndex());
+        assertEquals(4, plan.get(1).takeCount());
+    }
+
+    @Test
+    @DisplayName("原子转移：装不下返回 null（全有或全无，防原版回滚刷球）")
+    void atomicRejectsWhenNotEnoughRoom() {
+        // 只有 3 个空位、总共 10 颗 → 装不下 → null
+        assertNull(BallHopperHelper.planAtomicClusterTransfer(10,
+                List.of(destSlot(0, false, false, true, 3, false, 0))));
+        // 球堆已满 + 无空槽 → null
+        assertNull(BallHopperHelper.planAtomicClusterTransfer(4,
+                List.of(destSlot(0, false, false, true, 0, false, 0))));
+        // incoming <= 0 → null
+        assertNull(BallHopperHelper.planAtomicClusterTransfer(0,
+                List.of(destSlot(0, false, false, true, 10, false, 0))));
+    }
+
+    @Test
+    @DisplayName("原子转移：与目标裸受损球合并（MERGE_WITH_LOOSE）")
+    void atomicMergeWithLoose() {
+        List<BallHopperHelper.TransferStep> plan = BallHopperHelper.planAtomicClusterTransfer(5,
+                List.of(destSlot(0, false, false, false, 0, true, 10)));
+        assertEquals(1, plan.size());
+        assertEquals(BallHopperHelper.TransferStepKind.MERGE_WITH_LOOSE, plan.get(0).kind());
+        assertEquals(0, plan.get(0).slotIndex());
+        assertEquals(5, plan.get(0).takeCount());
+
+        // 裸球 62 颗只能再装 2 颗，余 3 无处可去 → 原子拒绝
+        assertNull(BallHopperHelper.planAtomicClusterTransfer(5,
+                List.of(destSlot(0, false, false, false, 0, true, 62))));
+        // 裸球满 64 不算匹配目标
+        assertNull(BallHopperHelper.planAtomicClusterTransfer(1,
+                List.of(destSlot(0, false, false, false, 0, true, 64))));
+    }
+
+    @Test
+    @DisplayName("原子转移：无合并目标、仅能进空槽时返回 null（交还原版 addItem）")
+    void atomicReturnsNullWhenOnlyEmptySlot() {
+        assertNull(BallHopperHelper.planAtomicClusterTransfer(5,
+                List.of(destSlot(0, true, true, false, 0, false, 0))));
+    }
 }
