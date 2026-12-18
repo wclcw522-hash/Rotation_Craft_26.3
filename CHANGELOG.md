@@ -5,6 +5,23 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.52 —— 球堆整理优先放背包主区自然排序 + 容器取放球堆自动合并（2026-12-18）
+
+### 一、BallClusterTidy 整理优化
+- 新增纯逻辑 `tidyTargetSlotOrder(selectedHotbarSlot)`：前 27 位固定 9..35，后 9 位覆盖快捷栏 0..8 且当前主手格排最后；新增 `placeInBackpackFirst(Inventory, ItemStack)`；
+- `loose.sort` 改为「物品注册名 → 组合球 4 象限构成（COMBO_SLOTS 0..3，非组合球视作相同）→ `BallClusterTier.of(s).ordinal()`（瑕疵→破损→残缺→将碎）→ 剩余耐久升序」；
+- `putIntoSomeShell`：已有同类壳按 `tidyTargetSlotOrder` 顺序遍历并直接 `existing.hasRoom() && existing.matches(ball)`（去掉多余 asBall）；新建壳与最外层兜底都由 `inventory.add` 改为 `placeInBackpackFirst`（不再自动塞快捷栏空位或当前手上，放不下才掉脚下）。
+
+### 二、新增 BallClusterMenuHelper.java + AbstractContainerMenuMixin 接入
+- 纯逻辑：`CursorMergePlan / planCursorMerge(carriedSize, targetSize, maxSize, rightClick)`、`QuickMoveStep / QuickMovePlan / planQuickMoveMerges(srcSize, targetSlotIndices, targetRooms)`；
+- `handleQuickMoveCluster(menu, slotId, player)`：Shift 快速转移时按方向筛选目标（外部容器→玩家背包主背包 9..35 优先再快捷栏 0..8；背包源→菜单内外部存储槽（正序）；纯背包界面→快捷栏↔主背包），跳过 `!isActive / ResultSlot / !mayPlace`；球堆分支用 `planQuickMoveMerges + withMergedSlice` 合并已有球堆，全并完清源槽并 cancel，未并完写回余数放行原版；受损裸球分支逐槽 `withAdded` 合并，全并完清源槽并 cancel，余数 `setChanged` 放行；
+- `handleCursorClusterClick(menu, slotId, button, input, player)`：光标拿球堆 + 左键/右键点击同档位未满球堆，`planCursorMerge` 计算（右键 1 颗、左键尽量全并），`withMergedSlice` 写目标槽、`withoutFirst` 写回光标、广播；
+- Mixin：`rotationcraft$cutBalls` 之后新增 QUICK_MOVE 与 PICKUP 两处调用（命中即 cancel return）；②' 分支由「仅右键」放宽为「左键/右键」，右键只塞 1 颗、左键尽量全塞（最多补满 64）。
+
+### 三、验证
+- `gradle test` **120 用例全绿**：新增 `BallClusterUxLogicTest` 4 例（tidyTargetSlotOrder 前后 27/9 结构 + selected 排最后；planCursorMerge 左键全并/溢出留余/右键 1 颗/满 64 守恒；planQuickMoveMerges 单堆全吸收/跨多堆留余/无空位守恒）；`gradle build` 零错误。
+
+**未实机核验**（供进服验收）：一键整理球堆进背包主区按球种+档位自然排序且不自动塞手上/快捷栏；Shift+左键箱子/漏斗/收纳袋⇄背包自动先合并已有同档球堆余下进空位；光标拿球堆左键整堆合并（满 64 余数留光标）右键单颗塞入；全链路球数守恒零刷球零吞球。
 ## 1.2.3.51 —— 球堆内核瘦身换芯（模板 + 升序 int[] 耐久数组）+ 漏斗全链路球堆原子合并（2026-12-18）
 
 ### 一、BallClusterContents 重构（老存档零坏档）

@@ -3,6 +3,7 @@ package com.mcmodworkspace.rotationcraft.mixin;
 import com.mcmodworkspace.rotationcraft.BallClusterContents;
 import com.mcmodworkspace.rotationcraft.BallAmmo;
 import com.mcmodworkspace.rotationcraft.BallClusterItem;
+import com.mcmodworkspace.rotationcraft.BallClusterMenuHelper;
 import com.mcmodworkspace.rotationcraft.BallClusterTier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -120,6 +121,19 @@ public abstract class AbstractContainerMenuMixin {
             return;
         }
 
+        // ===== ①' Shift + 左键快速转移球堆 / 受损裸球 → 先合并已有球堆，余下放行原版 =====
+        if (input == ContainerInput.QUICK_MOVE
+                && BallClusterMenuHelper.handleQuickMoveCluster(self, slotId, player)) {
+            ci.cancel();
+            return;
+        }
+
+        // ===== ①'' 光标拿着球堆 + 左键/右键点击同档位未满球堆 = 自动合并 =====
+        if (BallClusterMenuHelper.handleCursorClusterClick(self, slotId, button, input, player)) {
+            ci.cancel();
+            return;
+        }
+
         // ===== ② 光标上拿着球堆 + 右键空格 = 只放出 **1 颗球**（作者 2026-10-16）=====
         //
         // ⚠️ 这是在**改造原版行为**：原版「光标上有物品 + 右键空格」会把光标上那一份
@@ -163,7 +177,7 @@ public abstract class AbstractContainerMenuMixin {
         //    （交换 / 放不进去就地返回），客户端的预测结果把服务端改的覆盖掉
         //    ⇒ 表现就是「动作像没发生」。
         //    现在两端都跑：客户端改本地立刻可见，服务端改权威，再由同步包对齐。
-        if (input == ContainerInput.PICKUP && button == 1
+        if (input == ContainerInput.PICKUP && (button == 0 || button == 1)
                 && slotId >= 0 && slotId < self.slots.size()) {
             Slot targetSlot = self.slots.get(slotId);
             ItemStack carriedBall = self.getCarried();
@@ -174,7 +188,9 @@ public abstract class AbstractContainerMenuMixin {
                     && targetSlot.mayPickup(player)) {
                 BallClusterContents existing = BallClusterItem.contents(targetShell);
                 if (existing.hasRoom() && existing.matches(carriedBall)) {
-                    BallClusterContents after = existing.withAdded(carriedBall);
+                    // 左键尽量全塞（最多补满 64），右键只塞 1 颗（作者 2026-12-18）
+                    ItemStack toAdd = button == 1 ? carriedBall.copyWithCount(1) : carriedBall;
+                    BallClusterContents after = existing.withAdded(toAdd);
                     if (after != existing) {
                         ItemStack shellAfter = targetShell.copy();
                         BallClusterItem.setContents(shellAfter, after);

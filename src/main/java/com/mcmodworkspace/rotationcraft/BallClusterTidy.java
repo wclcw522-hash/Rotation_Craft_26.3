@@ -143,7 +143,8 @@ public final class BallClusterTidy {
                 java.util.Comparator
                         .comparing((ItemStack s) -> net.minecraft.core.registries.BuiltInRegistries.ITEM
                                 .getKey(s.getItem()).toString())
-                        .thenComparingInt(s -> BallClusterTier.of(s).isClustered() ? 0 : 1)
+                        .thenComparing((ItemStack a, ItemStack b) -> compareComboQuadrants(a, b))
+                        .thenComparingInt(s -> BallClusterTier.of(s).ordinal())
                         .thenComparingInt(s -> BallItem.remainingToughness(
                                 s, BallBehavior.profileFor(s).toughness())));
 
@@ -154,7 +155,7 @@ public final class BallClusterTidy {
                 moved++;
             } else {
                 // 理论上不会 —— 上面刚腾出格子，但真出意外也别让球凭空消失
-                if (!inventory.add(ball)) {
+                if (!placeInBackpackFirst(inventory, ball)) {
                     player.drop(ball, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 }
             }
@@ -181,15 +182,17 @@ public final class BallClusterTidy {
      */
     private static boolean putIntoSomeShell(net.minecraft.world.entity.player.Inventory inventory,
                                             ItemStack ball) {
-        // ① 先找已有的同类壳，按实际吸收数扣减，防止堆叠散球超 64 溢出被吞
-        for (int i = 0; i < 36 && !ball.isEmpty(); i++) {
+        // ① 先找已有的同类壳（按 tidyTargetSlotOrder 顺序），按实际吸收数扣减，防止堆叠散球超 64 溢出被吞
+        for (int i : tidyTargetSlotOrder(inventory.getSelectedSlot())) {
+            if (ball.isEmpty()) {
+                break;
+            }
             ItemStack slot = inventory.getItem(i);
             if (!BallClusterItem.isCluster(slot)) {
                 continue;
             }
             BallClusterContents existing = BallClusterItem.contents(slot);
-            ItemStack probe = BallClusterItem.asBall(slot);
-            if (probe.isEmpty() || !existing.hasRoom() || !existing.matches(ball)) {
+            if (existing.isEmpty() || !existing.hasRoom() || !existing.matches(ball)) {
                 continue;
             }
             BallClusterContents after = existing.withAdded(ball);
@@ -204,7 +207,7 @@ public final class BallClusterTidy {
             return true;
         }
 
-        // ② 还有剩余就新建壳（每次最多装 MAX_BALLS 颗）
+        // ② 还有剩余就新建壳（每次最多装 MAX_BALLS 颗），只放背包主区（绝不再自动塞快捷栏 / 手上）
         while (!ball.isEmpty()) {
             BallClusterContents created = BallClusterContents.EMPTY.withAdded(ball);
             int added = created.size();
@@ -213,8 +216,8 @@ public final class BallClusterTidy {
             }
             ItemStack shell = new ItemStack(ModItems.BALL_CLUSTER.get());
             BallClusterItem.setContents(shell, created);
-            if (!inventory.add(shell)) {
-                // ⚠️ 背包满了装不下这个壳 —— 但**壳里已经装了 added 颗球**，
+            if (!placeInBackpackFirst(inventory, shell)) {
+                // ⚠️ 背包主区满了装不下这个壳 —— 但**壳里已经装了 added 颗球**，
                 //    直接 return false 会让那些球凭空消失（作者 2026-12-06 要求兜底）。
                 //    把它们退回 ball，由外层走「放空位 / 掉脚下」的既有兜底。
                 int returned = created.size();
@@ -227,5 +230,60 @@ public final class BallClusterTidy {
             ball.shrink(added);
         }
         return true;
+    }
+
+    /**
+     * 整理时放置球堆的 36 格槽位优先级（纯逻辑，供单测）：
+     * 先背包主区 9..35（3×9 从左上到右下），全满才兜底快捷栏 0..8，且当前主手格排在最后一位。
+     */
+    public static int[] tidyTargetSlotOrder(int selectedHotbarSlot) {
+        int[] order = new int[36];
+        for (int i = 0; i < 27; i++) {
+            order[i] = 9 + i;   // 主背包 9..35
+        }
+        if (selectedHotbarSlot >= 0 && selectedHotbarSlot <= 8) {
+            int pos = 27;
+            for (int h = 0; h <= 8; h++) {
+                if (h == selectedHotbarSlot) {
+                    continue;
+                }
+                order[pos++] = h;
+            }
+            order[35] = selectedHotbarSlot;
+        } else {
+            for (int h = 0; h <= 8; h++) {
+                order[27 + h] = h;
+            }
+        }
+        return order;
+    }
+
+    /** 按槽位优先级找第一个空位放入（全部 36 格均满返回 false） */
+    private static boolean placeInBackpackFirst(net.minecraft.world.entity.player.Inventory inventory, ItemStack stack) {
+        for (int slot : tidyTargetSlotOrder(inventory.getSelectedSlot())) {
+            if (inventory.getItem(slot).isEmpty()) {
+                inventory.setItem(slot, stack);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 组合球 4 象限构成比较（非组合球视作相同；仅排序用） */
+    private static int compareComboQuadrants(ItemStack a, ItemStack b) {
+        boolean comboA = a.getItem() == ModItems.COMBO_BALL.get();
+        boolean comboB = b.getItem() == ModItems.COMBO_BALL.get();
+        if (!comboA || !comboB) {
+            return 0;
+        }
+        for (int q = 0; q < 4; q++) {
+            Integer mine = a.get(ModComponents.COMBO_SLOTS.get(q).get());
+            Integer theirs = b.get(ModComponents.COMBO_SLOTS.get(q).get());
+            int c = Integer.compare(mine == null ? 0 : mine, theirs == null ? 0 : theirs);
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
     }
 }
