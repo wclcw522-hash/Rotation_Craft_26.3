@@ -100,11 +100,19 @@ public final class CreeperBallBehavior {
      * 一是贵（128³ 的实体查询），二是**区块边界上会漏**，漏了就新建一个，
      * 于是头顶的球一闪一闪、还留下残影（作者 2026-10-09 反馈）。</p>
      */
+    private static final java.util.Map<Integer, net.minecraft.resources.ResourceKey<Level>> HEAD_ICON_DIM = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, Integer> HEAD_ICON_IDS =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75F, true) {
                 @Override
                 protected boolean removeEldestEntry(java.util.Map.Entry<java.util.UUID, Integer> eldest) {
-                    return size() > 256;
+                    if (size() > 256) {
+                        Integer oldId = eldest.getValue();
+                        if (oldId != null) {
+                            com.mcmodworkspace.rotationcraft.OrphanDisplayCleanup.schedule(HEAD_ICON_DIM.remove(oldId), oldId);
+                        }
+                        return true;
+                    }
+                    return false;
                 }
             });
 
@@ -557,6 +565,7 @@ public final class CreeperBallBehavior {
             icon = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, level);
             icon.addTag(HEAD_ICON_TAG);
             HEAD_ICON_IDS.put(creeper.getUUID(), icon.getId());
+            HEAD_ICON_DIM.put(icon.getId(), level.dimension());
             // ⚠️ 记下它属于哪只苦力怕 —— 死亡时才能**精确**收掉。
             //    只靠「包围盒就近找」是不行的：苦力怕一死包围盒就不可靠了
             //    （死亡动画会改尺寸，之后实体被移除），于是图标留在原地

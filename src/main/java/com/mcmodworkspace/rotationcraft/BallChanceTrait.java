@@ -65,6 +65,7 @@ public record BallChanceTrait(String id, Mode mode, int traitBit, boolean comboO
     public static final BallChanceTrait SHRIEK = new BallChanceTrait("shriek", Mode.FRACTION_BY_PART, 1 << 18, false);
     public static final BallChanceTrait PIERCE = new BallChanceTrait("pierce", Mode.FRACTION_BY_PART, 1 << 19, false);
     public static final BallChanceTrait TIDAL = new BallChanceTrait("tidal", Mode.FRACTION_BY_PART, 1 << 20, false);
+    public static final BallChanceTrait LOOSE = new BallChanceTrait("loose", Mode.FRACTION_BY_PART, 1 << 21, false);
 
     // ===== 「读 profile 概率字段」类 —— 组合类词条 =====
     //
@@ -79,7 +80,7 @@ public record BallChanceTrait(String id, Mode mode, int traitBit, boolean comboO
     public static final java.util.List<BallChanceTrait> PER_THROW = java.util.List.of(
             KINDNESS, MORPH, CONDUCTION, ILLUMINATE, LENS, MAGIC, MAGIC_RECOVER,
             MAGIC_JACKPOT, GOLD_SHINY, TRANSMUTE, PULSE, MAGNET, MAGNETIC, TRANSPOSE,
-            MONEY, SEAL, SPIKE, SHRIEK, PIERCE, TIDAL,
+            MONEY, SEAL, SPIKE, SHRIEK, PIERCE, TIDAL, LOOSE,
             // 【粘附】正式纳入统一体系（作者 2026-12-06）：享受同一套伪随机保底。
             // ⚠️ 【滋养】不在这一份里 —— 它是在**回收**时按需掷，不是投掷时掷定。
             STICK);

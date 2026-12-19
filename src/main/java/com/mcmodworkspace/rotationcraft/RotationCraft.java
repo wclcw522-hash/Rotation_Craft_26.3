@@ -29,6 +29,8 @@ public class RotationCraft {
         ModCreativeTabs.TABS.register(modEventBus);
         ModMenus.register(modEventBus);
         ModEffects.register(modEventBus);
+        ModSounds.register(modEventBus);
+        modEventBus.addListener(BallChunkTicketManager::onRegisterTicketControllers);
 
         // ===== 配置（作者 2026-12-04 指定）=====
         //

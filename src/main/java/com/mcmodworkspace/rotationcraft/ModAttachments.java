@@ -327,6 +327,40 @@ public final class ModAttachments {
                     .copyOnDeath()
                     .build());
 
+    /**
+     * 区块内的<b>幽灵方块</b>坐标集合（long = BlockPos.asLong）。持久化到区块存档，
+     * 由 {@code GhostBlockManager} 统一读写。
+     */
+    private static final Codec<it.unimi.dsi.fastutil.longs.LongOpenHashSet> GHOST_BLOCK_SET_CODEC =
+            Codec.LONG.listOf().xmap(
+                    list -> {
+                        it.unimi.dsi.fastutil.longs.LongOpenHashSet set =
+                                new it.unimi.dsi.fastutil.longs.LongOpenHashSet(list.size());
+                        for (Long v : list) {
+                            set.add(v.longValue());
+                        }
+                        return set;
+                    },
+                    set -> {
+                        java.util.List<Long> out = new java.util.ArrayList<>(set.size());
+                        for (long v : set) {
+                            out.add(v);
+                        }
+                        return out;
+                    });
+
+    public static final Supplier<AttachmentType<it.unimi.dsi.fastutil.longs.LongOpenHashSet>> GHOST_BLOCKS =
+            ATTACHMENTS.register(
+                    "ghost_blocks",
+                    () -> AttachmentType.builder(() -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet())
+                            .serialize(GHOST_BLOCK_SET_CODEC.fieldOf("ghost_blocks"))
+                            .build());
+
+    /** 湮灭死亡标记（同步到客户端，不随死亡复制，复活后自动归零） */
+    public static final Supplier<AttachmentType<Boolean>> ANNIHILATED = ATTACHMENTS.register(
+            "annihilated",
+            () -> AttachmentType.builder(() -> false).sync(ByteBufCodecs.BOOL).build());
+
     public static void register(IEventBus modEventBus) {
         ATTACHMENTS.register(modEventBus);
     }

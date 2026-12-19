@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import java.util.ArrayList;
 import java.util.List;
@@ -191,7 +192,9 @@ public final class BallFragments {
                     // 第十四批（作者 2026-10-16）—— 一律追加在末尾
                     ModItems.ECHO_BALL.get(),                     // 18 回响
                     // 第十五批（作者 2026-11-27）—— 冰球，同样只在末尾追加
-                    ModItems.ICE_BALL.get());                     // 19 冰
+                    ModItems.ICE_BALL.get(),                     // 19 冰
+                // 第十六批（作者 2026-12-19）—— 逆流球，末尾追加
+                ModItems.INVERT_BALL.get());                  // 20 逆流
         }
         return sourcesCache;
     }
@@ -242,7 +245,9 @@ public final class BallFragments {
                     // 第十四批（下标 18）
                     "回响",
                     // 第十五批（下标 19）
-                    "冰");
+                    "冰",
+                    // 第十六批（下标 20）
+                    "逆流");
 
     /**
      * 组合球<b>内部 id</b> 里用的短名，与 {@link #sources()} <b>同序、同长度</b>。
@@ -258,7 +263,9 @@ public final class BallFragments {
                     // 第十四批（下标 18）
                     "echo",
                     // 第十五批（下标 19）
-                    "ice");
+                    "ice",
+                    // 第十六批（下标 20）
+                    "invert");
 
     /** 这颗球在 {@link #sources()} 里的下标；不属于其中就返回 -1（雪球会走到这里） */
     public static int indexOf(Item ball) {
@@ -1050,6 +1057,9 @@ public final class BallFragments {
         ItemStack stack = new ItemStack(ModItems.COMBO_BALL.get());
         stack.set(ModComponents.COMBO_SOURCES.get(), formatIndexes(indexes));
         writeComboSlots(stack, indexes);
+        if (BallBehavior.profileFor(stack).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            stack.set(DataComponents.MAX_STACK_SIZE, 1);
+        }
         return stack;
     }
 
@@ -1097,6 +1107,9 @@ public final class BallFragments {
     public static void ensureComboSlots(ItemStack stack) {
         if (stack.isEmpty() || !(stack.getItem() instanceof ComboBallItem)) {
             return;
+        }
+        if (BallBehavior.profileFor(stack).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            stack.set(DataComponents.MAX_STACK_SIZE, 1);
         }
         // 齐了就别动 —— 这是热路径上的快速返回
         if (stack.has(ModComponents.COMBO_SLOT_1.get())

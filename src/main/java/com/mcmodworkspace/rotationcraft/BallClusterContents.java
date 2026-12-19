@@ -326,6 +326,10 @@ public final class BallClusterContents {
         if (ball == null || ball.isEmpty() || this.isEmpty()) {
             return false;
         }
+        if (ball.getMaxStackSize() <= 1
+                || BallBehavior.profileFor(ball).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return false;
+        }
         if (BallClusterTier.of(ball) != this.tier()) {
             return false;
         }
@@ -366,6 +370,8 @@ public final class BallClusterContents {
     /** 塞球（按 count 拆颗）；装不下 / 种类或档位不符时原样返回 this */
     public BallClusterContents withAdded(ItemStack ball) {
         if (ball == null || ball.isEmpty() || this.toughness.length >= MAX_BALLS
+                || ball.getMaxStackSize() <= 1
+                || BallBehavior.profileFor(ball).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)
                 || BallClusterItem.isCluster(ball)
                 || BallPouchItem.isPouch(ball)
                 || !BallAmmo.isBall(ball)) {

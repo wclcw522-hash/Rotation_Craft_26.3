@@ -129,7 +129,7 @@ public class MoneyEffect extends MobEffect {
         if (!victim.hasEffect(ModEffects.MONEY)) {
             return;
         }
-        if (victim.getRandom().nextFloat() >= Config.moneyDropChance()) {
+        if (!RotationCraftDebug.isDebugMode() && victim.getRandom().nextFloat() >= Config.moneyDropChance()) {
             return;
         }
 

@@ -43,6 +43,14 @@ public class BallItem extends Item {
         super(properties);
     }
 
+    @Override
+    public int getMaxStackSize(ItemStack stack) {
+        if (BallBehavior.profileFor(stack).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return 1;
+        }
+        return super.getMaxStackSize(stack);
+    }
+
     /**
      * 洗掉弩留下的 {@code intangible_projectile}（「不可回收」）标记。
      *

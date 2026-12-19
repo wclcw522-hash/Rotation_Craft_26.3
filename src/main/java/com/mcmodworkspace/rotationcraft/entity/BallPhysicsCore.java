@@ -1,5 +1,8 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.TimeRecordBuffer;
+import java.util.UUID;
+
 import com.mcmodworkspace.rotationcraft.BallDispenserBehavior;
 import com.mcmodworkspace.rotationcraft.BallGroundLogic;
 import com.mcmodworkspace.rotationcraft.ProjectileDamageLogic;
@@ -100,6 +103,353 @@ import java.util.List;
  */
 public class BallPhysicsCore extends ThrowableItemProjectile {
 
+    /** 虚影复刻产生的弹射物（作者 2026-12-18）：半透明 / 不可拾取 / 无掉落。 */
+    private boolean phantomOwned;
+    /** 逆虚影射出的弹射物：背刺无视正面盾牌格挡。 */
+    private boolean phantomBackstab;
+
+    public boolean isPhantomOwned() {
+        return this.phantomOwned;
+    }
+
+    public void setPhantomOwned(boolean phantomOwned) {
+        this.phantomOwned = phantomOwned;
+    }
+
+    public boolean isPhantomBackstab() {
+        return this.phantomBackstab;
+    }
+
+    public void setPhantomBackstab(boolean phantomBackstab) {
+        this.phantomBackstab = phantomBackstab;
+    }
+
+    /** 虚影弹射物「精确轨迹回放」驱动模式（1.2.3.58）：位置完全由所属虚影每刻推送 */
+    private boolean phantomReplay;
+    private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap phantomHitCooldowns =
+            new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+
+    private final java.util.List<Vec3> shriekPathPoints = new java.util.ArrayList<>();
+    private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap phantomShriekPathCooldowns =
+            new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+    private int lastPhantomImpactBurstTick = -100;
+    private Vec3 lastPhantomStepDir = null;
+    private int phantomHitsUsed = 0;
+    private int phantomMaxHits = 1;
+
+    /** 虚影回放统一合法目标过滤：与真实球 canHitEntity 的口径保持一致 */
+    public static boolean isValidPhantomTarget(Entity entity, Entity owner) {
+        if (!(entity instanceof LivingEntity le)) {
+            return false;
+        }
+        if (!le.isAlive() || le.isRemoved() || le.isSpectator() || !le.isAttackable()) {
+            return false;
+        }
+        if (owner != null && le.getUUID().equals(owner.getUUID())) {
+            return false;
+        }
+        if (BallExtraTraits.isSummonedBee(le)) {
+            return false;
+        }
+        if (entity instanceof com.mcmodworkspace.rotationcraft.entity.TimePhantomEntity) {
+            return false;
+        }
+        if (entity.entityTags().contains("rc_phantom_proj")) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 按录制到的命中数设置本趟虚影回放的最大实体命中上限 */
+    public void setPhantomRecordedHitCount(int count) {
+        this.phantomMaxHits = com.mcmodworkspace.rotationcraft.TimeInvertLogic.phantomMaxEntityHits(
+                this.isTough(), this.getPierceLevel(), count);
+    }
+
+    public void recordShriekPathPoint(Vec3 p) {
+        if (p == null) {
+            return;
+        }
+        if (shriekPathPoints.size() >= 64) {
+            return;
+        }
+        shriekPathPoints.add(p);
+    }
+
+    public java.util.List<Vec3> consumeShriekPathPoints() {
+        if (shriekPathPoints.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        java.util.List<Vec3> out = new java.util.ArrayList<>(shriekPathPoints);
+        shriekPathPoints.clear();
+        return out;
+    }
+
+    public int getFiredTraitsBits() {
+        if (!this.traitsRolled) {
+            this.rollTraitsOnce();
+        }
+        return this.entityData.get(FIRED_TRAITS);
+    }
+
+    public void copyFiredTraitsFrom(int bits) {
+        this.traitsRolled = true;
+        this.entityData.set(FIRED_TRAITS, bits);
+    }
+
+    public float getHeatValue() {
+        return this.heat;
+    }
+
+    public void setHeatValue(float heat) {
+        this.heat = heat;
+    }
+
+    public void setTidalSurge(boolean on) {
+        this.entityData.set(TIDAL_SURGE, on);
+    }
+
+    public void resetPhantomReplayState() {
+        this.phantomHitsUsed = 0;
+        this.phantomHitCooldowns.clear();
+        this.phantomShriekPathCooldowns.clear();
+        this.lastPhantomImpactBurstTick = -100;
+        this.lastPhantomStepDir = null;
+        if (this.profile().wisdom() > 0) {
+            this.wisdomUsesLeft = this.profile().wisdom();
+        }
+    }
+
+    private void tickPhantomPathEffects(ServerLevel level, Vec3 prevPos, Vec3 nextPos) {
+        if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE)
+                && this.traitFired(TRAIT_ILLUMINATE)) {
+            BallIlluminate.tick(level, nextPos, this.getOwner());
+            this.redstoneTrailTick();
+        }
+        if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_LENS)
+                && this.traitFired(TRAIT_LENS)) {
+            BallLens.tick(level, nextPos);
+        }
+        if (this.profile().hasSense()) {
+            BallHeatHelper.prospectingTick(this);
+        }
+        if (this.profile().hasMolten()) {
+            this.moltenParticlesTick();
+        }
+        if (this.profile().hasMagnet() && this.traitFired(TRAIT_MAGNET)) {
+            BallHeatHelper.magnetItemsTick(this, level, prevPos);
+            if (this.tickCount % 5 == 0) {
+                BallHeatHelper.magnetEntitiesTick(this, level);
+            }
+        }
+        if (this.traitFired(TRAIT_SHRIEK) && prevPos.distanceToSqr(nextPos) > 1.0E-4D) {
+            BallExtraTraits.shriekPathOnly(this, level, this.traitFired(TRAIT_PIERCE),
+                    prevPos, nextPos, this.phantomShriekPathCooldowns, this.tickCount);
+        }
+        if (this.profile().tidalSurge() && this.traitFired(TRAIT_TIDAL)) {
+            this.setTidalSurge(this.isInWater());
+        }
+    }
+
+    private void triggerPhantomImpactEffects(ServerLevel level, Vec3 hitPos, Vec3 moveDelta, boolean isEntityHit) {
+        if (BallBehavior.isGoldShiny(this.getItem())) {
+            this.refreshGoldLureWindow();
+        }
+        if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_PULSE) && this.traitFired(TRAIT_PULSE)) {
+            RedstonePulse.detonate(level, hitPos);
+        }
+        if (!isEntityHit && this.traitFired(TRAIT_SPIKE)) {
+            BallExtraTraits.shootSpikes(level, hitPos, moveDelta, this.getOwner(), this.piercesArmor());
+        }
+        if (this.traitFired(TRAIT_SHRIEK) && this.tickCount - this.lastPhantomImpactBurstTick >= 4) {
+            this.lastPhantomImpactBurstTick = this.tickCount;
+            BallExtraTraits.shriekImpactOnly(this, level, hitPos, this.traitFired(TRAIT_PIERCE), null);
+        }
+    }
+
+    public void setPhantomReplay(boolean v) {
+        this.phantomReplay = v;
+        this.entityData.set(PHANTOM_REPLAY, v);
+    }
+
+    public boolean isPhantomReplay() {
+        return this.phantomReplay || this.entityData.get(PHANTOM_REPLAY);
+    }
+
+    /** 虚影回放的回落速度（步进速度过小时用） */
+    private double phantomFallbackSpeed;
+
+    public void setPhantomFallbackSpeed(double v) {
+        this.phantomFallbackSpeed = v;
+    }
+
+    /**
+     * 虚影弹射物逐刻推进：由所属虚影按录制的真实轨迹推送下一位置，并沿线段扫掠命中
+     * （冷却 10 刻防止一帧多次命中；绝不碎裂、绝不掉物、绝不可拾取）。
+     */
+    public void stepPhantomReplay(ServerLevel level, Vec3 nextPos, boolean backstab) {
+        this.stepPhantomReplay(level, nextPos, backstab, false, null, null, false);
+    }
+
+    public void stepPhantomReplay(ServerLevel level, Vec3 nextPos, boolean backstab, boolean allowZeroStepHit) {
+        this.stepPhantomReplay(level, nextPos, backstab, allowZeroStepHit, null, null, false);
+    }
+
+    public void stepPhantomReplay(ServerLevel level, Vec3 nextPos, boolean backstab,
+                                  boolean allowZeroStepHit,
+                                  java.util.List<TimeRecordBuffer.RecordedProjectile.RecordedHit> tickHits,
+                                  java.util.List<TimeRecordBuffer.RecordedProjectile.RecordedImpact> tickImpacts,
+                                  boolean isEndpointTick) {
+        Vec3 prevPos = this.position();
+        Vec3 delta = nextPos.subtract(prevPos);
+        double stepSpeed = delta.length();
+        this.setDeltaMovement(delta);
+        this.setPos(nextPos.x, nextPos.y, nextPos.z);
+        this.setPhantomBackstab(backstab);
+        this.rollTraitsOnce();
+        if (this.wisdomUsesLeft < 0 && this.profile().wisdom() > 0) {
+            this.wisdomUsesLeft = this.profile().wisdom();
+        }
+        boolean hasHits = tickHits != null && !tickHits.isEmpty();
+        boolean hasImpacts = tickImpacts != null && !tickImpacts.isEmpty();
+        if (!com.mcmodworkspace.rotationcraft.TimeInvertLogic.phantomShouldSweep(stepSpeed, allowZeroStepHit)
+                && !hasHits && !hasImpacts) {
+            return;
+        }
+        // 1) 路径段
+        if (stepSpeed > 1.0E-4D || allowZeroStepHit || hasHits || hasImpacts) {
+            this.tickPhantomPathEffects(level, prevPos, nextPos);
+        }
+        // 2) 撞击 / 拐点 / 终点段
+        boolean blockImpactHandled = false;
+        if (tickImpacts != null) {
+            for (TimeRecordBuffer.RecordedProjectile.RecordedImpact im : tickImpacts) {
+                if (im == null || im.entityHit) {
+                    continue;
+                }
+                Vec3 ip = new Vec3(im.x, im.y, im.z);
+                this.triggerPhantomImpactEffects(level, ip, delta, false);
+                blockImpactHandled = true;
+            }
+        }
+        boolean corner = this.lastPhantomStepDir != null
+                && com.mcmodworkspace.rotationcraft.TimeInvertLogic.isTrajectoryCorner(
+                        this.lastPhantomStepDir.x, this.lastPhantomStepDir.y, this.lastPhantomStepDir.z,
+                        delta.x, delta.y, delta.z);
+        if (!blockImpactHandled && (allowZeroStepHit || corner || isEndpointTick)) {
+            Vec3 ip = (corner && !isEndpointTick) ? prevPos : nextPos;
+            this.triggerPhantomImpactEffects(level, ip, delta, false);
+        }
+        if (stepSpeed >= 0.02D) {
+            this.lastPhantomStepDir = delta;
+        }
+        // 3) 实体命中双保险 + 穿透额度上限
+        int maxHits = Math.max(this.phantomMaxHits,
+                com.mcmodworkspace.rotationcraft.TimeInvertLogic.phantomMaxEntityHits(
+                        this.isTough(), this.getPierceLevel(),
+                        tickHits != null ? tickHits.size() : 0));
+        java.util.Set<UUID> hitTargetsThisStep = new java.util.HashSet<>();
+        double hitRadius = Math.max(0.45D, this.getBbWidth() * 0.5D + 0.25D);
+        AABB sweep = new AABB(prevPos, nextPos).inflate(hitRadius + 0.5D);
+        Entity owner = this.getOwner();
+        java.util.List<LivingEntity> sweepHits = new java.util.ArrayList<>();
+        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, sweep,
+                e -> isValidPhantomTarget(e, owner))) {
+            AABB expanded = target.getBoundingBox().inflate(hitRadius);
+            boolean hit = expanded.contains(prevPos) || expanded.contains(nextPos)
+                    || expanded.clip(prevPos, nextPos).isPresent();
+            if (hit) {
+                sweepHits.add(target);
+            }
+        }
+        // 按与 prevPos 的距离平方从近到远排序（贴近真实飞行顺序）
+        sweepHits.sort(java.util.Comparator.comparingDouble(t -> t.distanceToSqr(prevPos)));
+        for (LivingEntity target : sweepHits) {
+            if (this.phantomHitsUsed >= maxHits) {
+                break;
+            }
+            int until = this.phantomHitCooldowns.getOrDefault(target.getId(), 0);
+            if (this.tickCount < until) {
+                continue;
+            }
+            this.phantomHitCooldowns.put(target.getId(), this.tickCount + 10);
+            this.phantomHitsUsed++;
+            hitTargetsThisStep.add(target.getUUID());
+            target.setInvulnerableTime(0);
+            Vec3 preVel = target.getDeltaMovement();
+            int preHurt = target.hurtTime;
+            this.onHitEntity(new EntityHitResult(target, target.getBoundingBox().getCenter()));
+            this.triggerPhantomImpactEffects(level, target.getBoundingBox().getCenter(), delta, true);
+            if (backstab && target.isAlive() && !target.isRemoved()
+                    && (target.hurtTime > preHurt || !target.getDeltaMovement().equals(preVel))) {
+                double sign = com.mcmodworkspace.rotationcraft.TimeInvertLogic.knockbackDirectionSign(true);
+                target.setDeltaMovement(preVel);
+                target.knockback(0.35D, sign * delta.x, sign * delta.z,
+                        level.damageSources().generic(), 0.0F);
+                target.syncVelocity = true;
+            }
+        }
+        // 第二重：实录因果补位（目标仍在 6 格内则补打，否则在原记录点放范围效果）
+        java.util.List<UUID> recordedIds = new java.util.ArrayList<>();
+        java.util.Map<UUID, Vec3> recordedPos = new java.util.HashMap<>();
+        if (tickHits != null) {
+            for (TimeRecordBuffer.RecordedProjectile.RecordedHit h : tickHits) {
+                if (h != null && h.targetId != null && !recordedIds.contains(h.targetId)) {
+                    recordedIds.add(h.targetId);
+                }
+                if (h != null && h.targetId != null) {
+                    recordedPos.putIfAbsent(h.targetId, new Vec3(h.x, h.y, h.z));
+                }
+            }
+        }
+        if (tickImpacts != null) {
+            for (TimeRecordBuffer.RecordedProjectile.RecordedImpact im : tickImpacts) {
+                if (im != null && im.entityHit && im.targetId != null) {
+                    if (!recordedIds.contains(im.targetId)) {
+                        recordedIds.add(im.targetId);
+                    }
+                    recordedPos.putIfAbsent(im.targetId, new Vec3(im.x, im.y, im.z));
+                }
+            }
+        }
+        for (UUID tid : recordedIds) {
+            if (this.phantomHitsUsed >= maxHits) {
+                break;
+            }
+            if (tid == null || hitTargetsThisStep.contains(tid)) {
+                continue;
+            }
+            Entity e = level.getEntity(tid);
+            Vec3 rp = recordedPos.getOrDefault(tid, nextPos);
+            if (e instanceof LivingEntity target && isValidPhantomTarget(target, owner)) {
+                double d2 = Math.min(target.position().distanceToSqr(this.position()),
+                        target.position().distanceToSqr(rp));
+                if (com.mcmodworkspace.rotationcraft.TimeInvertLogic.isRecordedTargetWithinRange(d2, 6.0D)) {
+                    int until = this.phantomHitCooldowns.getOrDefault(target.getId(), 0);
+                    if (this.tickCount >= until) {
+                        this.phantomHitCooldowns.put(target.getId(), this.tickCount + 10);
+                        this.phantomHitsUsed++;
+                        hitTargetsThisStep.add(tid);
+                        target.setInvulnerableTime(0);
+                        Vec3 preVel = target.getDeltaMovement();
+                        int preHurt = target.hurtTime;
+                        this.onHitEntity(new EntityHitResult(target, target.getBoundingBox().getCenter()));
+                        this.triggerPhantomImpactEffects(level, target.getBoundingBox().getCenter(), delta, true);
+                        if (backstab && target.isAlive() && !target.isRemoved()
+                                && (target.hurtTime > preHurt || !target.getDeltaMovement().equals(preVel))) {
+                            double sign = com.mcmodworkspace.rotationcraft.TimeInvertLogic.knockbackDirectionSign(true);
+                            target.setDeltaMovement(preVel);
+                            target.knockback(0.35D, sign * delta.x, sign * delta.z,
+                                    level.damageSources().generic(), 0.0F);
+                            target.syncVelocity = true;
+                        }
+                        continue;
+                    }
+                }
+            }
+            this.triggerPhantomImpactEffects(level, rp, delta, false);
+        }
+    }
     // ⚠️ 必须是 INT，不能是 BYTE（作者 2026-12-06 指出的溢出坑）：
     //    (byte) 999 == -25，回响球的【穿透 999】会直接变成负数穿不动，
     //    组合球拆出来的 499 / 249 同理。穿透额度是「次数」，天然是无界整数。
@@ -125,6 +475,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     private static final EntityDataAccessor<Integer> FIRED_TRAITS =
             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.INT);
+
+    /** 虚影弹射物：位置由服务端虚影逐刻推送，客户端不跑本地物理 */
+    private static final EntityDataAccessor<Boolean> PHANTOM_REPLAY =
+            SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.BOOLEAN);
 
     /** 判定为静止的速度平方阈值（约 0.03 格/刻） */
     static final double SETTLE_SPEED_SQR = 0.0009D;
@@ -223,6 +577,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 【潮涌】潮汐球 —— 入水后不受重力、速度 ×3，并环绕激流纹理 */
     public static final int TRAIT_TIDAL = 1 << 20;
+    /** 【松散】—— 有概率回收材料（仅圆石球携带） */
+    public static final int TRAIT_LOOSE = 1 << 21;
 
     /**
      * 这一颗球允不允许触发「<b>主球专属</b>」的效果。
@@ -288,6 +644,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 return profile.hasFlag(BallBehavior.BallProfile.FLAG_PIERCE);
             case TRAIT_TIDAL:
                 return profile.tidalSurge();
+            case TRAIT_LOOSE:
+                return profile.hasFlag(BallBehavior.BallProfile.FLAG_LOOSE);
             default:
                 return false;
         }
@@ -366,7 +724,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 每趟投掷**只判一次**：把球带着的每个特性各掷一次，
      * 每个特性用它**自己的概率**、并享受**它自己的保底计数**。
      */
-    private void rollTraitsOnce() {
+    protected void rollTraitsOnce() {
         if (this.traitsRolled) {
             return;
         }
@@ -1470,11 +1828,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (now.equals(this.ticketChunk)) {
             return; // 还在同一块里，不用动
         }
-        this.releaseLoadTicket(level);
-        // 激进：不用票据那套分级，直接强制加载这一格。
-        // setChunkForced 是原版最硬的加载手段，只作用一个区块 ——
-        // 比票据半径 1 的 3×3 还省，更不会在外面刷怪。
-        level.setChunkForced(now.x(), now.z(), true);
+        Entity owner = this.getOwner();
+        UUID ownerUuid = owner != null ? owner.getUUID() : null;
+        com.mcmodworkspace.rotationcraft.BallChunkTicketManager.updateTicket(
+                level, this.getUUID(), ownerUuid, now);
         this.ticketChunk = now;
     }
 
@@ -1482,11 +1839,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 释放强制加载。回归结束、或者球被移除时都要调 ——
      * 否则那一格会永久留在 forcedchunks 里，变成实打实的泄漏。
      */
-    private void releaseLoadTicket(ServerLevel level) {
-        if (this.ticketChunk == null) {
-            return;
-        }
-        level.setChunkForced(this.ticketChunk.x(), this.ticketChunk.z(), false);
+    void releaseLoadTicket(ServerLevel level) {
+        com.mcmodworkspace.rotationcraft.BallChunkTicketManager.releaseTicket(level, this.getUUID());
         this.ticketChunk = null;
     }
 
@@ -1692,6 +2046,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         builder.define(ROLLING, false);
         builder.define(TIDAL_SURGE, false);
         builder.define(FIRED_TRAITS, 0);
+        builder.define(PHANTOM_REPLAY, false);
     }
 
     @Override
@@ -1716,6 +2071,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     @Override
     protected boolean canHitEntity(Entity target) {
+        if (target instanceof LivingEntity protectedTarget
+                && this.level() instanceof net.minecraft.server.level.ServerLevel guardLevel
+                && !com.mcmodworkspace.rotationcraft.ServerProtectionGuard.canHarmOrAffectLiving(
+                        guardLevel, this, protectedTarget, false)) {
+            return false;
+        }
         // 作者 2026-12-16：出手前 2 刻只豁免与发射者自己碰撞，不豁免其他目标
         if (ProjectileDamageLogic.spawnGraceBlocksHit(this.tickCount, target == this.getOwner())) {
             return false;
@@ -1799,11 +2160,22 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     protected static final java.util.Map<net.minecraft.resources.ResourceKey<Level>, Long> BALL_CAP_LAST_CHECK =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** 发射器用：当前维度球数量是否已达上限 */
+    public static boolean isBallCapExceeded(ServerLevel level) {
+        if (level == null) {
+            return true;
+        }
+        return level.getEntitiesOfClass(BallProjectile.class, WHOLE_LEVEL_BOX).size() >= Config.ballCap();
+    }
+
     protected static void enforceBallCap(net.minecraft.server.level.ServerLevel server) {
         java.util.List<BallProjectile> all =
                 server.getEntitiesOfClass(BallProjectile.class, WHOLE_LEVEL_BOX)
                         .stream()
-                        .filter(b -> !(b instanceof FlailHeadEntity))
+                        .filter(b -> !(b instanceof FlailHeadEntity)
+                && !com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(b.getUUID())
+                && !b.isMultishotSide()
+                && !b.isPhantomReplay())
                         .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
         int overflow = all.size() - Config.ballCap();
         if (overflow <= 0) {
@@ -1878,6 +2250,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 而不是直接读 {@code getDeltaMovement()}。</p>
      */
     public double effectiveSpeed() {
+        if (this.isPhantomReplay()) {
+            return com.mcmodworkspace.rotationcraft.TimeInvertLogic.phantomEffectiveSpeed(
+                    this.getDeltaMovement().length(), this.phantomFallbackSpeed,
+                    this.profile().physicalVelocity());
+        }
         if (this.shriekFired && !this.shriekDone) {
             return SHRIEK_EQUIVALENT_SPEED;
         }
@@ -1964,6 +2341,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     @Override
     public void tick() {
+        if (this.isPhantomReplay()) {
+            if (!this.level().isClientSide()) {
+                this.rollTraitsOnce();
+            }
+            this.setGlowingTag(true);
+            this.tickCount++;
+            return;
+        }
         // 隐藏血量的受击冷却（作者 2026-12-08）—— 这里只管递减，真正的判定在 hurtServer 里
         if (this.hiddenHpHurtCooldown > 0) {
             this.hiddenHpHurtCooldown--;
@@ -2169,7 +2554,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //
         // 判据是 returnToOwner（= 武器带空气动力球附魔），普通球不参与，不浪费加载。
         if (this.returnToOwner && this.level() instanceof ServerLevel ticketLevel) {
-            this.updateLoadTicket(ticketLevel);
+            Entity ticketOwner = this.getOwner();
+            boolean ownerValid = ticketOwner instanceof LivingEntity ticketLiving
+                    && ticketLiving.isAlive() && ticketLiving.level() == this.level();
+            if (ownerValid || (!this.multishotSide && this.homingBack)) {
+                this.updateLoadTicket(ticketLevel);
+            } else {
+                this.releaseLoadTicket(ticketLevel);
+            }
         }
 
         // 记下这一 tick 开始时的状态，super.tick() 之后要用它补位移
@@ -2683,6 +3075,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 for (int by = minBy; by <= maxBy; by++) {
                     final int by0 = by;
                     cursor.set(bx, by, bz);
+                if (!this.level().isLoaded(cursor)) { continue; }
                     BlockState state = this.level().getBlockState(cursor);
                     if (state.isAir()) {
                         continue;
@@ -2902,6 +3295,16 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (this.level().isClientSide() || !this.isAlive() || this.multishotSide) {
             return InteractionResult.PASS;
         }
+        if (com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(this.getUUID())) {
+            if (player instanceof net.minecraft.server.level.ServerPlayer sp
+                    && com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBallOf(sp, this.getUUID())) {
+                com.mcmodworkspace.rotationcraft.TimeInvertManager.exitInvert(sp);
+            }
+            return InteractionResult.SUCCESS;
+        }
+        if (this.phantomOwned) {
+            return InteractionResult.PASS;
+        }
 
         if (this.isSettled()) {
             // 地上的球：作者指定「主手副手都空着」才能捡 ——
@@ -2963,6 +3366,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 交给 {@link BallPouchHelper#giveToPlayer} 统一处理。</p>
      */
     private void giveTo(Player player) {
+        if (com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(this.getUUID())) {
+            return;
+        }
         ItemStack stack = this.getItem().copy();
         // 洗掉弩留下的「不可回收」标记，否则捡回来的球与普通球叠不到一起
         BallItem.stripIntangible(stack);
@@ -3029,6 +3435,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    多重射击一次射出 2~3 颗，若每颗都换一次，掷出者会被连丢三次。
         //    见 primaryOnlyEffectAllowed() —— 其余效果在附属弹上照常生效。
         if (this.primaryOnlyEffectAllowed()
+                && !this.isPhantomOwned()
                 && this.profile().transpose() && this.traitFired(TRAIT_TRANSPOSE)
                 && this.level() instanceof ServerLevel swapLevel) {
             Entity ballOwner = this.getOwner();
@@ -3039,6 +3446,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                     && hitEntity instanceof LivingEntity target
                     && target != shooter
                     && target.isAlive()
+                    && (!(target instanceof net.minecraft.server.level.ServerPlayer)
+                            || (com.mcmodworkspace.rotationcraft.Config.allowTransposePlayers()
+                                    && com.mcmodworkspace.rotationcraft.ServerProtectionGuard.canHarmOrAffectLiving(
+                                            swapLevel, this, target, false)))
                     && shooter.level() == target.level()) {
                 double shooterX = shooter.getX();
                 double shooterY = shooter.getY();
@@ -3089,6 +3500,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    排在伤害结算之前，才能做到「拦截时不掉血」。
         if (this instanceof BallProjectile dogBall
                 && !(this instanceof FlailHeadEntity)
+                && !this.isPhantomOwned()
                 && entity instanceof net.minecraft.world.entity.animal.wolf.Wolf wolf
                 && com.mcmodworkspace.rotationcraft.DogBallBehavior.tryIntercept(wolf, dogBall)) {
             this.interceptedByDog = true;
@@ -3099,6 +3511,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 只有**球**会被怪接住；锤头是另一个实体类型，不参与（作者 2026-10-20）
         if (this instanceof BallProjectile selfBall
                 && !(this instanceof FlailHeadEntity)
+                && !this.isPhantomOwned()
                 && entity instanceof Mob mob && BallMobAI.tryCatchBall(mob, selfBall)) {
             RotationCraft.LOGGER.debug("[ball][伤害] 早退：{} 接住了球（Mob 接球），不结算伤害", mob.getName().getString());
             return;
@@ -3132,7 +3545,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                         this.getOwner() instanceof net.minecraft.world.entity.monster.Enemy,
                         other.getName().getString(),
                         other instanceof net.minecraft.world.entity.monster.Enemy);
-                this.bounceOffEntity(other);
+                if (!this.isPhantomReplay()) {
+                    this.bounceOffEntity(other);
+                }
                 this.friendlyBounced = true;   // 见 onHit：别让二次 bounceBack 覆盖它
                 return;
             }
@@ -3201,7 +3616,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             //    否则坚固球黏在同一个怪身上会连刷 3 次，成就白送。
             // ⚠️ 清零有三处：撞地面（onHit 的 BLOCK 分支）、进入静止态（setSettled）、
             //    以及本字段本身就是「落地前」的语义。
-            if (hurt && entity instanceof LivingEntity) {
+            if (hurt && !this.isPhantomOwned() && entity instanceof LivingEntity) {
                 this.airborneBounceEntityHits++;
                 if (this.airborneBounceEntityHits >= 3
                         && this.getOwner() instanceof net.minecraft.server.level.ServerPlayer sweeper) {
@@ -3210,7 +3625,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             }
 
             // ===== 两个「被打」成就（都在确认真的掉了血之后才发）=====
-            if (hurt && entity instanceof Player victim) {
+            if (hurt && !this.isPhantomOwned() && entity instanceof Player victim) {
                 // 「你咋也有？」：被**怪物**用球击中（玩家之间互扔不算）
                 if (this.getOwner() instanceof Mob) {
                     ModAdvancements.award(victim, ModAdvancements.HURT_BY_MOB_BALL);
@@ -3293,7 +3708,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
             // 【封印】符箓球：封玩家快捷栏 / 封怪物攻击并打掉它手里的球
             if (this.traitFired(TRAIT_SEAL)
-                    && entity instanceof LivingEntity sealTarget) {
+                    && entity instanceof LivingEntity sealTarget
+                    && (!(sealTarget instanceof net.minecraft.server.level.ServerPlayer)
+                            || (com.mcmodworkspace.rotationcraft.Config.allowSealPlayers()
+                                    && com.mcmodworkspace.rotationcraft.ServerProtectionGuard.canHarmOrAffectLiving(
+                                            serverLevel, this, sealTarget, false)))) {
                 BallExtraTraits.seal(serverLevel, sealTarget, this.getOwner());
             }
 
@@ -3612,35 +4031,62 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @param face 撞到的方块面；没撞到传 {@code null}
      */
     public void shriekLand(Vec3 end, @Nullable Direction face) {
-        // 这一趟尖啸到此收尾 —— 主 tick 不再沿路径画音波（否则球回家路上会一直挂着特效）。
+        this.shriekLand(end, face, this.getDeltaMovement());
+    }
+
+    /**
+     * 【尖啸】落点（作者 2026-12-18 加固）：先按碰撞面法线 / 入射反方向求出<b>完全无碰撞</b>的安全落点，
+     * 弹射分支直接 reflectVelocity + applyBounce（不再调 bounceOff 重复推第二次）。
+     */
+    public void shriekLand(Vec3 end, @Nullable Direction face, Vec3 incomingDir) {
         this.shriekDone = true;
-        this.setPos(end.x, end.y, end.z);
+        Vec3 safePos = this.resolveSafeContactPos(end, face, incomingDir);
+        this.setPos(safePos.x, safePos.y, safePos.z);
         if (face != null && this.getBounce() > 0) {
-            this.bounceOff(face);
+            this.applyBounce(this.reflectVelocity(this.getDeltaMovement(), face), face == Direction.UP);
             return;
         }
         this.setDeltaMovement(Vec3.ZERO);
     }
 
-    /** 撞方块反弹：先沿碰撞面法线推离，再做镜面反射，最后按弹射衰减（只有撞地面才允许转入滚动） */
-    private void bounceOff(Direction face) {
-        Vec3 vel = this.getDeltaMovement();
+    /**
+     * 安全退墙（作者 2026-12-18）：从碰撞落点 / 撞面法线 / 入射方向生成候选点，
+     * 取第一个整颗球碰撞箱完全无碰撞的位置；全部仍碰撞才兜底返回第 0 个候选。
+     */
+    private Vec3 resolveSafeContactPos(Vec3 impact, @Nullable Direction face, Vec3 incomingDir) {
+        EntityDimensions dims = this.getDimensions(this.getPose());
+        int sx = face != null ? face.getStepX() : 0;
+        int sy = face != null ? face.getStepY() : 0;
+        int sz = face != null ? face.getStepZ() : 0;
+        List<double[]> candidates = BallGroundLogic.contactSafeCandidates(
+                impact.x, impact.y, impact.z,
+                incomingDir.x, incomingDir.y, incomingDir.z,
+                sx, sy, sz,
+                dims.width(), dims.height(), SURFACE_PUSH);
+        for (double[] cand : candidates) {
+            if (!this.level().noCollision(this, dims.makeBoundingBox(cand[0], cand[1], cand[2]))) {
+                return new Vec3(cand[0], cand[1], cand[2]);
+            }
+        }
+        double[] fallback = candidates.get(0);
+        return new Vec3(fallback[0], fallback[1], fallback[2]);
+    }
+
+    /** 撞面镜面反射速度 */
+    private Vec3 reflectVelocity(Vec3 vel, Direction face) {
         double nx = face.getStepX();
         double ny = face.getStepY();
         double nz = face.getStepZ();
         double dot = vel.x * nx + vel.y * ny + vel.z * nz;
+        return new Vec3(vel.x - 2.0D * dot * nx, vel.y - 2.0D * dot * ny, vel.z - 2.0D * dot * nz);
+    }
 
-        // 撞天花板（DOWN）时推离距离要算上整个碰撞箱高度，防止球嵌进天花板；
-        // 撞地面（UP）与四个水平面维持 SURFACE_PUSH
-        double pushY = face == Direction.DOWN ? -(this.getBbHeight() + SURFACE_PUSH) : ny * SURFACE_PUSH;
-        this.setPos(this.getX() + nx * SURFACE_PUSH,
-                this.getY() + pushY,
-                this.getZ() + nz * SURFACE_PUSH);
-
-        this.applyBounce(new Vec3(
-                vel.x - 2.0D * dot * nx,
-                vel.y - 2.0D * dot * ny,
-                vel.z - 2.0D * dot * nz), face == Direction.UP);
+    /** 撞方块反弹：按统一安全退墙落位后做镜面反射（只有撞地面才允许转入滚动） */
+    private void bounceOff(Direction face) {
+        Vec3 vel = this.getDeltaMovement();
+        Vec3 safePos = this.resolveSafeContactPos(this.position(), face, vel);
+        this.setPos(safePos.x, safePos.y, safePos.z);
+        this.applyBounce(this.reflectVelocity(vel, face), face == Direction.UP);
     }
 
     /** 撞实体反弹：水平速度反向，竖直分量保留（绝不转入滚动） */
@@ -4715,6 +5161,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
         if (level.isInWorldBounds(pos) && level.isLoaded(pos)
                 && level.getBlockState(pos).canBeReplaced()
+                && com.mcmodworkspace.rotationcraft.Config.allowMorphBlockPlacement()
+                && com.mcmodworkspace.rotationcraft.ServerProtectionGuard.canPlaceOrModifyBlock(
+                        level, pos, this.getOwner(), false)
                 && level.setBlockAndUpdate(pos, target)) {
             // 原地变成方块
             level.playSound(null, pos, target.getSoundType().getPlaceSound(),
@@ -4736,6 +5185,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (this.level().isClientSide()) {
             return;
         }
+        this.rollTraitsOnce();
 
         // 【尖刺】滴水石球：规格里的「破碎」那一档 —— 碎掉之前最后射一圈锥子。
         // 用球当时的最终速度当基准（速度接近 0 时 shootSpikes 内部会退化成竖直方向）。
@@ -4767,7 +5217,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.level().playSound(null, this.getX(), this.getY(), this.getZ(),
                 sound.resolveBreakSound(), SoundSource.NEUTRAL, 0.8F * sound.volume(), 1.2F);
 
-        if (!this.multishotSide && this.level() instanceof ServerLevel serverLevel) {
+        if (!this.multishotSide && !this.phantomOwned && this.level() instanceof ServerLevel serverLevel) {
             // 掉落：<b>只走</b> {@code BallShatterDrops} —— 从该球自己的工作台配方里
             // 无放回抽原料（作者 2026-12-07 修「双倍掉落」刷资源漏洞）。
             //
@@ -4786,7 +5236,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             // 概率：抽 2 件 30% / 抽 1 件 20% / 不掉 50%；
             // 无放回抽不同槽位 —— 所以潮汐球（配方里只有一个海洋之心槽位）抽 2 件时
             // 也只可能掉 1 个海洋之心，绝不会凭空多出第二个。
+            if (this.traitFired(TRAIT_LOOSE)) {
             BallShatterDrops.roll(serverLevel, dropSource, this.random, this.position(), this);
+        }
 
         }
 
@@ -4851,9 +5303,21 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      *
      * <p>原版 {@code Entity.hurtClient} 默认返回 false，于是左键打球在客户端**完全没有反馈**
      * （没有红闪、没有音效）。这里对非锤头球放行，让它按原版那套走。</p>
-     */
+     *    @Override
+    public boolean shouldBeSaved() {
+        if (this.phantomOwned || this.isPhantomReplay() || this.multishotSide
+                || this.getTags().contains("rc_phantom_split")) {
+            return false;
+        }
+        return super.shouldBeSaved();
+    }
+/
     @Override
-    public boolean hurtClient(net.minecraft.world.damagesource.DamageSource source) {
+        public boolean hurtClient(net.minecraft.world.damagesource.DamageSource source) {
+        if (this.phantomOwned || this.isPhantomReplay() || this.multishotSide
+                || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(this.getUUID())) {
+            return false;
+        }
         if (this instanceof FlailHeadEntity) {
             return super.hurtClient(source);
         }
@@ -4874,7 +5338,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * <p>⚠️ <b>流星锤头完全不参与</b>：它的耐久走自己那套，被砍不该掉血。</p>
      */
     @Override
-    public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        if (this.phantomOwned || this.isPhantomReplay() || this.multishotSide
+                || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(this.getUUID())) {
+            return false;
+        }
         if (this instanceof FlailHeadEntity) {
             return false;
         }

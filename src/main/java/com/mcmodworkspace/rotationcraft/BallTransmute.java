@@ -64,6 +64,9 @@ public final class BallTransmute {
      * 点金主流程 —— 由 {@code BallProjectile} 命中方块时调用。
      */
     public static void transmute(ServerLevel level, BlockHitResult hit) {
+        if (!Config.allowTransmute()) {
+            return;
+        }
         ensurePools();
 
         BlockPos center = hit.getBlockPos();
@@ -94,12 +97,12 @@ public final class BallTransmute {
                 if (!isStoneLike(state)) {
                     continue;
                 }
-                if (level.getRandom().nextFloat() >= Config.transmuteChance()) {
+                if (!RotationCraftDebug.isDebugMode() && level.getRandom().nextFloat() >= Config.transmuteChance()) {
                     continue;
                 }
 
                 Block ore = pickOre(level, state);
-                if (ore != null) {
+                if (ore != null && ServerProtectionGuard.canPlaceOrModifyBlock(level, pos, null, false)) {
                     level.setBlockAndUpdate(pos, ore.defaultBlockState());
                 }
             }

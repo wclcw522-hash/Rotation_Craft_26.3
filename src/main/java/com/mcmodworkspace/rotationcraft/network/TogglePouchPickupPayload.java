@@ -37,6 +37,9 @@ public record TogglePouchPickupPayload(boolean enabled) implements CustomPacketP
                 || !(player.containerMenu instanceof BallPouchMenu)) {
             return;
         }
+        if (!com.mcmodworkspace.rotationcraft.ServerProtectionGuard.allowC2s(player, "toggle_pouch_pickup", 2)) {
+            return;
+        }
         player.setData(ModAttachments.POUCH_PICKUP_PRIORITY.get(), payload.enabled());
     }
 }

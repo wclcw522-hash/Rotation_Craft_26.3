@@ -39,6 +39,9 @@ public final class BallDispenserBehavior extends DefaultDispenseItemBehavior {
             return super.execute(source, stack);
         }
         ServerLevel level = source.level();
+        if (com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore.isBallCapExceeded(level)) {
+            return stack;   // 已达球上限：拒绝发射，不消耗物品
+        }
         ItemStack ammo;
         ItemStack slotRemaining;
         if (BallClusterItem.isCluster(stack)) {

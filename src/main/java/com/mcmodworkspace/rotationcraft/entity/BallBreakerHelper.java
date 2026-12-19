@@ -1,5 +1,8 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.Config;
+import com.mcmodworkspace.rotationcraft.ServerProtectionGuard;
+
 import com.mcmodworkspace.rotationcraft.BallBreakerTier;
 
 import net.minecraft.core.BlockPos;
@@ -59,8 +62,14 @@ public final class BallBreakerHelper {
         //    找第一块真正挡路的方块** —— 球飞得快时正前方那一格往往还是空气，
         //    固定往前一格会扑空。具体见 aimAheadOfMotion。
         // 路径上扫不到方块（整段都是空气）就什么都不砸
+        if (!Config.allowBreaker()) {
+            return false;
+        }
         BlockPos pos = aimAheadOfMotion(ball, level);
         if (pos == null) {
+            return false;
+        }
+                if (!level.isLoaded(pos)) {
             return false;
         }
         BlockState state = level.getBlockState(pos);
@@ -72,6 +81,9 @@ public final class BallBreakerHelper {
         // 由 BallBreakerTier.canBreak 内部兜住，这里不再重复判。
         // 第三方模组可通过 BallBreakerTier 注册高于下界合金的等级，零改代码接入。
         if (!BallBreakerTier.canBreak(level, pos, state, ball.getItem())) {
+            return false;
+        }
+        if (!ServerProtectionGuard.canBreakBlock(level, pos, ball.getOwner(), false)) {
             return false;
         }
         if (!level.destroyBlock(pos, true)) {

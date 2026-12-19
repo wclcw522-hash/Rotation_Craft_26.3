@@ -291,6 +291,11 @@ public final class BallShockChain {
 
     /** 在两个碰撞箱中心之间生成一条 6 刻的纯视觉电弧 */
     private static void spawnArc(ServerLevel level, Vec3 from, Vec3 to) {
+        if (level.getEntitiesOfClass(ShockArcEntity.class,
+                new net.minecraft.world.phys.AABB(from.x - 16.0D, from.y - 16.0D, from.z - 16.0D,
+                        from.x + 16.0D, from.y + 16.0D, from.z + 16.0D)).size() >= 32) {
+            return;
+        }
         ShockArcEntity arc = ModEntities.SHOCK_ARC.get().create(level,
                 net.minecraft.world.entity.EntitySpawnReason.EVENT);
         if (arc == null) {

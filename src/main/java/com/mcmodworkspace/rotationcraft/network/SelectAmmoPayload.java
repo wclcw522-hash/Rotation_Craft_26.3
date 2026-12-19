@@ -60,6 +60,9 @@ public record SelectAmmoPayload(List<ItemStack> ammo) implements CustomPacketPay
                 || player.isSpectator()) {
             return;
         }
+        if (!com.mcmodworkspace.rotationcraft.ServerProtectionGuard.allowC2s(player, "select_ammo", 1)) {
+            return;
+        }
         if (payload.ammo().isEmpty()) {
             BallAmmoSelection.clear(player);
             reclaimOffhandAmmo(player);

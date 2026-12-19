@@ -92,7 +92,8 @@ public final class BallStickHelper {
             // 原来用 BlockPos.containing(hitPos) 反推 + 硬编码 Direction.UP，
             // 反推出来的经常是方块外面那格空气，于是球贴在空气上、锚点也错。
             BlockPos pos = blockHit.getBlockPos();
-            var state = actualLevel.getBlockState(pos);
+            if (!actualLevel.isLoaded(pos)) { return false; }
+                var state = actualLevel.getBlockState(pos);
             if (state.isAir() || state.getCollisionShape(actualLevel, pos).isEmpty()) {
                 return false;
             }

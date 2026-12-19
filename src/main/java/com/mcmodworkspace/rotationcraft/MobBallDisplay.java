@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 
 /**
@@ -72,11 +73,19 @@ public final class MobBallDisplay {
      *
      * <p>带 LRU 上限，防止长期运行时无限增长。</p>
      */
+    private static final Map<Integer, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>> ICON_DIM = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> IDS =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75F, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<UUID, Integer> eldest) {
-                    return size() > 256;
+                    if (size() > 256) {
+                        Integer oldId = eldest.getValue();
+                        if (oldId != null) {
+                            com.mcmodworkspace.rotationcraft.OrphanDisplayCleanup.schedule(ICON_DIM.remove(oldId), oldId);
+                        }
+                        return true;
+                    }
+                    return false;
                 }
             });
 
@@ -107,6 +116,7 @@ public final class MobBallDisplay {
             icon.addTag(TAG);
             icon.addTag(ownerTag(mob.getUUID()));
             IDS.put(mob.getUUID(), icon.getId());
+            ICON_DIM.put(icon.getId(), level.dimension());
             level.addFreshEntity(icon);
         }
 
@@ -126,11 +136,23 @@ public final class MobBallDisplay {
      *
      * <p>与 {@link #IDS} 分开存 —— 单槽位（头顶/体内）与多槽位是两套互不干扰的账。</p>
      */
+    private static final Map<Integer, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>> MULTI_DIM = new ConcurrentHashMap<>();
     private static final Map<UUID, List<Integer>> MULTI_IDS =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75F, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<UUID, List<Integer>> eldest) {
-                    return size() > 64;
+                    if (size() > 64) {
+                        List<Integer> oldIds = eldest.getValue();
+                        if (oldIds != null) {
+                            for (Integer oldId : oldIds) {
+                                if (oldId != null) {
+                                    com.mcmodworkspace.rotationcraft.OrphanDisplayCleanup.schedule(MULTI_DIM.remove(oldId), oldId);
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    return false;
                 }
             });
 
@@ -163,6 +185,7 @@ public final class MobBallDisplay {
                 icon.addTag(TAG);
                 icon.addTag(ownerTag(mob.getUUID()));
                 fresh.add(icon.getId());
+                MULTI_DIM.put(icon.getId(), level.dimension());
                 level.addFreshEntity(icon);
             }
             ids = fresh;

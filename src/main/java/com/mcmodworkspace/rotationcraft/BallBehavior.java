@@ -300,8 +300,8 @@ public final class BallBehavior {
                 .withToughness(2)
                 .withBounce(2)
                 .withRarity(40)
-                .withSoundType(SoundType.STONE)
-                .withDrops(List.of(new BallDrop(ModItems.RUBBLE.get(), 1, 2, 0.60F))));
+                .withFlag(BallProfile.FLAG_LOOSE)
+                .withSoundType(SoundType.STONE));
 
         // ===== 铁球：坚固 99、重量 7、弹射 3、伤害 11 =====
         // 铁砧落地音、音量 30%；碎裂分四层掉铁（每层独立掷概率）
@@ -311,10 +311,9 @@ public final class BallBehavior {
                 .withToughness(99)
                 .withBounce(3)
                 .withRarity(20)
-                .withSound(BallSound.of(SoundType.ANVIL, 0.3F))
+                .withSound(BallSound.of(SoundType.ANVIL, 0.3F)));
                 // 破碎掉落（作者 2026-10-18）：<b>材料价值的 30%</b>。
                 // 配方是 5 个铁锭 ⇒ 成本 5 ⇒ 30% = 1.5 ⇒ 实现成「100% 掉 1–2 个」，平均值正好 1.5。
-                .withDrops(List.of(new BallDrop(Items.IRON_INGOT, 1, 2, 1.00F))));
 
         // ===== 空心铁球：坚固 20、重量 3、弹射 4、伤害 1、带【感应】【磁吸】【熔融120】 =====
         // 铁砧敲击音（三声那个的单次敲击），音量 30%
@@ -340,8 +339,7 @@ public final class BallBehavior {
                 .withRarity(20)
                 .withCooldown(Config.snowballQuestionCooldown())
                 .withSoundType(SoundType.SNOW)
-                .withMelt(Config.defaultMeltThreshold())
-                .withDrops(List.of(new BallDrop(ModItems.RUBBLE.get(), 1, 1, 0.10F))));
+                .withMelt(Config.defaultMeltThreshold()));
 
         // ===== 「雪球？（铁粒）」：不坚固、重量 5、伤害 3、带【感应】 =====
         // 破碎 90% 掉 1–2 铁粒；【感应】让它叠加热量（见 BallProspecting），
@@ -356,8 +354,7 @@ public final class BallBehavior {
                 .withSoundType(SoundType.SNOW)
                 .withSense(DEFAULT_SENSE_LEVEL)
                 .withMelt(Config.defaultMeltThreshold())
-                .withMagnetic(true)
-                .withDrops(List.of(new BallDrop(Items.IRON_NUGGET, 1, 2, 0.90F))));
+                .withMagnetic(true));
 
         // ===== 金球：伤害 8、重量 8、坚固 8、弹射 2、蓄力只有 1 级、权重 20 =====
         // 经验球那声「叮」，音量压到 50%；模型是「一格内切球的一半」大小，所以渲染尺寸调大
@@ -388,8 +385,7 @@ public final class BallBehavior {
                 .withCooldown(Config.snowballQuestionCooldown())
                 .withSoundType(SoundType.SNOW)
                 .withMelt(Config.defaultMeltThreshold())
-                .withTransmute(Config.transmuteChance())
-                .withDrops(List.of(new BallDrop(Items.GOLD_NUGGET, 1, 2, 0.60F))));
+                .withTransmute(Config.transmuteChance()));
 
         // ===== 2.6.0 四颗新球（作者 2026-10-07 指定）=====
 
@@ -407,8 +403,7 @@ public final class BallBehavior {
                 .withWisdom(5)
                 .withKindness(true)
                 // 碰撞音为紫水晶块破坏音（作者指定）
-                .withSoundType(SoundType.AMETHYST)
-                .withDrops(List.of(new BallDrop(Items.AMETHYST_SHARD, 1, 2, 0.60F))));
+                .withSoundType(SoundType.AMETHYST));
 
         // 铜球：伤害 10、坚固 20、重量 7、权重 20
         // 【感应2】【导电】处于实体状态时像避雷针一样让自然闪电优先劈自己，每次消耗 1 耐久
@@ -421,9 +416,8 @@ public final class BallBehavior {
                 .withSense(COPPER_SENSE_LEVEL)
                 .withConduction(true)
                 // 声音与铁球相同（作者指定）：铁砧敲击音、音量 30%
-                .withSound(BallSound.of(SoundType.ANVIL, 0.3F))
+                .withSound(BallSound.of(SoundType.ANVIL, 0.3F)));
                 // 破碎掉落（作者 2026-10-18）：材料价值 30%。5 铜锭成本 ⇒ 平均 1.5
-                .withDrops(List.of(new BallDrop(Items.COPPER_INGOT, 1, 2, 1.00F))));
 
         // 空心铜球：伤害 1、坚固 5、重量 2、弹射 3
         // 【感应2】【引雷120】热量满 120 释放 4–9 道闪电并清空热量
@@ -438,8 +432,7 @@ public final class BallBehavior {
                 // 【引雷100】（作者 2026-10-14 指定，原为共享常量 THUNDER_THRESHOLD = 120）
                 .withThunder(50)   // 作者 2026-10-18：100 -> 50
                 // 声音与空心铁球相同（作者指定）：铁砧单次敲击、音量 30%
-                .withSound(BallSound.of(SoundEvents.ANVIL_HIT, SoundEvents.ANVIL_HIT, 0.3F))
-                .withDrops(List.of(new BallDrop(Items.COPPER_NUGGET, 1, 2, 0.50F))));
+                .withSound(BallSound.of(SoundEvents.ANVIL_HIT, SoundEvents.ANVIL_HIT, 0.3F)));
 
         // ===== 钻石球（作者 2026-10-10 指定）=====
         // 伤害 15、重量 7、坚固 250、弹性 0、蓄力 3
@@ -470,8 +463,7 @@ public final class BallBehavior {
                 .withChargeLevels(6)
                 .withRarity(5)
                 .withFlag(BallProfile.FLAG_PULSE)
-                .withSoundType(SoundType.STONE)
-                .withDrops(List.of(new BallDrop(Items.REDSTONE, 5, 7, 0.50F))));
+                .withSoundType(SoundType.STONE));
 
         // ===== 青金石球（作者 2026-10-10 指定）=====
         // 实心球：伤害 3、坚固 15、重量 6
@@ -488,9 +480,8 @@ public final class BallBehavior {
                 .withSound(BallSound.of(
                         SoundEvents.ENCHANTMENT_TABLE_USE,
                         SoundEvents.ENCHANTMENT_TABLE_USE,
-                        1.0F))
+                        1.0F)));
                 // 破碎掉落（作者 2026-10-18）：材料价值 30%。5 青金石成本 ⇒ 平均 1.5
-                .withDrops(List.of(new BallDrop(Items.LAPIS_LAZULI, 1, 2, 1.00F))));
 
         // ===== 雪球-红石（作者 2026-10-10 指定）=====
         // 伤害 0、重量 3、蓄力 6；不坚固、无弹射
@@ -507,10 +498,9 @@ public final class BallBehavior {
                 .withFlag(BallProfile.FLAG_ILLUMINATE)
                 .withSoundType(SoundType.SNOW)
                 // 雪球系的惯例：热量攒到 200 就化掉（雪球系 5 颗 —— 碎石/铁粒/金粒/红石/铜粒 —— 都有）
-                .withMelt(Config.defaultMeltThreshold())
+                .withMelt(Config.defaultMeltThreshold()));
                 // 破碎掉落（作者 2026-10-18）：材料价值 30%。一次合成 4 个、耗 1 红石粉
                 // ⇒ 每颗球只摊到 0.25 红石粉 ⇒ 30% = 0.075 ⇒ 7.5% 掉 1 个。
-                .withDrops(List.of(new BallDrop(Items.REDSTONE, 1, 1, 0.075F))));
 
         // 雪球-铜粒：不坚固、重量 5、伤害 3
         // 【融化200】【感应2】【电击】直接伤害改为闪电类型
@@ -525,8 +515,7 @@ public final class BallBehavior {
                 .withSoundType(SoundType.SNOW)
                 .withMelt(Config.defaultMeltThreshold())
                 .withSense(COPPER_SENSE_LEVEL)
-                .withShock(2)
-                .withDrops(List.of(new BallDrop(Items.COPPER_NUGGET, 1, 2, 0.25F))));
+                .withShock(2));
 
         // ===== 第十三批重做（作者 2026-10-15 指定）=====
 
@@ -555,7 +544,6 @@ public final class BallBehavior {
                 .withRarity(20)   // 生成权重（作者 2026-10-17 指定：新球统一 20，原来是默认 100）
                 .withFlag(BallProfile.FLAG_MONEY)
                 // 破碎掉落（作者 2026-10-18）：材料价值 30%。5 绿宝石成本 ⇒ 平均 1.5
-                .withDrops(List.of(new BallDrop(Items.EMERALD, 1, 2, 1.00F)))
                 .withSound(BallSound.of(
                         SoundEvents.EXPERIENCE_ORB_PICKUP,
                         SoundEvents.EXPERIENCE_ORB_PICKUP,
@@ -604,7 +592,7 @@ public final class BallBehavior {
                         1.0F)));
 
         // 回响球：幽匿主题（作者 2026-10-16 指定）。
-        // 数值：伤害 10、重量 0、坚固 400、弹射 0、蓄力 10。
+        // 数值：伤害 20、重量 1、坚固 400、弹射 0、蓄力 10。
         // 【尖啸】（「其它特殊」类）：投出后**没有飞行过程** —— 无视路径上的生物、直接抵达终点撞墙停下，
         //   沿路炸出一道监守者音波；路径半径 7 格内的生物吃 5 点伤害 + 整套负面效果 + 击飞，
         //   落点半径 7 格内额外再吃 10 点并把部分效果升级 —— 见 BallExtraTraits 的【尖啸】段。
@@ -612,7 +600,7 @@ public final class BallBehavior {
         // 音效：监守者音波（作者指定）；配方 12369874回响碎片 + 5幽匿催发体，一次 1 个。
         override(ModItems.ECHO_BALL.get(), DEFAULT
                 .withDamage(20.0F)   // 基础伤害（作者 2026-10-18：10 -> 20）
-                .withWeight(0)
+                .withWeight(1)
                 .withToughness(400)
                 .withBounce(0)
                 .withChargeLevels(10)
@@ -632,7 +620,17 @@ public final class BallBehavior {
                         SoundEvents.WARDEN_SONIC_BOOM,
                         1.0F)));
 
-        // ===== 冰球（作者 2026-11-27 指定）=====
+        // ===== 逆流球（作者 2026-12-18）=====
+// 伤害 5、重量 1、弹力 0、永久坚固、rarity 0、特殊类词条【逆流】（非唯一）。
+override(ModItems.INVERT_BALL.get(), DEFAULT
+        .withDamage(5.0F)
+        .withWeight(1)
+        .withBounce(0)
+        .withToughness(TOUGH_FOREVER)
+        .withRarity(0)
+        .withFlag(BallProfile.FLAG_INVERT));
+
+// ===== 冰球（作者 2026-11-27 指定）=====
         // 实心球：坚固 5、伤害 1、重量 5、弹性 3、蓄力 3、融化 500。
         // 数值类特性【滚雪球4】：掷出后在四周生成 4 颗雪球类子球（见 BallSnowballRoller）。
         // 音效与破碎粒子均取冰块的 —— 原版 Blocks.ICE 的 sound 就是 SoundType.GLASS（已核对源码）。
@@ -977,6 +975,12 @@ int shock,
          * </ul>
          */
         public static final int FLAG_TOUGH_MULTIPLY = 1 << 10;
+
+    /** 【逆流】—— 特殊类词条（非唯一）：离手即展开领域与倒卷机制（见 TimeInvertManager）。 */
+    public static final int FLAG_INVERT = 1 << 11;
+
+    /** 【松散】—— 特殊类词条：有概率回收材料（仅圆石球携带） */
+    public static final int FLAG_LOOSE = 1 << 12;
 
         /** 是否为坚固球（含永久坚固与限次坚固）；不坚固的球碰到就碎，也不会反弹 */
         public boolean isTough() {

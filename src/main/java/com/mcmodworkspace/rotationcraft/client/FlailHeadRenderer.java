@@ -161,6 +161,17 @@ public class FlailHeadRenderer extends ThrownItemRenderer<FlailHeadEntity> {
             final float shrink = 1.0F;
             poseStack.scale(shrink, shrink, shrink);
             int light = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
+                BlockStateModelPart core = Ball3DModels.innerCorePart(key);
+                if (core != null) {
+                    collector.submitBlockModel(
+                            poseStack,
+                            net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock(),
+                            java.util.List.of(core),
+                            new int[] { -1 },
+                            LIGHT_FULL,
+                            net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                            0);
+                }
             collector.submitBlockModel(
                     poseStack,
                     Ball3DModels.renderType(key),

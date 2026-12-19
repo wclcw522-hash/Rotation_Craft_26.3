@@ -317,7 +317,7 @@ public final class BallMobAI {
     private record PillagerShotCache(int tickCount, ItemStack ammo) {
     }
 
-    private static final java.util.Map<UUID, PillagerShotCache> PILLAGER_SHOT_CACHE = new HashMap<>();
+    private static final java.util.Map<UUID, PillagerShotCache> PILLAGER_SHOT_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * 幻翼捡球的<b>内置冷却</b>（刻）—— 作者 2026-10-14 指定 30 秒。
@@ -704,6 +704,13 @@ public final class BallMobAI {
      * @return 是否接住了（接住则球已被移除，命中伤害不该再结算）
      */
     public static boolean tryCatchBall(Mob mob, BallProjectile ball) {
+        if (!Config.allowMobBallInteraction()) {
+            return false;
+        }
+        if (ball != null && (ball.isPhantomReplay() || ball.isMultishotSide()
+                || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID()))) {
+            return false;
+        }
         if (mob.level().isClientSide() || !mob.isAlive()) {
             return false;
         }
@@ -2474,6 +2481,9 @@ public final class BallMobAI {
      * 不是诱饵窗口内的金球；远距主动寻球（forLongRangeSeek）时再排除高速飞行的球。
      */
     public static boolean isCollectibleBallEntity(Mob mob, BallProjectile ball, boolean forLongRangeSeek) {
+        if (ball.isPhantomOwned() || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())) {
+            return false;
+        }
         boolean fast = ball.getDeltaMovement().lengthSqr() > 0.35D * 0.35D;
         return isCollectibleBallState(
                 ball.isAlive(),

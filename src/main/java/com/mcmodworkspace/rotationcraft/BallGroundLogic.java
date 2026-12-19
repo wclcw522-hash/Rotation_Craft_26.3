@@ -1,5 +1,6 @@
 package com.mcmodworkspace.rotationcraft;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -102,5 +103,44 @@ public final class BallGroundLogic {
         }
         double dz = stepZ != 0 ? stepZ * (bbWidth * 0.5D + margin) : 0.0D;
         return new double[]{dx, dy, dz};
+    }
+
+    /**
+     * 碰撞落点安全退墙候选坐标列表（每个元素为 {x, y, z}，均为实体底面中心坐标）。
+     * 用于【尖啸】落点与撞方块反弹时，保证整颗球的碰撞箱完整退出墙面/天花板/凹墙角。
+     */
+    public static List<double[]> contactSafeCandidates(
+            double hitX, double hitY, double hitZ,
+            double dirX, double dirY, double dirZ,
+            int stepX, int stepY, int stepZ,
+            double bbWidth, double bbHeight,
+            double margin) {
+        List<double[]> out = new ArrayList<>();
+        // ① 首选点：碰撞面法线推离（侧墙退半宽 + margin、天花板退全高 + margin、地面退 +margin）
+        if (stepX != 0 || stepY != 0 || stepZ != 0) {
+            double[] n = faceNudge(stepX, stepY, stepZ, bbWidth, bbHeight, margin);
+            out.add(new double[]{hitX + n[0], hitY + n[1], hitZ + n[2]});
+        }
+        // ② 墙角 / 夹缝阶梯退回点：沿入射反方向 -u 逐级退回
+        double dirLenSqr = dirX * dirX + dirY * dirY + dirZ * dirZ;
+        if (dirLenSqr > 1.0E-12D) {
+            double len = Math.sqrt(dirLenSqr);
+            double ux = dirX / len;
+            double uy = dirY / len;
+            double uz = dirZ / len;
+            double r = Math.max(bbWidth, bbHeight) * 0.5D + margin;
+            double ceilingPad = (stepY < 0 || uy > 0.2D) ? bbHeight * 0.5D : 0.0D;
+            for (int k = 1; k <= 3; k++) {
+                out.add(new double[]{
+                        hitX - ux * (r * k),
+                        hitY - uy * (r * k) - ceilingPad,
+                        hitZ - uz * (r * k)});
+            }
+        }
+        // ③ 无面且无有效方向兜底
+        if (out.isEmpty()) {
+            out.add(new double[]{hitX, hitY, hitZ});
+        }
+        return out;
     }
 }

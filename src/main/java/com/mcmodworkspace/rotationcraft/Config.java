@@ -98,6 +98,13 @@ public final class Config {
     private static final ModConfigSpec.DoubleValue SHRIEK_IMPACT_DAMAGE;
     private static final ModConfigSpec.DoubleValue SHRIEK_MAX_RANGE;
 
+    /** 【逆流】配置 */
+    private static final ModConfigSpec.IntValue INVERT_DURATION_TICKS;
+    private static final ModConfigSpec.DoubleValue INVERT_DOMAIN_RADIUS;
+    private static final ModConfigSpec.IntValue INVERT_COOLDOWN_TICKS;
+    private static final ModConfigSpec.IntValue INVERT_RECALL_DURATION_TICKS;
+    private static final ModConfigSpec.IntValue INVERT_PHANTOM_COLLISION_DELAY_TICKS;
+
     // 【招蜂引蝶】
     private static final ModConfigSpec.DoubleValue BEE_HEALTH;
     private static final ModConfigSpec.DoubleValue BEE_SPAWN_RADIUS;
@@ -354,6 +361,26 @@ public final class Config {
     private static final ModConfigSpec.IntValue PULSE_METAL_FOR_STRONG;
     private static final ModConfigSpec.IntValue PULSE_ARMOR_FOR_STRONG;
     private static final ModConfigSpec.DoubleValue DRIPSTONE_BASE_DAMAGE;
+    private static final ModConfigSpec.BooleanValue RESPECT_BLOCK_PROTECTION;
+    private static final ModConfigSpec.BooleanValue RESPECT_MOB_GRIEFING;
+    private static final ModConfigSpec.BooleanValue RESPECT_PVP_PROTECTION;
+    private static final ModConfigSpec.BooleanValue DISPENSER_ALLOW_BLOCK_GRIEFING;
+    private static final ModConfigSpec.BooleanValue DISPENSER_ALLOW_PVP;
+    private static final ModConfigSpec.BooleanValue ALLOW_BREAKER;
+    private static final ModConfigSpec.BooleanValue ALLOW_TRANSMUTE;
+    private static final ModConfigSpec.BooleanValue ALLOW_MORPH_BLOCK_PLACEMENT;
+    private static final ModConfigSpec.BooleanValue ALLOW_HEAT_ORE_BREAK;
+    private static final ModConfigSpec.BooleanValue ALLOW_LENS_FIRE;
+    private static final ModConfigSpec.BooleanValue ALLOW_INVERT_BREAK_REAL_BLOCKS;
+    private static final ModConfigSpec.BooleanValue ALLOW_INVERT_GHOST_BLOCKS;
+    private static final ModConfigSpec.BooleanValue ALLOW_TRANSPOSE_PLAYERS;
+    private static final ModConfigSpec.BooleanValue ALLOW_SEAL_PLAYERS;
+    private static final ModConfigSpec.BooleanValue ALLOW_MAGNET_PLAYERS;
+    private static final ModConfigSpec.BooleanValue ALLOW_MOB_BALL_INTERACTION;
+    private static final ModConfigSpec.BooleanValue ALLOW_CREEPER_PEARL_TELEPORT;
+    private static final ModConfigSpec.BooleanValue ALLOW_BALL_CHUNK_LOADING;
+    private static final ModConfigSpec.IntValue MAX_FORCED_CHUNKS_PER_PLAYER;
+    private static final ModConfigSpec.IntValue MAX_FORCED_CHUNKS_PER_LEVEL;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -948,11 +975,54 @@ public final class Config {
                 .defineInRange("armorForStrong", 40, 1, 200);
         b.pop();
 
-        DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
+        b.comment("【逆流】").push("invert");
+INVERT_DURATION_TICKS = b.comment("逆流持续时间（刻）")
+.defineInRange("durationTicks", 140, 20, 600);
+INVERT_DOMAIN_RADIUS = b.comment("球壳领域半径（格）")
+.defineInRange("domainRadius", 64.0D, 8.0D, 256.0D);
+INVERT_COOLDOWN_TICKS = b.comment("退出逆流后逆流球后置白色 CD（刻）")
+.defineInRange("cooldownTicks", 60, 0, 600);
+INVERT_RECALL_DURATION_TICKS = b.comment("退出逆流后球倒卷回手的刻数")
+.defineInRange("recallDurationTicks", 8, 1, 40);
+INVERT_PHANTOM_COLLISION_DELAY_TICKS = b.comment("虚影生成后多久启用湮灭碰撞（刻）")
+.defineInRange("phantomCollisionDelayTicks", 20, 0, 100);
+b.pop();
+
+DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
                 .defineInRange("dripstoneBaseDamage", 3.0D, 0.0D, 1000.0D);
 
         b.pop();
 
+        b.comment("服务端保护与专用服安全开关").push("protection");
+        RESPECT_BLOCK_PROTECTION = b.comment("是否遵守原版出生点保护、区块交互权限及第三方领地/防熊插件")
+                .define("respectBlockProtection", true);
+        RESPECT_MOB_GRIEFING = b.comment("是否遵守 mobGriefing 游戏规则及 EventHooks.canEntityGrief")
+                .define("respectMobGriefing", true);
+        RESPECT_PVP_PROTECTION = b.comment("是否遵守服务器 pvp=false 与原版队伍友伤关闭")
+                .define("respectPvpProtection", true);
+        DISPENSER_ALLOW_BLOCK_GRIEFING = b.comment("发射器射出的无主球是否允许破坏/篡改/点燃方块")
+                .define("dispenserAllowBlockGriefing", false);
+        DISPENSER_ALLOW_PVP = b.comment("发射器射出的无主球是否允许在关闭 PVP 或受保护时伤害/影响玩家")
+                .define("dispenserAllowPvp", false);
+        ALLOW_BREAKER = b.comment("是否允许【破坏王】特性破坏方块").define("allowBreaker", true);
+        ALLOW_TRANSMUTE = b.comment("是否允许【点金】特性把方块点成矿石").define("allowTransmute", true);
+        ALLOW_MORPH_BLOCK_PLACEMENT = b.comment("是否允许【变形】把方块放在世界").define("allowMorphBlockPlacement", true);
+        ALLOW_HEAT_ORE_BREAK = b.comment("是否允许感应热量炸开矿石").define("allowHeatOreBreak", true);
+        ALLOW_LENS_FIRE = b.comment("是否允许【透镜】点燃方块").define("allowLensFire", true);
+        ALLOW_INVERT_BREAK_REAL_BLOCKS = b.comment("是否允许逆流虚影破坏真实方块").define("allowInvertBreakRealBlocks", true);
+        ALLOW_INVERT_GHOST_BLOCKS = b.comment("是否允许逆流虚影放置/移除幽灵方块").define("allowInvertGhostBlocks", true);
+        ALLOW_TRANSPOSE_PLAYERS = b.comment("是否允许【移形换位】对玩家生效").define("allowTransposePlayers", true);
+        ALLOW_SEAL_PLAYERS = b.comment("是否允许【封印】对玩家生效").define("allowSealPlayers", true);
+        ALLOW_MAGNET_PLAYERS = b.comment("是否允许【磁吸】牵引玩家").define("allowMagnetPlayers", true);
+        ALLOW_MOB_BALL_INTERACTION = b.comment("是否允许怪物/狗与球交互（接球/拦截）").define("allowMobBallInteraction", true);
+        ALLOW_CREEPER_PEARL_TELEPORT = b.comment("是否允许苦力怕末影珍珠传送").define("allowCreeperPearlTeleport", true);
+        ALLOW_BALL_CHUNK_LOADING = b.comment("是否允许带【空气动力球】/回归体系的球临时强加载所在区块")
+                .define("allowBallChunkLoading", true);
+        MAX_FORCED_CHUNKS_PER_PLAYER = b.comment("单名玩家同时允许由球强加载的最大区块数")
+                .defineInRange("maxForcedChunksPerPlayer", 4, 0, 64);
+        MAX_FORCED_CHUNKS_PER_LEVEL = b.comment("单个维度同时允许由球强加载的最大区块数")
+                .defineInRange("maxForcedChunksPerLevel", 32, 0, 256);
+        b.pop();
         SPEC = b.build();
     }
 
@@ -1013,6 +1083,12 @@ public final class Config {
     public static float shriekPathDamage() { return SHRIEK_PATH_DAMAGE.get().floatValue(); }
     public static float shriekImpactDamage() { return SHRIEK_IMPACT_DAMAGE.get().floatValue(); }
     public static double shriekMaxRange() { return SHRIEK_MAX_RANGE.get(); }
+
+    public static int invertDurationTicks() { return INVERT_DURATION_TICKS.get(); }
+    public static double invertDomainRadius() { return INVERT_DOMAIN_RADIUS.get(); }
+    public static int invertCooldownTicks() { return INVERT_COOLDOWN_TICKS.get(); }
+    public static int invertRecallDurationTicks() { return INVERT_RECALL_DURATION_TICKS.get(); }
+    public static int invertPhantomCollisionDelayTicks() { return INVERT_PHANTOM_COLLISION_DELAY_TICKS.get(); }
 
     public static float beeHealth() { return BEE_HEALTH.get().floatValue(); }
     public static double beeSpawnRadius() { return BEE_SPAWN_RADIUS.get(); }
@@ -1268,4 +1344,26 @@ public final class Config {
     public static int pulseMetalForStrong() { return PULSE_METAL_FOR_STRONG.get(); }
     public static int pulseArmorForStrong() { return PULSE_ARMOR_FOR_STRONG.get(); }
     public static float dripstoneBaseDamage() { return DRIPSTONE_BASE_DAMAGE.get().floatValue(); }
+
+    // ---------- protection ----------
+    public static boolean respectBlockProtection() { return RESPECT_BLOCK_PROTECTION.get(); }
+    public static boolean respectMobGriefing() { return RESPECT_MOB_GRIEFING.get(); }
+    public static boolean respectPvpProtection() { return RESPECT_PVP_PROTECTION.get(); }
+    public static boolean dispenserAllowBlockGriefing() { return DISPENSER_ALLOW_BLOCK_GRIEFING.get(); }
+    public static boolean dispenserAllowPvp() { return DISPENSER_ALLOW_PVP.get(); }
+    public static boolean allowBreaker() { return ALLOW_BREAKER.get(); }
+    public static boolean allowTransmute() { return ALLOW_TRANSMUTE.get(); }
+    public static boolean allowMorphBlockPlacement() { return ALLOW_MORPH_BLOCK_PLACEMENT.get(); }
+    public static boolean allowHeatOreBreak() { return ALLOW_HEAT_ORE_BREAK.get(); }
+    public static boolean allowLensFire() { return ALLOW_LENS_FIRE.get(); }
+    public static boolean allowInvertBreakRealBlocks() { return ALLOW_INVERT_BREAK_REAL_BLOCKS.get(); }
+    public static boolean allowInvertGhostBlocks() { return ALLOW_INVERT_GHOST_BLOCKS.get(); }
+    public static boolean allowTransposePlayers() { return ALLOW_TRANSPOSE_PLAYERS.get(); }
+    public static boolean allowSealPlayers() { return ALLOW_SEAL_PLAYERS.get(); }
+    public static boolean allowMagnetPlayers() { return ALLOW_MAGNET_PLAYERS.get(); }
+    public static boolean allowMobBallInteraction() { return ALLOW_MOB_BALL_INTERACTION.get(); }
+    public static boolean allowCreeperPearlTeleport() { return ALLOW_CREEPER_PEARL_TELEPORT.get(); }
+    public static boolean allowBallChunkLoading() { return ALLOW_BALL_CHUNK_LOADING.get(); }
+    public static int maxForcedChunksPerPlayer() { return MAX_FORCED_CHUNKS_PER_PLAYER.get(); }
+    public static int maxForcedChunksPerLevel() { return MAX_FORCED_CHUNKS_PER_LEVEL.get(); }
 }

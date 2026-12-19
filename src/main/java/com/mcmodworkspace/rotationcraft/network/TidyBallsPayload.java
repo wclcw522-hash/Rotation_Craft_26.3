@@ -55,6 +55,9 @@ public record TidyBallsPayload() implements CustomPacketPayload {
                 || player.isUsingItem()) {
             return;
         }
+        if (!com.mcmodworkspace.rotationcraft.ServerProtectionGuard.allowC2s(player, "tidy_balls", 2)) {
+            return;
+        }
         int moved = BallClusterTidy.tidy(player);
 
         // ===== 全量同步（作者 2026-12-06）=====

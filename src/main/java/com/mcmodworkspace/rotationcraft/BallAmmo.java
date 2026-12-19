@@ -444,6 +444,20 @@ public final class BallAmmo {
             ball.setPierceLevel(pierce);
         }
 
+        if (level instanceof net.minecraft.server.level.ServerLevel
+                && shooter instanceof net.minecraft.server.level.ServerPlayer __rec) {
+            TimeInvertManager.recordThrowAction(__rec, ammo, ball.getX(), ball.getY(), ball.getZ(),
+                    ball.getDeltaMovement().x, ball.getDeltaMovement().y, ball.getDeltaMovement().z,
+                    shooter.getYRot());
+            TimeInvertManager.trackProjectile(__rec, ball, ammo, false);
+        }
+        if (level instanceof net.minecraft.server.level.ServerLevel
+                && shooter instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            TimeInvertManager.onInvertBallReleased(serverPlayer, ball,
+                    TimeInvertManager.Source.CROSSBOW, weapon);
+        }
+
         return ball;
     }    /**
      * 从玩家背包里挑一颗「摊开后剩余耐久最低」的球，并<b>把它从原格取出</b>。

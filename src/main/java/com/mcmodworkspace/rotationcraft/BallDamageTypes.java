@@ -75,6 +75,16 @@ public final class BallDamageTypes {
      * <p>归属照旧记在投掷者头上（{@code directEntity} 是那件造成伤害的东西，
      * {@code causingEntity} 是主人）—— 否则击杀不计在主人头上、仇恨也会记错。</p>
      */
+    /** 湮灭：无视护甲/无敌/效果/附魔/盾牌的特殊死亡类型（死亡文本「自我湮灭了」） */
+    public static final ResourceKey<DamageType> ANNIHILATION = ResourceKey.create(
+            Registries.DAMAGE_TYPE,
+            Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "annihilation"));
+
+    public static DamageSource annihilation(Level level) {
+        var types = level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE);
+        return new DamageSource(types.getOrThrow(ANNIHILATION));
+    }
+
     public static DamageSource truePhysical(Level level, Entity direct, Entity owner) {
         var types = level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE);
         var type = types.getOrThrow(TRUE_PHYSICAL);

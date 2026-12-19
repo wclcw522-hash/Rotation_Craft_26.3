@@ -115,4 +115,27 @@ class BallShatterDropsTest {
             assertEquals(a[k], b[k], 1.0E-12D, "e>1.95 应与 1.95 完全一致（第 " + k + " 档）");
         }
     }
+    @Test
+    @DisplayName("【松散】词条：PER_THROW 含 LOOSE、位与 TRAIT_LOOSE 一致、FLAG_LOOSE 不与其它 FLAG_* 冲突")
+    void looseTraitWiring() {
+        assertTrue(BallChanceTrait.PER_THROW.contains(BallChanceTrait.LOOSE), "PER_THROW 必须包含 LOOSE");
+        assertEquals("loose", BallChanceTrait.LOOSE.id());
+        assertEquals(com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore.TRAIT_LOOSE, BallChanceTrait.LOOSE.traitBit(),
+                "LOOSE traitBit 必须等于 BallPhysicsCore.TRAIT_LOOSE");
+        int flag = BallBehavior.BallProfile.FLAG_LOOSE;
+        assertEquals(1 << 12, flag);
+        int others = BallBehavior.BallProfile.FLAG_PULSE
+                | BallBehavior.BallProfile.FLAG_ILLUMINATE
+                | BallBehavior.BallProfile.FLAG_LENS
+                | BallBehavior.BallProfile.FLAG_MAGIC
+                | BallBehavior.BallProfile.FLAG_MONEY
+                | BallBehavior.BallProfile.FLAG_SPIKE
+                | BallBehavior.BallProfile.FLAG_SEAL
+                | BallBehavior.BallProfile.FLAG_SHRIEK
+                | BallBehavior.BallProfile.FLAG_PIERCE
+                | BallBehavior.BallProfile.FLAG_TOUGH_MULTIPLY
+                | BallBehavior.BallProfile.FLAG_INVERT;
+        assertEquals(0, flag & others, "FLAG_LOOSE 不得与其它 FLAG_* 位冲突");
+        assertEquals(1, Integer.bitCount(flag), "FLAG_LOOSE 必须是单一位");
+    }
 }

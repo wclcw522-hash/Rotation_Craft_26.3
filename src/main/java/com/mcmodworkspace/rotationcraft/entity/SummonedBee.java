@@ -118,6 +118,11 @@ public class SummonedBee extends Bee {
         this.summonerId = (summoner == null) ? null : summoner.getUUID();
     }
 
+    /** 召唤者 UUID（可能离线 / 已消失） */
+    public UUID getSummonerId() {
+        return this.summonerId;
+    }
+
     /** 这个生物是不是我的召唤者 */
     public boolean isSummoner(LivingEntity other) {
         return this.summonerId != null && this.summonerId.equals(other.getUUID());

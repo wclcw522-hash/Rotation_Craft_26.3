@@ -1,5 +1,7 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.ServerProtectionGuard;
+
 import com.mcmodworkspace.rotationcraft.BallBehavior;
 import com.mcmodworkspace.rotationcraft.BallProspecting;
 import com.mcmodworkspace.rotationcraft.BallThunder;
@@ -232,6 +234,11 @@ public final class BallHeatHelper {
                 ball.getBoundingBox().inflate(magnetRadius),
                 living -> living.isAlive() && living != ball.getOwner());
         for (LivingEntity living : pulled) {
+            if (living instanceof net.minecraft.world.entity.player.Player
+                    && (!Config.allowMagnetPlayers()
+                            || !ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false))) {
+                continue;
+            }
             AABB box = living.getBoundingBox();
             double cx = Mth.clamp(selfCenter.x, box.minX, box.maxX);
             double cy = Mth.clamp(selfCenter.y, box.minY, box.maxY);
@@ -358,7 +365,7 @@ public final class BallHeatHelper {
             // 偏航只归【磁性】管 —— 空心铁球只有【感应】（只管积热），不该自己拐弯。
             // 之前这里无条件选目标，于是 2.0.0 给它加上感应之后它就开始「飞出去」了（作者反馈过）。
             // 【磁性】本趟是否生效 —— 同上，由 rollTraitsOnce() 掷定
-            ball.magnetTarget = ball.profile().hasMagnetic() && ball.traitFired(BallPhysicsCore.TRAIT_MAGNETIC)
+            ball.magnetTarget = !ball.isPhantomReplay() && ball.profile().hasMagnetic() && ball.traitFired(BallPhysicsCore.TRAIT_MAGNETIC)
                     ? BallProspecting.bestMagnetTarget(serverLevel, ball.position(), ball.nearbyOres, candidates)
                     : null;
         }
@@ -406,13 +413,25 @@ public final class BallHeatHelper {
         // 这里只负责升温，降温与爆破交给 BallHeatHandler 的世界 tick —— 球飞走后余热也该继续散
         ProspectingHeatData heatData = ProspectingHeatData.get(serverLevel);
         long gameTime = serverLevel.getGameTime();
+        int heatedOres = 0;
+        boolean heatTick = gameTime % 5L == 0L;
         for (BlockPos ore : ball.nearbyOres) {
+            if (!heatTick) {
+                break;
+            }
+            if (heatedOres >= 256) {
+                break;
+            }
+            if (!serverLevel.isLoaded(ore)) {
+                continue;
+            }
+            heatedOres++;
             // 顺手记下加热者：矿物被烤熟是在世界 tick 里结算的，那时候球早飞走了，
             // 只有现在把「谁干的」写进去，成就「这真的科学吗？」才知道该发给谁。
             // 怪物烤熟的不记（它没有成就页），统一留空串。
             String heater = ball.getOwner() instanceof Player heaterPlayer
                     ? heaterPlayer.getStringUUID() : "";
-            heatData.addHeat(ore, (1.0F + BallProspecting.countNeighborOres(serverLevel, ore))
+            heatData.addHeat(ore, 5.0F * (1.0F + BallProspecting.countNeighborOres(serverLevel, ore))
                             * heatEfficiency(ball) * senseMultiplier(ball),
                     gameTime, heater);
         }
@@ -435,7 +454,7 @@ public final class BallHeatHelper {
         }
 
         // 【融化】触发概率（当前 100% 必触发；以后调这个常量即可）
-        if (profile.hasMelt() && ball.heat >= profile.meltThreshold()) {
+        if (!ball.isPhantomReplay() && profile.hasMelt() && ball.heat >= profile.meltThreshold()) {
             melt(ball, serverLevel);
         }
 

@@ -360,7 +360,10 @@ public final class BallThunder {
         //
         //    ⚠️ **掉落物除外**（作者指定）：闪电不去追地上的物品，
         //    否则一场雷会把周围的掉落物全当靶子。
-        for (Entity entity : level.getEntitiesOfClass(Entity.class, box)) {
+                for (Entity entity : level.getEntitiesOfClass(Entity.class, box)) {
+            if (!level.isLoaded(entity.blockPosition())) {
+                continue;
+            }
             if (entity == source || entity == owner || entity.isRemoved()) {
                 continue;
             }
@@ -392,7 +395,10 @@ public final class BallThunder {
         List<Candidate> blockFallback = new ArrayList<>();
         BlockPos center = source.blockPosition();
         int r = 6;
-        for (BlockPos pos : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
+                for (BlockPos pos : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
+            if (!level.isLoaded(pos)) {
+                continue;
+            }
             BlockState state = level.getBlockState(pos);
             int score = scoreBlock(level, state);
             if (score < 0) {

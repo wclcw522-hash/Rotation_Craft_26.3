@@ -344,7 +344,7 @@ public final class DogBallBehavior {
 
         // 形态一：地上的球实体（已静止）
         for (BallProjectile ball : level.getEntitiesOfClass(BallProjectile.class, box)) {
-            if (!ball.isAlive() || !ball.isSettled()) {
+            if (!ball.isAlive() || !ball.isSettled() || ball.isPhantomOwned() || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())) {
                 continue;
             }
             ItemStack stack = ball.getItem();
@@ -622,7 +622,7 @@ public final class DogBallBehavior {
      *
      * @return true = 拦截成功，调用方不该再结算伤害
      */
-    public static boolean tryIntercept(Wolf wolf, BallProjectile ball) { if (wolf.isOrderedToSit()) { return false; } // 坐着不拦（作者 2026-11-22）
+    public static boolean tryIntercept(Wolf wolf, BallProjectile ball) { if (!Config.allowMobBallInteraction()) { return false; } if (wolf.isOrderedToSit()) { return false; } // 坐着不拦（作者 2026-11-22）
         if (wolf.level().isClientSide() || !wolf.isAlive() || !wolf.isTame()) {
             return false;
         }

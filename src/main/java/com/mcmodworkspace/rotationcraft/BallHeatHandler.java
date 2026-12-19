@@ -336,6 +336,9 @@ public final class BallHeatHandler {
         // 时运 1 的曲线：33% 概率翻倍（原版 applyBonus 对时运 I 的规则）
         int count = level.getRandom().nextFloat() < 0.33F ? 2 : 1;
 
+        if (!Config.allowHeatOreBreak() || !ServerProtectionGuard.canBreakBlock(level, pos, null, false)) {
+            return;
+        }
         level.destroyBlock(pos, false);
         Block.popResource(level, pos, product.copyWithCount(count));
     }

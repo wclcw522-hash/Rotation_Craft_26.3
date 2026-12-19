@@ -45,6 +45,11 @@ public final class BallThrowHandler {
             return;
         }
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
+        if (player instanceof net.minecraft.server.level.ServerPlayer __sp
+                && TimeInvertManager.isInverting(__sp)
+                && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return;
+        }
 
         if (profile.chargeLevels() > 0) {
             // 开始蓄力；真正的出手在松开右键时（onStopUsing）
@@ -143,6 +148,11 @@ public final class BallThrowHandler {
             return;
         }
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
+        if (player instanceof net.minecraft.server.level.ServerPlayer __sp
+                && TimeInvertManager.isInverting(__sp)
+                && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return;
+        }
         if (profile.chargeLevels() <= 0) {
             return;
         }
@@ -188,6 +198,11 @@ public final class BallThrowHandler {
     public static void throwBall(Player player, ItemStack stack, int chargeLevel) {
         Level level = player.level();
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
+        if (player instanceof net.minecraft.server.level.ServerPlayer __sp
+                && TimeInvertManager.isInverting(__sp)
+                && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return;
+        }
 
         // profile.velocity() 是【初速度】数值（基准 10 = 雪球），换算成实际射速再投
         float baseVelocity = profile.physicalVelocity();
@@ -223,6 +238,17 @@ public final class BallThrowHandler {
             ball.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F,
                     velocity, profile.inaccuracy());
             level.addFreshEntity(ball);
+            if (player instanceof net.minecraft.server.level.ServerPlayer __rec) {
+                TimeInvertManager.recordThrowAction(__rec, stack, ball.getX(), ball.getY(), ball.getZ(),
+                        ball.getDeltaMovement().x, ball.getDeltaMovement().y, ball.getDeltaMovement().z,
+                        player.getYRot());
+                TimeInvertManager.trackProjectile(__rec, ball, stack, false);
+            }
+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                    && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+                TimeInvertManager.onInvertBallReleased(serverPlayer, ball,
+                        TimeInvertManager.Source.HAND, stack);
+            }
         }
 
         player.awardStat(Stats.ITEM_USED.get(stack.getItem()));

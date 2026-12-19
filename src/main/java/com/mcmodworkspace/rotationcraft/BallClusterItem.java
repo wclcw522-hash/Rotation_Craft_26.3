@@ -90,7 +90,11 @@ public class BallClusterItem extends Item {
      * @return 套好壳的物品堆；满耐久或空堆时原样返回
      */
     public static ItemStack clusterize(ItemStack ball) {
-        if (ball.isEmpty() || !BallClusterTier.of(ball).isClustered()) {
+        if (ball.isEmpty() || ball.getMaxStackSize() <= 1
+                || BallBehavior.profileFor(ball).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return ball;
+        }
+        if (!BallClusterTier.of(ball).isClustered()) {
             return ball;
         }
         ItemStack shell = new ItemStack(ModItems.BALL_CLUSTER.get());

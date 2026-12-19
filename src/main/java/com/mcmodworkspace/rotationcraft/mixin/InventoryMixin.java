@@ -49,9 +49,14 @@ public class InventoryMixin {
             return;
         }
         Inventory self = (Inventory) (Object) this;
+          if (com.mcmodworkspace.rotationcraft.TimeInvertManager.isInverting(self.player)) {
+              return;
+          }
         int hotbarSize = Inventory.getSelectionSize();
         for (int i = 0; i < hotbarSize; i++) {
-            if (FlailItem.isCasting(self.getItem(i))) {
+            net.minecraft.world.item.ItemStack s = self.getItem(i);
+            if (FlailItem.isCasting(s)
+                    && !FlailItem.profileOf(s).hasFlag(com.mcmodworkspace.rotationcraft.BallBehavior.BallProfile.FLAG_INVERT)) {
                 ci.cancel();
                 return;
             }

@@ -132,6 +132,10 @@ public final class FlailCastHandler {
         if (!casting) {
             return;
         }
+        if (TimeInvertManager.isInverting(player)
+                || FlailItem.profileOf(held).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return;
+        }
 
         // ===== 已扔出：禁止切换物品栏 =====
         //

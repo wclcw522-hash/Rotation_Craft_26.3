@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
 import com.mcmodworkspace.rotationcraft.entity.DripstoneShard;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -176,17 +177,25 @@ public final class BallExtraTraits {
      * </ul>
      * <p>这里只剩「摆位置、设召唤者、设目标」三件事。</p>
      */
+    /** 局部并发安全帽：召唤蜜蜂时半径内最多允许存在的数量 */
+    private static final int MAX_NEARBY_SUMMONED_BEES = 64;
     public static void summonBees(ServerLevel level, LivingEntity victim, int count,
                                   net.minecraft.world.entity.Entity summoner, boolean truePhysical) {
         if (count <= 0) {
             return;
         }
-        for (int i = 0; i < count; i++) {
+        int existing = level.getEntitiesOfClass(com.mcmodworkspace.rotationcraft.entity.SummonedBee.class,
+                victim.getBoundingBox().inflate(24.0D), e -> e.isAlive() && !e.isRemoved()).size();
+        int allowed = Math.min(count, Math.max(0, MAX_NEARBY_SUMMONED_BEES - existing));
+        if (allowed <= 0) {
+            return;
+        }
+        for (int i = 0; i < allowed; i++) {
             var bee = ModEntities.SUMMONED_BEE.get().create(level, EntitySpawnReason.MOB_SUMMONED);
             if (bee == null) {
                 continue;
             }
-            double angle = (Math.PI * 2.0D / count) * i;
+            double angle = (Math.PI * 2.0D / allowed) * i;
             bee.snapTo(victim.getX() + Math.cos(angle) * Config.beeSpawnRadius(),
                     victim.getY() + 1.0D,
                     victim.getZ() + Math.sin(angle) * Config.beeSpawnRadius(),
@@ -386,11 +395,16 @@ public final class BallExtraTraits {
         //   「站在出手点上，有没有词条想改我的初始航向」。
         dir = steerPath(ball, from, dir);
         Vec3 lastPoint = from;
+        ball.recordShriekPathPoint(from);
+        Vec3 lastRecorded = from;
         double remainingRange = range;
+        @Nullable Direction lastFace = null;
+        Vec3 lastDir = dir;
 
         for (int bounce = 0; bounce <= maxBounces && remainingRange > 1.0E-3D; bounce++) {
             // ① 从当前点朝当前方向射到剩余射程上限
             Vec3 to = cursor.add(dir.scale(remainingRange));
+        to = clipToLoadedOnly(level, cursor, to);
             BlockHitResult hit = level.clip(new ClipContext(cursor, to,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
             boolean miss = hit.getType() == HitResult.Type.MISS;
@@ -429,6 +443,8 @@ public final class BallExtraTraits {
             }
             // ② 这一段：路径特效 + 路径判定 + 落点那一整套（音效 / 音爆 / 范围伤害 / 效果）
             shriekSegment(ball, level, cursor, segEnd, armorPiercing, owner, miss && blockedEntity == null);
+        ball.recordShriekPathPoint(segEnd);
+        lastRecorded = segEnd;
             // ===== 与【粘附】协同（作者 2026-12-06）=====
             //
             // 本趟粘附已掷中 + 这一段被实体/方块挡住 ⇒ 直接粘上去，结束整条尖啸。
@@ -442,6 +458,8 @@ public final class BallExtraTraits {
             }
             if (blockedEntity != null) {
                 // 粘附没掷中 / 已经在吸附：被挡住就在这个点收尾，不再往后穿
+                lastFace = null;
+                lastDir = dir;
                 lastPoint = segEnd;
                 remainingRange = 0.0D;
                 break;
@@ -453,6 +471,8 @@ public final class BallExtraTraits {
             dir = steerPath(ball, end, dir);
 
             if (miss) {
+                lastFace = null;
+                lastDir = dir;
                 if (bounce >= maxBounces || remainingRange <= 1.0E-3D) {
                     break;   // 段数或总射程用完了
                 }
@@ -461,6 +481,8 @@ public final class BallExtraTraits {
             }
 
             // ③ 撞墙 ⇒ 按面法线镜面反射后继续飞（方向保持单位向量）
+            lastFace = hit.getDirection();
+            lastDir = dir;
             double nx = hit.getDirection().getStepX();
             double ny = hit.getDirection().getStepY();
             double nz = hit.getDirection().getStepZ();
@@ -471,11 +493,14 @@ public final class BallExtraTraits {
                 break;   // 正好垂直撞进去，反射不出方向
             }
             dir = reflected.normalize();
-            cursor = end;
+            cursor = end.add(nx * 0.01D, ny * 0.01D, nz * 0.01D);
         }
 
         // ④ 整条轨迹已算完 ⇒ 球停在最后落点
-        ball.shriekLand(lastPoint, null);
+        if (lastPoint.distanceToSqr(lastRecorded) > 1.0E-4D) {
+            ball.recordShriekPathPoint(lastPoint);
+        }
+        ball.shriekLand(lastPoint, lastFace, lastDir);
         return SHRIEK_WAVE_FRAMES;
     }
 
@@ -950,6 +975,54 @@ public final class BallExtraTraits {
         return false;
     }
 
+    /**
+     * 虚影/倒卷回放专用：只做「路径音波粒子 + 路径半径伤害与击飞」，绝不播落点音爆与落点伤害。
+     */
+    public static void shriekPathOnly(BallPhysicsCore ball, ServerLevel level, boolean armorPiercing,
+                                      Vec3 from, Vec3 end,
+                                      @Nullable it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap cooldownMap,
+                                      int currentTick) {
+        double len = from.distanceTo(end);
+        if (len < 1.0E-4D) {
+            return;
+        }
+        int steps = (int) Math.min(64, Math.max(1, Math.ceil(len / 0.75D)));
+        for (int i = 0; i <= steps; i++) {
+            Vec3 point = from.lerp(end, (double) i / steps);
+            level.sendParticles(ParticleTypes.SONIC_BOOM,
+                    point.x, point.y + 0.5D, point.z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+        }
+        Entity owner = ball.getOwner();
+        double reach = len / 2.0D + Config.shriekPathRadius() + 2.0D;
+        Vec3 middle = from.add(end).scale(0.5D);
+        List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class,
+                new AABB(middle, middle).inflate(reach));
+        for (LivingEntity living : nearby) {
+            if (!living.isAlive() || living == owner) {
+                continue;
+            }
+            final double bodyPad = Math.max(living.getBbWidth(), living.getBbHeight()) * 0.5D;
+            Vec3 nearest = nearestPointOnSegment(living.position(), from, end);
+            if (living.position().distanceTo(nearest) > Config.shriekPathRadius() + bodyPad) {
+                continue;
+            }
+            if (cooldownMap != null) {
+                int until = cooldownMap.getOrDefault(living.getId(), 0);
+                if (currentTick < until) {
+                    continue;
+                }
+                cooldownMap.put(living.getId(), currentTick + 8);
+            }
+            shriekHurt(level, living, shriekDamage(ball, level, armorPiercing), Config.shriekPathDamage());
+            if (!isBossLike(living)) {
+                Vec3 away = living.position().subtract(nearest);
+                away = away.lengthSqr() < 1.0E-6D ? new Vec3(0.0D, 1.0D, 0.0D) : away.normalize();
+                living.push(away.x * SHRIEK_KNOCK_HORIZONTAL, SHRIEK_KNOCK_VERTICAL,
+                        away.z * SHRIEK_KNOCK_HORIZONTAL);
+            }
+        }
+    }
+
     private static void shriekHurt(ServerLevel level, LivingEntity living, DamageSource source, float amount) {
         // ⚠️⚠️ **末影龙必须打「头部部件」**（作者 2026-10-17 报的「尖啸对末影龙不生效」）。
         //
@@ -1116,6 +1189,11 @@ public final class BallExtraTraits {
 
         LivingEntity shooter = owner instanceof LivingEntity living ? living : null;
 
+        if (level.getEntitiesOfClass(com.mcmodworkspace.rotationcraft.entity.DripstoneShard.class,
+                new net.minecraft.world.phys.AABB(position.x - 16.0D, position.y - 16.0D, position.z - 16.0D,
+                        position.x + 16.0D, position.y + 16.0D, position.z + 16.0D)).size() >= 48) {
+            return;   // 局部碎片实体过多，拒绝继续生成
+        }
         for (int i = 0; i < Config.spikeCount(); i++) {
             double theta = (Math.PI * 2.0D / Config.spikeCount()) * i;
             Vec3 radial = u.scale(Math.cos(theta)).add(v.scale(Math.sin(theta)));
@@ -1321,5 +1399,26 @@ public final class BallExtraTraits {
         }
         owner.addEffect(new MobEffectInstance(MobEffects.REGENERATION, Config.nurtureTicks(), 0, false, true, true));
         return true;
+    }
+    /** 射线终点截断在第一个未加载区块之前（避免 clip 触发同步区块加载卡服） */
+    private static Vec3 clipToLoadedOnly(ServerLevel level, Vec3 from, Vec3 to) {
+        double dx = to.x - from.x;
+        double dy = to.y - from.y;
+        double dz = to.z - from.z;
+        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist <= 1.0E-6D) {
+            return to;
+        }
+        int steps = Math.max(1, (int) Math.ceil(dist / 4.0D));
+        for (int i = 1; i <= steps; i++) {
+            double f = (double) i / steps;
+            BlockPos p = new BlockPos(Mth.floor(from.x + dx * f), Mth.floor(from.y + dy * f),
+                    Mth.floor(from.z + dz * f));
+            if (!level.isLoaded(p)) {
+                double fb = (double) (i - 1) / steps;
+                return new Vec3(from.x + dx * fb, from.y + dy * fb, from.z + dz * fb);
+            }
+        }
+        return to;
     }
 }

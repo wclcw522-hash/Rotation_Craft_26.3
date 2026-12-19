@@ -198,15 +198,6 @@ public final class BallShatterDrops {
             }
             Item item = slot.candidates().get(random.nextInt(slot.candidates().size()));
 
-            // ===== 圆石球特例：原料掉碎石而不是圆石（作者 2026-12-07）=====
-            //
-            // 圆石球的配方原料就是圆石，于是碎了掉圆石 —— 等于「一颗球换一块圆石」，
-            // 还能无限循环；而碎石（rotation_craft:rubble）本来没有别的来源。
-            // 所以只把「圆石球 + 抽到圆石」这一种组合换成碎石，配方与概率都不动。
-            if (item == Items.COBBLESTONE && source == ModItems.COBBLESTONE_BALL.get()) {
-                item = ModItems.RUBBLE.get();
-            }
-
             // ===== 木球特例：掉落统一成橡木木板（作者 2026-12-07）=====
             //
             // 木球配方用标签 #minecraft:planks，不放回抽取会从候选里随机挑一种木板，

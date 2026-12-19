@@ -94,6 +94,26 @@ public abstract class AbstractContainerMenuMixin {
     private void rotationcraft$specialClicks(int slotId, int button, ContainerInput input,
                                          Player player, CallbackInfo ci) {
         AbstractContainerMenu self = (AbstractContainerMenu) (Object) this;
+        if (player instanceof net.minecraft.server.level.ServerPlayer sp
+                && com.mcmodworkspace.rotationcraft.TimeInvertManager.isInverting(sp)
+                && (input == ContainerInput.THROW || slotId == -999)) {
+            ci.cancel();
+            return;
+        }
+        // 时空锚占位不可被点击 / 拿起 / 移动 / 交换 / 丢弃
+        if (self.getCarried().getItem() == com.mcmodworkspace.rotationcraft.ModItems.INVERT_ANCHOR.get()
+                || (slotId >= 0 && slotId < self.slots.size()
+                && self.slots.get(slotId).getItem().getItem() == com.mcmodworkspace.rotationcraft.ModItems.INVERT_ANCHOR.get())) {
+            ci.cancel();
+            return;
+        }
+        // 数字键 / F 键换槽：快捷栏或副手里的时空锚也不许换进容器
+        if (input == ContainerInput.SWAP
+                && ((button >= 0 && button <= 8) || button == 40)
+                && player.getInventory().getItem(button).getItem() == com.mcmodworkspace.rotationcraft.ModItems.INVERT_ANCHOR.get()) {
+            ci.cancel();
+            return;
+        }
 
         // ===== ⓪ 点击整理球堆（原版 PICKUP_ALL / 双击）—— **静默中**（作者 2026-11-02）=====
         //

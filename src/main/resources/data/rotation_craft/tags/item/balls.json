@@ -26,6 +26,7 @@
     "rotation_craft:preserve_ball",
     "rotation_craft:echo_ball",
     "rotation_craft:talisman_ball",
-    "rotation_craft:ice_ball"
+    "rotation_craft:ice_ball",
+    "rotation_craft:invert_ball"
   ]
 }

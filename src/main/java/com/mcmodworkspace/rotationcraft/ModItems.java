@@ -111,12 +111,6 @@ public final class ModItems {
     public static final DeferredItem<Item> COMBO_BALL = ITEMS.registerItem(
             "combo_ball", props -> new ComboBallItem(props.stacksTo(BALL_STACK_SIZE)));
 
-    /**
-     * 碎石 —— 材料，<b>不是球</b>，因此不在 {@code #rotation_craft:balls} 标签里。
-     * 球被打碎时掉出来的渣，贴图是从圆石上抠下来的一块不规则碎片。
-     */
-    public static final DeferredItem<Item> RUBBLE = ITEMS.registerSimpleItem("rubble");
-
     /** 木球 —— 木板质感 + 史莱姆球轮廓；坚固 8、重量 5、木板音效 */
     public static final DeferredItem<Item> WOODEN_BALL = ITEMS.registerItem(
             "wooden_ball",
@@ -492,6 +486,19 @@ public final class ModItems {
     public static final DeferredItem<Item> ICE_BALL = ITEMS.registerItem(
             "ice_ball",
             props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
+
+    /** 逆流球（作者 2026-12-18）：特殊类词条【逆流】，不参与切分（不进 BallFragments）。 */
+    public static final DeferredItem<Item> INVERT_BALL = ITEMS.registerItem(
+            "invert_ball",
+            props -> new BallItem(props.stacksTo(1)));
+
+    /**
+     * 时空锚占位：手扔最后一颗逆流球导致原格变空时，在原地承载 7 秒浅蓝 CD。
+     * 不进创造栏 / 不进 JEI / 不可堆叠。
+     */
+    public static final DeferredItem<Item> INVERT_ANCHOR = ITEMS.registerItem(
+            "invert_anchor",
+            props -> new Item(props.stacksTo(1)));
 
     public static void register(IEventBus modEventBus) {
         ITEMS.register(modEventBus);

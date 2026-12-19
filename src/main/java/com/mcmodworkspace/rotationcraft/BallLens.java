@@ -184,7 +184,10 @@ public final class BallLens {
         }
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int y = center.getY(); y < topY; y++) {
-            cursor.set(center.getX(), y, center.getZ());
+                        cursor.set(center.getX(), y, center.getZ());
+            if (!level.isLoaded(cursor)) {
+                return false;
+            }
             BlockState state = level.getBlockState(cursor);
             if (!state.isAir()
                     && state.isCollisionShapeFullBlock(level, cursor)
@@ -202,12 +205,18 @@ public final class BallLens {
      * 并且会按原版规则判断那里能不能放火（不可燃 / 有水 / 有碰撞箱就放不下）。</p>
      */
     private static void lightFire(ServerLevel level, BlockPos pos, BlockState state) {
+        if (!Config.allowLensFire()) {
+            return;
+        }
         BlockPos above = pos.above();
         if (!level.isLoaded(above) || !level.getBlockState(above).isAir()) {
             return;
         }
         // 原版的火焰方块要放在「有支撑」的位置；照抄 BaseFireBlock 的放置规则
         if (!BaseFireBlock.canBePlacedAt(level, above, net.minecraft.core.Direction.UP)) {
+            return;
+        }
+        if (!ServerProtectionGuard.canPlaceOrModifyBlock(level, above, null, false)) {
             return;
         }
         level.setBlockAndUpdate(above, Blocks.FIRE.defaultBlockState());

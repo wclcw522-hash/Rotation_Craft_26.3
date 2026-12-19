@@ -122,23 +122,33 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
                 poseStack.scale(comboScale, comboScale, comboScale);
             }
             int comboLight = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
-            for (int q = 1; q <= 4; q++) {
-                String qKey = comboState.comboQuadrantKeys[q - 1];
-                if (qKey == null) {
-                    continue;                       // 该象限是空的（二合一球的下半）
+            // 两趟提交：先所有实心象限，再所有半透明象限（避免半透明提前写深度遮挡实心）
+            for (int pass = 0; pass < 2; pass++) {
+                for (int q = 1; q <= 4; q++) {
+                    String qKey = comboState.comboQuadrantKeys[q - 1];
+                    if (qKey == null) {
+                        continue;                       // 该象限是空的（二合一球的下半）
+                    }
+                    boolean trans = Ball3DModels.isTranslucentKey(qKey);
+                    if (pass == 0 && trans) {
+                        continue;
+                    }
+                    if (pass == 1 && !trans) {
+                        continue;
+                    }
+                    BlockStateModelPart quadrant = Ball3DModels.quadrantPart(qKey, q);
+                    if (quadrant == null) {
+                        continue;                       // 模型还没烘焙好，跳过这一块
+                    }
+                    collector.submitBlockModel(
+                            poseStack,
+                            Ball3DModels.quadrantRenderType(qKey),
+                            java.util.List.of(quadrant),
+                            new int[] { -1 },
+                            comboLight,
+                            net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                            0);
                 }
-                BlockStateModelPart quadrant = Ball3DModels.quadrantPart(qKey, q);
-                if (quadrant == null) {
-                    continue;                       // 模型还没烘焙好，跳过这一块
-                }
-                collector.submitBlockModel(
-                        poseStack,
-                        Ball3DModels.quadrantRenderType(),
-                        java.util.List.of(quadrant),
-                        new int[] { -1 },
-                        comboLight,
-                        net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
-                        0);
             }
             poseStack.popPose();
             return;
@@ -209,6 +219,17 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
         // 光照兜底：state.lightCoords 在某些时机是 0（比如刚生成、区块光照还没算好），
         // 传 0 进去整颗球会全黑。0 时退回全亮，宁可亮一点也不要点不着。
         int light = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
+                BlockStateModelPart core = Ball3DModels.innerCorePart(key);
+                if (core != null) {
+                    collector.submitBlockModel(
+                            poseStack,
+                            net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock(),
+                            java.util.List.of(core),
+                            new int[] { -1 },
+                            LIGHT_FULL,
+                            net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                            0);
+                }
         collector.submitBlockModel(
                 poseStack,
                 Ball3DModels.renderType(key),

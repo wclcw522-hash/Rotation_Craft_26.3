@@ -62,6 +62,7 @@ public final class BallTraitPity {
      * @return 本趟是否生效
      */
     public static boolean roll(Entity owner, RandomSource random, String traitKey, double chance) {
+        chance = RotationCraftDebug.effectiveTraitChance(chance, RotationCraftDebug.isDebugMode());
         if (chance <= 0.0D) {
             return false;   // 没这条词条 / 被互斥压掉了 —— 连计数都不该碰
         }

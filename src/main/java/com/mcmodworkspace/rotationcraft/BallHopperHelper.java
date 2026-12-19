@@ -61,6 +61,9 @@ public final class BallHopperHelper {
         if (ball.isMultishotSide()) {
             return false;   // 严禁吸入多重射击附属弹（杜绝刷球）
         }
+        if (ball.isPhantomOwned() || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())) {
+            return false;   // 虚影弹射物 / 逆流中的球：漏斗不得吸走
+        }
         if (ball.isHomingBack() || ball.isActiveMagneticPulling() || ball.isStickActive()) {
             return false;   // 回归中 / 主动磁吸中 / 粘附吸附中
         }
@@ -121,7 +124,10 @@ public final class BallHopperHelper {
         return false;
     }
 
-    private static boolean tryBlockHopper(ServerLevel level, BallProjectile ball, AABB bb, BlockPos pos) {
+        private static boolean tryBlockHopper(ServerLevel level, BallProjectile ball, AABB bb, BlockPos pos) {
+        if (!level.isLoaded(pos)) {
+            return false;
+        }
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof HopperBlock)) {
             return false;

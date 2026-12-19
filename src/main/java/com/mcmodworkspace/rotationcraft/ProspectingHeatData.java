@@ -76,7 +76,23 @@ public class ProspectingHeatData extends SavedData {
             ProspectingHeatData::new,
             CODEC);
 
+    public static final int MAX_ENTRIES = 8192;
     private final Map<Long, Entry> entries = new HashMap<>();
+
+    /** 超限时找出 tick 最小的条目 key（纯逻辑，便于单测） */
+    public static <K> K findOldestKey(Map<K, Long> tickByKey) {
+        K oldest = null;
+        long best = Long.MAX_VALUE;
+        for (Map.Entry<K, Long> e : tickByKey.entrySet()) {
+            Long t = e.getValue();
+            long tv = t == null ? Long.MIN_VALUE : t;
+            if (oldest == null || tv < best) {
+                oldest = e.getKey();
+                best = tv;
+            }
+        }
+        return oldest;
+    }
 
     public ProspectingHeatData() {
     }
@@ -118,6 +134,16 @@ public class ProspectingHeatData extends SavedData {
     public void addHeat(BlockPos pos, float amount, long tick, String heater) {
         long key = pos.asLong();
         Entry old = this.entries.get(key);
+        if (old == null && this.entries.size() >= MAX_ENTRIES) {
+            Map<Long, Long> ticks = new HashMap<>();
+            for (Map.Entry<Long, Entry> e : this.entries.entrySet()) {
+                ticks.put(e.getKey(), e.getValue().lastHeatedTick());
+            }
+            Long oldest = findOldestKey(ticks);
+            if (oldest != null) {
+                this.entries.remove(oldest);
+            }
+        }
         float heat = (old != null ? old.heat() : 0.0F) + amount;
         // 空串不覆盖已有的来源，免得「先记到人、后被无名加热」把来源冲掉
         String who = heater.isEmpty() && old != null ? old.heater() : heater;

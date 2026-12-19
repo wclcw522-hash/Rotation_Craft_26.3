@@ -92,8 +92,9 @@ public final class RedstonePulseFx {
     };
 
     /** 正在播的脉冲 */
-    private record Active(ServerLevel level, Vec3 center, long startTick) {
+        private record Active(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, Vec3 center, long startTick) {
     }
+    private static final int MAX_ACTIVE = 64;
 
     private static final List<Active> ACTIVE = new ArrayList<>();
 
@@ -103,7 +104,15 @@ public final class RedstonePulseFx {
 
     /** 命中时调用 —— 登记一次脉冲，之后由 {@link #onServerTick} 推进 */
     public static void start(ServerLevel level, Vec3 center) {
-        ACTIVE.add(new Active(level, center, level.getGameTime()));
+        if (ACTIVE.size() >= MAX_ACTIVE) {
+            return;
+        }
+        ACTIVE.add(new Active(level.dimension(), center, level.getGameTime()));
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        ACTIVE.clear();
     }
 
     /** 最长的一条时间轴（刻） */
@@ -125,20 +134,24 @@ public final class RedstonePulseFx {
         // 用显式索引遍历 + 倒序删除，避免在 for-each 里改同一个 List。
         for (int i = ACTIVE.size() - 1; i >= 0; i--) {
             Active pulse = ACTIVE.get(i);
-            long age = pulse.level().getGameTime() - pulse.startTick();
+            ServerLevel activeLevel = event.getServer().getLevel(pulse.dimension());
+            if (activeLevel == null) {
+                ACTIVE.remove(i);
+                continue;
+            }
+            long age = activeLevel.getGameTime() - pulse.startTick();
             if (age < 0L || age > lifetime) {
                 ACTIVE.remove(i);
                 continue;
             }
             if (age % EMIT_INTERVAL == 0L) {
-                emit(pulse, (int) age);
+                emit(activeLevel, pulse, (int) age);
             }
         }
     }
 
     /** 按时间轴把三个球面这一帧该有的点撒出去 */
-    private static void emit(Active pulse, int age) {
-        ServerLevel level = pulse.level();
+    private static void emit(ServerLevel level, Active pulse, int age) {
         Vec3 center = pulse.center();
         RandomSource random = level.getRandom();
 

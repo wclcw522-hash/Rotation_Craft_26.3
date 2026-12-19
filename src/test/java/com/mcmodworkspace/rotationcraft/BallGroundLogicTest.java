@@ -119,4 +119,101 @@ class BallGroundLogicTest {
         double[] north = BallGroundLogic.faceNudge(0, 0, -1, w, h, margin);
         assertEquals(-(w * 0.5D + margin), north[2], 1.0E-12D);
     }
+    // ============================================================
+    //  contactSafeCandidates（作者 2026-12-18：尖啸落点 / 撞墙安全退墙）
+    // ============================================================
+
+    @Test
+    @DisplayName("撞四个水平侧墙：普通球 0.5×0.5 与 2 倍大金球 1.0×1.0 首选候选整颗碰撞箱严格在墙外")
+    void contactSafeHorizontalWalls() {
+        double m = 0.02D;
+        double[] sizes = {0.5D, 1.0D};
+        // WEST（stepX=-1，球从西侧撞 x=10 的墙）
+        for (double s : sizes) {
+            List<double[]> c = BallGroundLogic.contactSafeCandidates(10, 1, 1, 1, 0, 0, -1, 0, 0, s, s, m);
+            double[] p = c.get(0);
+            assertTrue(p[0] + s * 0.5D <= 10.0D - m + 1.0E-9D,
+                    "WEST: 球 maxX 必须 <= 10-margin（size=" + s + "）");
+        }
+        // EAST（stepX=+1，球从东侧撞）
+        for (double s : sizes) {
+            List<double[]> c = BallGroundLogic.contactSafeCandidates(10, 1, 1, -1, 0, 0, 1, 0, 0, s, s, m);
+            double[] p = c.get(0);
+            assertTrue(p[0] - s * 0.5D >= 10.0D + m - 1.0E-9D,
+                    "EAST: 球 minX 必须 >= 10+margin（size=" + s + "）");
+        }
+        // NORTH（stepZ=-1）
+        for (double s : sizes) {
+            List<double[]> c = BallGroundLogic.contactSafeCandidates(1, 1, 10, 0, 0, 1, 0, 0, -1, s, s, m);
+            double[] p = c.get(0);
+            assertTrue(p[2] + s * 0.5D <= 10.0D - m + 1.0E-9D,
+                    "NORTH: 球 maxZ 必须 <= 10-margin（size=" + s + "）");
+        }
+        // SOUTH（stepZ=+1）
+        for (double s : sizes) {
+            List<double[]> c = BallGroundLogic.contactSafeCandidates(1, 1, 10, 0, 0, -1, 0, 0, 1, s, s, m);
+            double[] p = c.get(0);
+            assertTrue(p[2] - s * 0.5D >= 10.0D + m - 1.0E-9D,
+                    "SOUTH: 球 minZ 必须 >= 10+margin（size=" + s + "）");
+        }
+    }
+
+    @Test
+    @DisplayName("撞天花板（DOWN）：首选点顶面 <= 5.0 - margin")
+    void contactSafeCeiling() {
+        double m = 0.02D;
+        double h = 0.5D;
+        List<double[]> c = BallGroundLogic.contactSafeCandidates(2, 5, 2, 0, 1, 0, 0, -1, 0, 0.5D, h, m);
+        double[] p = c.get(0);
+        assertTrue(p[1] + h <= 5.0D - m + 1.0E-9D, "天花板: candY + bbHeight 必须 <= 5-margin");
+    }
+
+    @Test
+    @DisplayName("撞地面（UP）：首选点底面 >= 1.0 + margin（不额外抬高半颗球）")
+    void contactSafeFloor() {
+        double m = 0.02D;
+        List<double[]> c = BallGroundLogic.contactSafeCandidates(2, 1, 2, 0, -1, 0, 0, 1, 0, 0.5D, 0.5D, m);
+        double[] p = c.get(0);
+        assertTrue(p[1] >= 1.0D + m - 1.0E-9D, "地面: 底面 candY 必须 >= 1+margin");
+        assertEquals(1.0D + m, p[1], 1.0E-9D, "撞地面只推 margin，绝不额外加半个球高");
+    }
+
+    @Test
+    @DisplayName("斜射凹墙角：后续退回候选点距离命中点严格递增且方向与入射方向相反")
+    void contactSafeCornerRetreat() {
+        double m = 0.02D;
+        // 无碰撞面法线：全部候选都是 -u 阶梯退回点
+        List<double[]> c = BallGroundLogic.contactSafeCandidates(10, 2, 10, 1, 0, 1, 0, 0, 0, 0.5D, 0.5D, m);
+        assertEquals(3, c.size(), "无面 + 有效入射方向 → 3 级退回候选");
+        double prevDist = -1;
+        for (double[] p : c) {
+            double dist = Math.sqrt((p[0] - 10) * (p[0] - 10) + (p[1] - 2) * (p[1] - 2) + (p[2] - 10) * (p[2] - 10));
+            assertTrue(dist > prevDist, "候选距离必须严格递增");
+            prevDist = dist;
+            // 方向必须与入射方向 (1,0,1) 相反：点积 < 0
+            double dot = (p[0] - 10) * 1.0D + (p[2] - 10) * 1.0D;
+            assertTrue(dot < 0, "退回方向必须与入射方向相反");
+        }
+        // 有面：首选是面法线点，后面 3 个是阶梯退回点
+        List<double[]> withFace = BallGroundLogic.contactSafeCandidates(10, 2, 10, 1, 0, 1, -1, 0, 0, 0.5D, 0.5D, m);
+        assertEquals(4, withFace.size(), "有面 + 有效入射方向 → 1 个首选 + 3 级退回");
+        double d1 = dist(withFace.get(1), 10, 2, 10);
+        double d2 = dist(withFace.get(2), 10, 2, 10);
+        double d3 = dist(withFace.get(3), 10, 2, 10);
+        assertTrue(d1 < d2 && d2 < d3, "退回候选距离必须严格递增");
+    }
+
+    @Test
+    @DisplayName("无面且无有效方向：兜底只返回原始命中点")
+    void contactSafeFallback() {
+        List<double[]> c = BallGroundLogic.contactSafeCandidates(3, 4, 5, 0, 0, 0, 0, 0, 0, 0.5D, 0.5D, 0.02D);
+        assertEquals(1, c.size());
+        assertEquals(3.0D, c.get(0)[0], 1.0E-12D);
+        assertEquals(4.0D, c.get(0)[1], 1.0E-12D);
+        assertEquals(5.0D, c.get(0)[2], 1.0E-12D);
+    }
+
+    private static double dist(double[] p, double x, double y, double z) {
+        return Math.sqrt((p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y) + (p[2] - z) * (p[2] - z));
+    }
 }

@@ -102,6 +102,9 @@ public final class BallReturnHelper {
         if (!(owner instanceof LivingEntity living)
                 || !living.isAlive()
                 || living.level() != ball.level()) {
+            if (ball.level() instanceof ServerLevel releaseLevel) {
+                ball.releaseLoadTicket(releaseLevel);
+            }
             return false; // 主人已不在（下线 / 换维度 / 已死），那就老实留在地上
         }
 
@@ -209,6 +212,9 @@ public final class BallReturnHelper {
                         ball.homingBack = false;
                         ball.noPhysics = false;
                         ball.setNoGravity(false);
+                        if (ball.level() instanceof ServerLevel releaseLevel) {
+                            ball.releaseLoadTicket(releaseLevel);
+                        }
                         return false;
                     }
                     // 带【忠诚】/【空气动力球】的球继续按 baseReturnSpeed 飞回（不 return）
@@ -229,6 +235,9 @@ public final class BallReturnHelper {
             ball.returnToOwner = false;
             ball.baseReturnSpeed = 0.0D;
             ball.returnSpeedBonus = 0.0D;
+            if (ball.level() instanceof ServerLevel releaseLevel) {
+                ball.releaseLoadTicket(releaseLevel);
+            }
             // 同时把计时清零（作者 2026-12-07 修）—— 不清的话下一个 tick 进来 homingTicks
             // 仍是超限值，会立刻再次「放弃」，表现为每 10 刻抽搐一次。
             ball.homingTicks = 0;
@@ -345,6 +354,9 @@ public final class BallReturnHelper {
      * 回到主人身边：先结算那一下伤害，再把球放进发射者的背包。
      */
     static void deliverToOwner(BallPhysicsCore ball, ServerLevel level, LivingEntity owner) {
+        if (ball == null || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())) {
+            return;
+        }
         // 【魔法】（青金石球）—— <b>回收成功</b>时对主人施加随机正面效果；
         // 另有 0.1% 概率改判成大奖（60 秒【不灭】+ 不死图腾的音效与粒子）。
         //

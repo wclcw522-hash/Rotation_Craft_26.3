@@ -58,7 +58,7 @@ public final class Ball3DModels {
             "copper", "hollow_copper", "redstone", "diamond", "lapis", "tidal",
             "emerald", "dripstone", "preserve", "talisman", "echo", "ice",
             // 原版球（作者 2026-12-06）：粘液球与末影珍珠也有 3D 模型了
-            "slime", "ender_pearl"
+            "slime", "ender_pearl", "invert"
     };
 
     /** 这三个用的是单独生成的「填满版」贴图（在 textures/item/ball3d/ 下），不是原版球图标 */
@@ -82,6 +82,8 @@ public final class Ball3DModels {
      */
     private static final Map<String, StandaloneModelKey<BlockStateModelPart>> QUADRANT_MODELS = new HashMap<>();
 
+    private static final StandaloneModelKey<BlockStateModelPart> INVERT_CORE =
+            new StandaloneModelKey<>(() -> "rotation_craft:ball3d_invert_core");
     private static final Map<String, StandaloneModelKey<BlockStateModelPart>> MODELS = new HashMap<>();
     private static final Map<String, Identifier> TEXTURES = new HashMap<>();
 
@@ -120,6 +122,8 @@ public final class Ball3DModels {
             event.register(MODELS.get(k), SimpleUnbakedStandaloneModel.simpleModelWrapper(
                     Identifier.fromNamespaceAndPath("rotation_craft", "item/ball3d_" + k)));
         }
+        event.register(INVERT_CORE, SimpleUnbakedStandaloneModel.simpleModelWrapper(
+                Identifier.fromNamespaceAndPath("rotation_craft", "item/ball3d_invert_core")));
         // 象限模型（组合球用）：ball3d_<key>_q<1..4>
         for (String k : KEYS) {
             for (int q = 1; q <= 4; q++) {
@@ -151,6 +155,26 @@ public final class Ball3DModels {
     /** 象限模型该用的 RenderType —— 与整球同一条管线 */
     public static net.minecraft.client.renderer.rendertype.RenderType quadrantRenderType() {
         return net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock();
+    }
+
+    /** 按象限 key 取 RenderType（逆流外球壳用半透明移动方块管线） */
+    public static net.minecraft.client.renderer.rendertype.RenderType quadrantRenderType(String key) {
+        return isTranslucentKey(key)
+                ? net.minecraft.client.renderer.rendertype.RenderTypes.translucentMovingBlock()
+                : net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock();
+    }
+
+    /** 逆流球的中心立体沙漏内芯模型；非逆流 key 返回 null */
+    public static BlockStateModelPart innerCorePart(String key) {
+        if ("invert".equals(key)) {
+            return Minecraft.getInstance().getModelManager().getStandaloneModel(INVERT_CORE);
+        }
+        return null;
+    }
+
+    /** 是否半透明外壳模型（决定 RenderType 与组合球两趟提交顺序） */
+    public static boolean isTranslucentKey(String key) {
+        return "invert".equals(key);
     }
 
 
@@ -227,6 +251,8 @@ public final class Ball3DModels {
      * </ul>
      */
     public static net.minecraft.client.renderer.rendertype.RenderType renderType(String key) {
-        return net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock();
+        return isTranslucentKey(key)
+                ? net.minecraft.client.renderer.rendertype.RenderTypes.translucentMovingBlock()
+                : net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock();
     }
 }

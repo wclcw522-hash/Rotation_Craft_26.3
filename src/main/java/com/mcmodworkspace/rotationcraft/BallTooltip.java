@@ -413,7 +413,17 @@ public final class BallTooltip {
                     line("tooltip.rotation_craft.desc.pierce")));
         }
 
-        // 【招蜂引蝶N】—— 蜜饯球（**数值类特性**）：击中时召唤 N 只蜜蜂
+        // 【逆流】—— 逆流球（作者 2026-12-18）
+if (profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+    out.add(Entry.of(line("tooltip.rotation_craft.entry.invert"), Kind.TRAIT,
+            line("tooltip.rotation_craft.desc.invert")));
+}
+
+        if (profile.hasFlag(BallBehavior.BallProfile.FLAG_LOOSE)) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.loose"), Kind.TRAIT));
+        }
+
+// 【招蜂引蝶N】—— 蜜饯球（**数值类特性**）：击中时召唤 N 只蜜蜂
         // （血量走常量 BallExtraTraits.BEE_HEALTH，别在文案里写死）
         if (profile.hasBees()) {
             out.add(Entry.of(

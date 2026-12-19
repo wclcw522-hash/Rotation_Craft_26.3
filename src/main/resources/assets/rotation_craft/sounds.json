@@ -1,0 +1,11 @@
+{
+  "player_annihilate": {
+    "subtitle": "subtitles.rotation_craft.player_annihilate",
+    "sounds": [
+      {
+        "name": "minecraft:mob/wither/death",
+        "volume": 0.2
+      }
+    ]
+  }
+}

@@ -285,6 +285,34 @@ dependencies {
     } else {
         logger.lifecycle("[compat] 未找到苹果皮测试 jar: ${appleSkinJar}（跳过，不影响构建）")
     }
+
+    // ===== JUnit 5：纯数学单测（用本地 jar，绕开仓库解析）=====
+    // 本机 maven.neoforged.net 的 TLS 握手会被掐断，坐标解析必失败；
+    // jar 由 _shared/compat-jars/junit 提供。
+    def junitLibs = file("${compat_jars}/junit")
+    if (junitLibs.isDirectory()) {
+        testImplementation files(
+                "${junitLibs}/junit-jupiter-api-5.11.4.jar",
+                "${junitLibs}/junit-jupiter-engine-5.11.4.jar",
+                "${junitLibs}/junit-platform-commons-1.11.4.jar",
+                "${junitLibs}/junit-platform-engine-1.11.4.jar",
+                "${junitLibs}/junit-platform-launcher-1.11.4.jar",
+                "${junitLibs}/opentest4j-1.3.0.jar",
+                "${junitLibs}/apiguardian-api-1.1.2.jar")
+    } else {
+        logger.lifecycle("[test] 未找到本地 JUnit jar: ${junitLibs}")
+    }
+
+    // Jade（玉 / Waila）：有公开 API，编译期依赖它。
+    // 运行时用 ModList 判断是否加载 —— 主模组任何其它类都**不许** import snownee.jade.*，
+    // 全部引用都收在 compat.RotationCraftJadePlugin 一个类里，没装 Jade 时零 NoClassDefFoundError。
+    def jadeJar = file("${compat_jars}/jade-${mc_version}-neoforge.jar")
+    if (jadeJar.isFile()) {
+        compileOnly files(jadeJar)
+        localRuntime files(jadeJar)
+    } else {
+        logger.lifecycle("[compat] 未找到 Jade jar: ${jadeJar}（跳过，Jade 联动不可用）")
+    }
 }
 
 tasks.register('showEnv') {
@@ -299,3 +327,25 @@ tasks.register('showEnv') {
         println "Shared files    : ${sharedJavaSrc.files.size()}"
     }
 }
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+}
+tasks.named('compileTestJava') { dependsOn 'syncSharedCode' }
+
+
+// ============================================================
+//  让 test 看得见 MC / NeoForge
+//  ModDevGradle 把 MC 挂在 main 的 classpath 上（88 个条目），
+//  test 只有 9 个 —— 在 SourceSet 层直接叠加即可，
+//  不能用 testImplementation <Configuration>（Gradle 8+ 禁止）。
+// ============================================================
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+// ⚠️ runtime 也挂 compileClasspath，**不要**用 main.runtimeClasspath ——
+//    后者含 localRuntime 的完整 JEI（jei-*-lib / -gui），本机没缓存且 TLS 拉不下来，
+//    而单测根本不需要 JEI 运行期实现（编译期 API 已在 compileClasspath 里）。
+sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath

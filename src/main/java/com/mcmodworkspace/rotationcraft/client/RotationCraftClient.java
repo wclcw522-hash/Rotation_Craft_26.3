@@ -109,6 +109,8 @@ public final class RotationCraftClient {
         // 全都白拿，不需要任何新美术素材（作者 2026-10-16 指定做成独立生物）。
         event.registerEntityRenderer(ModEntities.SUMMONED_BEE.get(),
                 net.minecraft.client.renderer.entity.BeeRenderer::new);
+        event.registerEntityRenderer(ModEntities.TIME_PHANTOM.get(),
+                com.mcmodworkspace.rotationcraft.client.TimePhantomRenderer::new);
     }
 
     /** 把收纳袋的菜单绑到界面上 */

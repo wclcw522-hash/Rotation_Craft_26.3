@@ -6,6 +6,7 @@
                                   }
                  },
     "display":  {
+        "frame":  "task",
                     "description":  {
                                         "translate":  "advancements.rotation_craft.snowball_hurt.description"
                                     },

@@ -111,6 +111,10 @@ public enum BallClusterTier {
      * </ul>
      */
     public static BallClusterTier of(ItemStack stack) {
+        if (stack.getMaxStackSize() <= 1
+                || BallBehavior.profileFor(stack).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return PRISTINE;
+        }
         int max = Math.max(0, BallBehavior.profileFor(stack).toughness());
         if (max <= 0) {
             return PRISTINE;

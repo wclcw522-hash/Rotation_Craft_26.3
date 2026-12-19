@@ -45,6 +45,9 @@ public record OpenPouchPayload() implements CustomPacketPayload {
                 || player.isSpectator()) {
             return;
         }
+        if (!com.mcmodworkspace.rotationcraft.ServerProtectionGuard.allowC2s(player, "open_pouch", 2)) {
+            return;
+        }
         // 没装 Curios、或者饰品栏里没有袋子时什么也不做，静默失败即可
         BallPouchCurios.openWornPouch(player);
     }

@@ -49,5 +49,14 @@ public final class ModNetwork {
                 TogglePouchPickupPayload.TYPE,
                 TogglePouchPickupPayload.STREAM_CODEC,
                 TogglePouchPickupPayload::handle);
+
+        registrar.playToClient(
+                SyncInvertStatePayload.TYPE,
+                SyncInvertStatePayload.STREAM_CODEC,
+                SyncInvertStatePayload::handle);
+        registrar.playToClient(
+                RecallInvertPayload.TYPE,
+                RecallInvertPayload.STREAM_CODEC,
+                RecallInvertPayload::handle);
     }
 }

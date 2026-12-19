@@ -1,5 +1,7 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.ServerProtectionGuard;
+
 import com.mcmodworkspace.rotationcraft.Config;
 
 import com.mcmodworkspace.rotationcraft.ModEntities;
@@ -78,6 +80,10 @@ public class BallEnderpearl extends ThrownEnderpearl {
                 && entity instanceof LivingEntity target
                 && target != shooter
                 && target.isAlive()
+                && (!(target instanceof net.minecraft.server.level.ServerPlayer)
+                        || (Config.allowTransposePlayers()
+                                && this.level() instanceof ServerLevel elvl
+                                && ServerProtectionGuard.canHarmOrAffectLiving(elvl, shooter, target, false)))
                 && shooter.level() == target.level()) {
             backX = shooter.getX();
             backY = shooter.getY();

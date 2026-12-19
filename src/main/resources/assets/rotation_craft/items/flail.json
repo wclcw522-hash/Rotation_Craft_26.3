@@ -28,7 +28,8 @@
               { "when": "preserve_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_preserve" } },
               { "when": "talisman_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_talisman" } },
               { "when": "echo_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_echo" } },
-              { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_ice" } }
+              { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_ice" } },
+              { "when": "invert_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_invert" } }
           ],
           "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_iron" }
         }
@@ -66,7 +67,8 @@
               { "when": "preserve_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_preserve" } },
               { "when": "talisman_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_talisman" } },
               { "when": "echo_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_echo" } },
-        { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_ice" } }
+        { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_ice" } },
+        { "when": "invert_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_invert" } }
         ],
         "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_iron" }
       }

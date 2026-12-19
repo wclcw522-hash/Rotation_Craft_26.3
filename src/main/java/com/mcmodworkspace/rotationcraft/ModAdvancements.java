@@ -32,7 +32,7 @@ public final class ModAdvancements {
     // ===== 成就 id（与 data/rotation_craft/advancement/<id>.json 一一对应）=====
 
     public static final String ROOT = "root";
-    public static final String RUBBLE = "rubble";
+
     public static final String PIGLIN_TRADE_WITH_BALL = "piglin_trade_with_ball";
     public static final String HEAT_SMELT = "heat_smelt";
     public static final String SNOWBALL_HURT = "snowball_hurt";

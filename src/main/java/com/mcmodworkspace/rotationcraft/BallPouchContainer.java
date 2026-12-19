@@ -39,8 +39,18 @@ public class BallPouchContainer implements Container {
     }
 
     /** 这个索引是不是弹药段 */
+    /** 纯逻辑：索引是否在有效总格数范围内 */
+    public static boolean isValidIndex(int index) {
+        return index >= 0 && index < TOTAL_SLOTS;
+}
+
+    /** 纯逻辑：索引是否落在弹药段 */
+    public static boolean isAmmoSlotIndex(int index) {
+        return index >= 0 && index < AMMO_SLOTS;
+}
+
     public boolean isAmmoSlot(int index) {
-        return index < AMMO_SLOTS;
+        return isAmmoSlotIndex(index);
     }
 
     @Override
@@ -55,6 +65,9 @@ public class BallPouchContainer implements Container {
 
     @Override
     public ItemStack getItem(int index) {
+        if (index < 0 || index >= TOTAL_SLOTS) {
+            return ItemStack.EMPTY;
+        }
         BallPouchContents contents = BallPouchItem.contents(this.pouch);
         List<ItemStack> segment = isAmmoSlot(index) ? contents.ammo() : contents.transit();
         int i = isAmmoSlot(index) ? index : index - AMMO_SLOTS;
@@ -63,6 +76,9 @@ public class BallPouchContainer implements Container {
 
     @Override
     public ItemStack removeItem(int index, int amount) {
+        if (index < 0 || index >= TOTAL_SLOTS || amount <= 0) {
+            return ItemStack.EMPTY;
+        }
         ItemStack current = getItem(index);
         if (current.isEmpty()) {
             return ItemStack.EMPTY;
@@ -81,13 +97,22 @@ public class BallPouchContainer implements Container {
 
     @Override
     public void setItem(int index, ItemStack stack) {
+        if (index < 0 || index >= TOTAL_SLOTS) {
+            return;
+        }
+        if (stack == null) {
+            stack = ItemStack.EMPTY;
+        }
         BallPouchContents contents = BallPouchItem.contents(this.pouch);
         boolean ammo = isAmmoSlot(index);
         int i = ammo ? index : index - AMMO_SLOTS;
 
         List<ItemStack> segment = new ArrayList<>(ammo ? contents.ammo() : contents.transit());
-        while (segment.size() <= i) {
-            segment.add(ItemStack.EMPTY);   // 索引超出时先补齐
+        while (segment.size() <= i && segment.size() < AMMO_SLOTS) {
+            segment.add(ItemStack.EMPTY);   // 索引超出时先补齐（不超上限）
+        }
+        if (i < 0 || i >= segment.size()) {
+            return;
         }
         segment.set(i, stack);
 

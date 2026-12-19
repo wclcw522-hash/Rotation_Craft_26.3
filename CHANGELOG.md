@@ -5,6 +5,196 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.60 —— 修复逆流虚影弹射物无法命中（2026-12-18）
+
+- 新增 `TimeInvertLogic` 纯逻辑：`phantomShouldSweep` / `phantomEffectiveSpeed` / `phantomArrowDamage`。
+- `TimeRecordBuffer.RecordedProjectile` 增加 `baseDamage` / `peakSpeed` / `lastImpactPos` / `lastImpactTick`，窗口导出与复制同步携带；录制时持续记录峰值速度，`endRecordTick` 只增不减。
+- `TimeInvertManager.trackProjectile` 初始化伤害与峰值速度；新增 `ProjectileImpactEvent` 监听写入真实撞击点（含近距离 1 刻命中的两帧兜底）；护盾事件放行带 `rc_phantom_arrow_backstab` 标签的逆流箭虚影。
+- `BallPhysicsCore`：`phantomReplay` 改为同步数据 `PHANTOM_REPLAY`；`tick()` 在虚影回放时仍执行特性掷骰；`effectiveSpeed` 回落峰值/基础物理速度；`stepPhantomReplay` 四参版本加入精确线段-AABB 扫掠与 10 刻命中冷却；【移形换位】/狗/怪物接球/命中成就对虚影球豁免，【善良】对虚影回放不再弹开。
+- `TimePhantomEntity`：分裂出的虚影球完整写入面板（伤害/重量/弹射/耐久/穿透/回落速度）；原版箭虚影改走 `stepPhantomArrow`（速度朝向、背刺标签、线段扫掠与伤害结算）；首帧立即执行允许零步进的扫掠。
+- 单测 `TimeInvertLogicTest` 新增 3 例（共 142 例通过）。
+
+## 1.2.3.61 —— 虚影红/蓝着色与玩家动作还原（2026-12-18）
+
+- `TimeInvertLogic` 新增 `phantomWalkSpeed` / `phantomActionSwingProgress`。
+- `TimeRecordBuffer.Frame` 新增并拷贝 `bodyYaw` / `headYaw` / `swinging` / `swingProgress` / `swingOffhand` / `usingItem` / `useOffhand` / `useTicks` / `swimming`；`TimeInvertManager.captureFrame` 同步录制。
+- `TimePhantomEntity`：`POSE_FLAGS` 扩展 8 位（潜行/疾跑/滑翔/游泳/使用物品/副手使用/副手挥手/倒放）；新增同步字段 `BODY_YAW` / `HEAD_YAW` / `SWING_PROGRESS` / `USE_TICKS`；服务端动作（攻击/投掷/破坏/放置/收回弹射物）触发 6 刻挥手进度并同步；客户端每刻平滑步态、朝向、挥手与游泳动画并提供 getter。
+- `TimePhantomRenderer`：外层皮肤全开；按 `currentSwing` 播放挥手；用 `ItemModelResolver` 刷新并绘制主副手物品、设置各手臂姿态与使用物品动画；朝向改为头部相对身体偏转与平滑插值；主体改用 `entityTranslucentEmissive` 强红/蓝自发光着色 + 红/蓝轮廓描边，并叠加外层能量光晕。
+- 单测 `TimeInvertLogicTest` 新增 2 例（共 144 例通过）。
+
+## 1.2.3.62 —— 虚影近战伤害与击中判定还原（2026-12-18）
+
+- `TimeInvertLogic` 新增 `phantomMeleeDamage` / `phantomMeleeHitsTarget` 纯逻辑。
+- `TimeRecordBuffer.Action` 新增 `damage` / `reach` / `critical` / `sprintingAttack` / `targetEntityId`；新增 `updateLatestAttackDamage` 按目标 UUID 与 2 刻窗口回填真实入参伤害。
+- `TimeInvertManager.onAttackEntity` 录制武器快照、目标 UUID、交互距离、暴击/疾跑与按属性/附魔/蓄力估算的保底伤害；新增 `LivingIncomingDamageEvent` 监听在护甲减免前回填真实近战入参伤害；`onShieldBlock` 放行逆流倒放的虚影近战。
+- `TimePhantomEntity`：新增 `isReversePlaying()`；`clientTickAnim` 朝向差用 `Mth.wrapDegrees` 防跨 ±180° 转身；`doAttack` 改为真实玩家近战语义（伤害源 `player_attack`、武器面板伤害、附魔击退、后置附魔效果、音效、暴击粒子、优先匹配录制目标）。
+- 单测 `TimeInvertLogicTest` 新增 2 例（共 146 例通过）。
+
+## 1.2.3.63 —— 撞领域边界/超时迷失后卡逆流状态修复（2026-12-18）
+
+- `TimeInvertClient`：新增 `reset()` 全量清零静态状态；监听 `ClientPlayerNetworkEvent.LoggingIn/LoggingOut` 与 `ClientTickEvent.Post` 兜底（player/level 为 null 时复位）。
+- `TimeInvertManager`：新增 `removeAllAnchors`（扫全背包清时空锚）、`clearInvertCooldowns`（清背包与收纳袋逆流球冷却）；`abortInvertSilently` 补齐清 RECORDS/会话/PENDING_SESSIONS/SESSION_PHANTOMS/锚点/冷却/虚影；`lost()` 改为先 `abortInvertSilently` 再 `LOST.add` 再踢出；新增登录强制复位、登出静默清理（不动 LOST）、停服清空全部静态表（防切存档串台）。
+- 修复过程中重建了 `TimeInvertManager.java`（脚本写坏为 31 字节后按上下文全量恢复并叠加 1.2.3.60～1.2.3.63 改动）。
+
+## 1.2.3.64 —— 恢复断连「你已迷失」提示 + 扔出/收回防湮灭改为 1 秒（2026-12-18）
+
+- `Config` 中 `phantomCollisionDelayTicks` 默认值 10 → 20（1 秒）；测试端 `rotation_craft-startup.toml` 同步改为 20。
+- `TimeInvertLogic` 新增 `isAnnihilationGraceActive`。
+- `TimeInvertManager`：新增 `PENDING_LOST_KICK` / `ANNIHILATION_GRACE_UNTIL`；`abortInvertSilently(player, notifyClient)` 拆分，`notifyClient=false` 时绝不向连接发包；迷失改为静默清理 + 发哨兵槽位 `-2` 同步包 + 延迟 2 刻踢出；扔出与退出逆流写入 1 秒玩家级防湮灭宽限；登录/停服清理两表，登出用 `abortInvertSilently(sp, false)`。
+- `TimeInvertClient`：新增 `pendingLostUntilMs` 哨兵处理（`blueCdSlot == -2` 时 5 秒内有效）、`consumePendingLost()`、登录时清零；新增 `ClientCommonPacketListenerImplMixin` 在 `createDisconnectScreen` 处把断连原因替换为「你已迷失」并在 mixins.json 注册。
+- 单测 `TimeInvertLogicTest` 新增 1 例（共 147 例通过）。
+
+## 1.2.3.65 —— 长矛/重锤虚影伤害 + 反方向先伤后动画 + 虚影装备与发光轮廓（2026-12-18）
+
+- `TimeInvertLogic`：新增伤害类型常量 `DMG_PLAYER_ATTACK/DMG_SPEAR/DMG_MACE_SMASH`、`classifyMeleeDamageKind`、`knockbackDirectionSign`。
+- `TimeRecordBuffer`：`Frame` 增加头盔/胸甲/护腿/靴子深拷贝；`Action` 增加 `damageKind`；`updateLatestAttackDamage` 升级为严格按目标 UUID 匹配并返回 boolean（旧 3 参重载保留）。
+- `TimeInvertManager`：`captureFrame` 录制 4 件装备；`onAttackEntity` 的 `reach` 取 `entityInteractionRange` 与 `getAttackRangeWith(weapon).effectiveMaxRange` 最大值并标记普通攻击；`onLivingIncomingDamage` 改为按 `PLAYER_ATTACK`/`SPEAR`/`MACE_SMASH` 分类回填（严格目标匹配，未命中则新建动作，覆盖长矛戳刺/冲锋与重锤猛击）。
+- `TimePhantomEntity`：发光标记与 `getTeamColor()`；新增装备同步字段与 `pose` 所需状态；`tick()` 改为先结算近战/弹射物副作用再 `applySyncedFrame`；`doAttack` 按 `damageKind` 选择伤害源与音效、同刻同目标去重、倒放击退反向；箭虚影倒放反向击退；装备渲染字段同步。
+- `BallPhysicsCore.stepPhantomReplay`：倒放命中后恢复目标原速度并反向击退（`syncVelocity = true` 替代 26.3 不存在的 `hurtMarked`）。
+- `TimePhantomRenderer`：`outlineColor` 赋值、装备与鞘翅渲染、按 `SwingAnimation` 类型驱动挥手。
+- 单测新增 2 例（共 149 例通过）。
+
+## 1.2.3.66 —— 跨维度/内存泄漏/渲染防崩与边角漏洞加固（2026-12-18）
+
+- `TimeInvertLogic` 新增 `isProjectileExpired(endRecordTick, windowMinTick)`。
+- `GhostBlockManager`：`isGhost` / `placeGhost` / `removeGhost` / `replayBreak` 统一先检查 `level.isLoaded(pos)`，避免跨维度/远距离同步强加载区块。
+- `TimeRecordBuffer`：新增 `pruneExpiredProjectiles()`（窗口最早刻前 20 刻以上的轨迹剔除，列表上限 64 条），在 `addProjectile`、`advanceProjectiles` 末尾调用。
+- `TimeInvertManager`：`State` 记录 `dimension`，每刻检测到跨维度即静默中止逆流；新增 `PlayerChangedDimensionEvent` 监听清理 `RECORDS` 并中止逆流/倒卷；`giveBack` 增加 `Source.FLAIL` 分支：不再 `inv.add` 复制流星锤，只清除 `FLAG_INVERT` 流星锤的投掷态标记（`FlailItem.setCasting(s,false)`）恢复持锤贴图后返回。
+- `TimePhantomRenderer`：挥手动画按 `swingOffhand` 取主/副手物品的 `SwingAnimation`，`null` 或 `NONE` 回落 `DEFAULT`，时长 `Math.max(1, duration)`；鞘翅判定兼容 `Items.ELYTRA` 与 `DataComponents.GLIDER`；装备 `renderLayers` 包裹 `try/catch(Throwable)` 防第三方护甲致崩。
+- `AbstractContainerMenuMixin`：`ContainerInput.SWAP` 对快捷栏 0..8 与副手 40 中的时空锚同样拦截，防按数字键/F 键换进容器。
+- `TimePhantomEntity.doAttack`：`hurtServer` 前记录 `preVel`，倒放（`playDir < 0`）命中后先恢复 `preVel` 再按正向坐标差击退并置 `syncVelocity = true`。
+- `BallPhysicsCore.stepPhantomReplay`：反向击退条件补充 `target.isAlive() && !target.isRemoved()`。
+- `TimeInvertClient` HUD：蓝色 CD 显示槽位收紧为 `blueCdSlot == 40 || 0..8`。
+- 单测新增 1 例（共 150 例通过）。
+
+## 1.2.3.67 —— 湮灭死亡文本、音效与无尸体传送消散（2026-12-19）
+
+- 新增伤害类型 `rotation_craft:annihilation`（`damage_type/annihilation.json`）并加入 `bypasses_armor / no_knockback / no_flinch / bypasses_invulnerability / bypasses_effects / bypasses_enchantments / bypasses_shield` 标签；`BallDamageTypes` 增加 `ANNIHILATION` 与 `annihilation(Level)`。
+- 语言文件新增 `death.attack.annihilation(.player)` 与字幕 `subtitles.rotation_craft.player_annihilate`，`message.rotation_craft.annihilated` 改为「%s自我湮灭了」/「%s self-annihilated」。
+- 新增 `ModSounds`（`player_annihilate`，sounds.json 引用 `minecraft:mob/wither/death` 且 `volume: 0.2`），在 `RotationCraft` 构造器注册。
+- `ModAttachments` 新增同步附件 `ANNIHILATED`（不 copyOnDeath）；`TimeInvertManager.annihilate` 改为置位附件、播放湮灭音效与末影人 PORTAL 粒子、用 `BallDamageTypes.annihilation(level)` 造成致命伤害（不再广播重复死亡消息）；登录与 `PlayerRespawnEvent` 兜底复位。
+- 新增 `LivingEntityAnnihilationMixin`（屏蔽 makePoofParticles 与 tickDeath 尸体动画，服务端直接移除）、`client/EntityRendererMixin`（湮灭死亡实体第 0 帧起不渲染），并注册进 mixins.json。
+- 单测 150 例通过。
+
+## 1.2.3.68 —— 堵死右键/倒卷期间双倍复制逆流球漏洞（2026-12-19）
+
+- `TimeInvertLogic` 新增 `isInvertBallProtected(inActive, inRecall)`。
+- `TimeInvertManager.isActiveInvertBall` 同时检查 `ACTIVE` 与 `RECALLS`（封堵右键、漏斗、收纳袋、狗、怪物等全部二次拿球路径）；新增 `isActiveInvertBallOf(player, ballId)`；`exitInvert` 启动倒卷时把球实体立即 `setSettled(false)` / `noPhysics=true` / `noGravity` / 速度归零。
+- `BallPhysicsCore.interact`：只要球处于逆流或倒卷中即吃掉交互（仅主人且仍处 ACTIVE 才触发 `exitInvert`），不再 fallthrough 到 `giveTo`；`giveTo` 入口再加同款防刷守卫。
+- `BallReturnHelper.deliverToOwner` 入口加防刷守卫，防止磁引/忠诚/空气动力回归再交付一颗。
+- 单测新增 1 例（共 151 例通过）。
+
+## 1.2.3.69 —— 新增 `/rotation_craft debug true|false` 词条 100% 触发指令（2026-12-19）
+
+- 新增 `RotationCraftDebug`（`debugMode` 默认 false、`isDebugMode/setDebugMode/reset`、纯逻辑 `effectiveTraitChance(chance, debug)`）。
+- 新增 `RotationCraftCommands`：注册 `/rotation_craft debug [true|false]`（`Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)`），停服自动 `reset()`。
+- 接入词条概率入口：`BallTraitPity.roll` 开头用 `effectiveTraitChance` 改写 `chance`（覆盖全部保底词条与组合词条），`BallTransmute`【点金】与 `MoneyEffect`【敛财】在调试模式下跳过随机判定必触发。
+- 语言文件补齐 `command.rotation_craft.debug.enabled/disabled/status_on/status_off` 中英文条目。
+- 新增 `RotationCraftDebugTest`（2 例，总测试 153 例通过）。
+
+## 1.2.3.70 —— 逆流球堆叠上限改为 1 + 加入可切名单（2026-12-19）
+
+- `INVERT_BALL` 注册改为 `stacksTo(1)`；`BallItem` 覆写 `getMaxStackSize`：带 `FLAG_INVERT` 的球（含组合球）恒为 1。
+- `BallFragments.makeComboBall` / `ensureComboSlots` 对含【逆流】的组合球写入 `DataComponents.MAX_STACK_SIZE = 1`（双保险）。
+- 球堆隔离：`BallClusterTier.of` 对 `maxStackSize <= 1` 或 `FLAG_INVERT` 返回 `PRISTINE`；`BallClusterItem.clusterize` 与 `BallClusterContents.matches/withAdded` 同样拒绝装箱。
+- 可切名单末尾追加下标 20：`sources()` 加 `INVERT_BALL`、`SHORT_NAME` 加「逆流」、`SHORT_ID` 加 `invert`；`BallIntegrationCheck` 移除 `invert_ball` 排除项。
+- 标签与模型：`balls/solid.json` 追加 `invert_ball`；`ball_half` / `ball_quarter` / `combo_ball`（8 处）/ `flail`（2 处）/ `crossbow` 的 select 分支追加 when 20 / `invert_ball`；新建 `ball_half_20` / `ball_quarter_20` / `combo_piece_20_1..4` / `crossbow_ball_invert_ball` / `flail_invert` / `flail_bare_invert` 模型 JSON；补齐中英文 `ball.rotation_craft.short.invert`。
+- 单测 153 例通过。
+
+## 1.2.3.71 —— 玩家全量行为完整录制 + 双轨全效果回放（2026-12-19）
+
+- 防递归护栏：`TimeInvertManager` 新增 `REPLAY_DEPTH` ThreadLocal、`isReplayingPhantomEffect()`、`runInPhantomReplay(Runnable)`；`TimePhantomEntity.tick()` 服务端逻辑与 `tickRecall(...)` 全程包裹；所有录制监听器（伤害/实体加入/碰撞/破坏/放置/多格放置/攻击）入口统一检查回放中即返回。
+- 录制升级：`Frame` 增加 `onFire/invisible`；`Action` 增加 `KIND_INDIRECT_DAMAGE` 与 `damageTypeHolder`；`RecordedProjectile` 增加 `PROJ_*` 种类、`RecordedHit`、`RecordedImpact`、`projKind/firedTraits/peakHeat/recordedMaxDamage/hitEvents/impacts` 并在 `copy()`/窗口导出完整携带；`actions` 窗口裁剪、单弹上限 64/32。
+- `onLivingIncomingDamage` 全量捕手：A 直接攻击（含任意伤害类型 Holder）、B 弹射物命中（hitEvents + recordedMaxDamage）、C 间接/AOE/法术伤害（`KIND_INDIRECT_DAMAGE`）。
+- `onEntityJoin` 全弹射物兜底：球/箭/三叉戟/药水/风弹/雪球/烟花/流星锤及第三方模组弹射物统一 `itemStack` 提取、去重、分类；`trackProjectile` 增加逆流球防误录守卫。
+- `onProjectileImpact` 记录所有碰撞点到 `impacts`（并同步逆流球 trace/impacts）；新增 `onMultiPlaceBlock` 记录多格放置全部快照。
+- 倒卷与虚影回放：`exitInvert` 初始化球回放态（`phantomOwned/phantomReplay/resetPhantomReplayState/peakSpeed`，必要时按物品重建球）；`tickRecall` 按 `sampleRecallSegmentPoints` 逐段驱动 `stepPhantomReplay`；`TimeInvertLogic` 新增 `sampleRecallSegmentPoints` / `isTrajectoryCorner`；`onInvertBallReleased` 初始 trace 与 `peakSpeed`。
+- `BallPhysicsCore` 新增虚影路径/命中效果：照明、透镜、感应/熔融/磁吸、尖啸路径（`shriekPathOnly`）、潮涌视觉；命中追加金光闪闪/脉冲/尖刺/尖啸音爆；`resetPhantomReplayState`、traits/heat 存取方法；倒放反向击退保持。
+- `BallExtraTraits.shriek` 记录尖啸折点；`BallHeatHelper.prospectingTick` 在虚影回放时跳过磁性偏航与融化。
+- `TimePhantomEntity`：新增 `doIndirectDamage`；`doAttack` 优先使用录制伤害类型 Holder 并清零无敌帧；全弹射物分流（球/箭/通用载体）回放，命中事件精确回放、碰撞特效回补（风弹气爆/药水效果），所有虚影生成实体附加 `rc_phantom_proj` 标签。
+- 单测新增 2 例（共 155 例通过）。
+
+## 1.2.3.72 —— 全局统一时间轴 + 录制修复 + 空间扫掠与实录因果双保险回放（2026-12-19）
+
+- 统一时钟：`TimeRecordBuffer.record` 保留服务端写入的真实 `recordTick`（仅 <=0 时自动递增）；`addAction` 缺省赋 `maxTick()`；`recordAction` 统一写入 `(int) level.getGameTime()`；`advanceProjectiles` 在真实时钟下使用 `level.getGameTime()` 否则回退 `maxTick()`。
+- `trackProjectile` 增加 UUID 去重与统一构建逻辑（两分支一致写入 `projKind/firedTraits/peakHeat/baseDamage/peakSpeed=max(速度, profile.physicalVelocity)`）；`advanceProjectiles` 与 `advanceStateProjectiles` 每刻同步 `firedTraits/peakHeat/baseDamage`。
+- `onProjectileImpact` 将逆流球自身撞击点记录移出 candidates 循环并改用 `proj.getUUID().equals(st.ballId)`，同步写入 `st.trace`(512) 与 `st.impacts`(32)。
+- `onPlayerTick` 录制条件改为 `st == null && holdsInvertBall(player)`，逆流期间不再污染 `RECORDS`。
+- `onInvertBallReleased` 增加在途弹射物无缝接力（存活未落地且非当前逆流球的旧弹射物续接进 `st.projectiles`）。
+- `TimeInvertLogic` 新增 `isRecordedTargetWithinRange`。
+- `BallPhysicsCore.stepPhantomReplay` 升级为 7 参重载（3/4 参委托）：三段式——路径段效果、撞击/拐点/终点段（按 `tickImpacts` 精确坐标触发）、实体命中双保险（放宽容扫掠半径 0.45 + 实录目标 6 格内因果补打，失效目标在原记录点放范围效果）。
+- `TimePhantomEntity`：`processProjectiles` 为当前刻筛选 `tickHits/tickImpacts`（倒放首帧含尾帧事件），球/箭/通用弹射物统一接入因果命中；箭与通用弹射物补上 10 刻扫掠冷却；`switchToForward` 清空活动虚影冷却并重置球回放状态。
+- `TimeInvertManager`：`Recall` 携带 `impacts` 与已触发记录，`tickRecall` 每段将附近尚未触发的撞击点传入 7 参 `stepPhantomReplay`。
+- 单测新增 2 例（共 157 例通过）。
+
+## 1.2.3.73 —— 虚影回放召唤物链式生成与无限穿怪根治（2026-12-19）
+
+- `TimeInvertLogic` 新增 `phantomMaxEntityHits(tough, pierceLevel, recordedHitCount)`：穿透N → max(N+1, 实录命中数)；不坚固无穿透 → max(1, 实录命中数)；坚固无穿透 → max(4, 实录命中数)。
+- `BallPhysicsCore` 新增 `isValidPhantomTarget(entity, owner)` 统一合法目标过滤（存活/非移除/非旁观/可攻击/非主人/排除 SummonedBee、TimePhantomEntity、rc_phantom_proj）；新增 `phantomHitsUsed/phantomMaxHits` 与 `setPhantomRecordedHitCount`，`resetPhantomReplayState` 重置命中计数；`stepPhantomReplay` 空间扫掠与实录因果补位全部走统一过滤，按距离排序、严格受 `maxHits` 上限约束并逐次计数。
+- `TimePhantomEntity`：`spawnSplitProjectile` 恢复 `ball.setToughness(profile.toughness())`（不再篡改不坚固球）并调用 `setPhantomRecordedHitCount(p.hitEvents.size())`；`doAttack`/`doIndirectDamage`/`stepPhantomArrow`/`stepPhantomGenericProjectile` 全部接入 `BallPhysicsCore.isValidPhantomTarget`。
+- `TimeInvertManager.exitInvert` 倒卷球启动时按 `st.impacts` 中实体命中数调用 `setPhantomRecordedHitCount`。
+- `BallExtraTraits.summonBees`：新增 `MAX_NEARBY_SUMMONED_BEES = 64`，按受害者 24 格内现有召唤蜜蜂数计算可召唤额度。
+- 单测新增 1 例（共 158 例通过）。
+
+## 1.2.3.74 —— 新增【松散】词条、移除碎石与相关成就调整（2026-12-19）
+
+- 新增特殊类特性词条【松散】有概率回收材料：`BallBehavior.BallProfile.FLAG_LOOSE = 1 << 12`（仅圆石球携带）、`BallPhysicsCore.TRAIT_LOOSE = 1 << 21`、`BallChanceTrait.LOOSE`（加入 PER_THROW，享受份数累加/保底/debug 100%）；`BallTooltip` 与中英文语言补齐 `tooltip.rotation_craft.entry.loose`。
+- 移除全部球定义上残留的 `.withDrops(...)`（13 处）；`BallPhysicsCore.burst()` 开头调用 `rollTraitsOnce()` 且仅当 `traitFired(TRAIT_LOOSE)` 时才触发 `BallShatterDrops.roll(...)`；`rollTraitsOnce` 改为 protected；`FlailHeadEntity.shatter()` 同样先掷骰并仅在 TRaiT_LOOSE 生效时额外抽材料（必定掉铁链不变）。
+- 圆石球碎裂掉落改回圆石：删除 `BallShatterDrops` 中圆石→碎石特例；删除 `ModItems.RUBBLE` 及 4 个碎石资源文件（item/model/texture/advancement rubble.json）；中英文删除 rubble 物品与成就语言条目；`snowball_question` 合成中心材料改为 `minecraft:cobblestone`。
+- 删除 `ModAdvancements.RUBBLE`；`snowball_hurt.json` 显式补充 `"frame": "task"`。
+- 单测新增 `looseTraitWiring`（共 159 例通过）。
+
+## 1.2.3.75 —— 虚影通用弹射物改 ItemDisplay 载体 + 倒卷球重建完整化（2026-12-19）
+
+- `TimePhantomEntity.spawnSplitProjectile` 通用弹射物（药水/风弹/雪球/烟花/第三方模组弹射物）载体由 `Snowball` 改为 `Display.ItemDisplay`（`EntityTypes.ITEM_DISPLAY`）：`getSlot(0)` 写入展示物品（优先 `p.stack`，空栈按 `projKind` 兜底 WIND_CHARGE / SPLASH_POTION / SNOWBALL）；缩放 0.65，`setGlowingTag(true)`；只加 `rc_phantom_proj` 标签（不加 `MobBallDisplay.TAG`），离开区间/虚影 `remove()` 时由 `discardSplitProjectiles()` 统一清理。
+- `TimeInvertManager.exitInvert` 倒卷球丢失重建完整化：从 `rc.item` 提取真实球栈（流星锤用 `FlailItem.ballOfReadOnly`，空栈兜底逆流球），`new BallProjectile(level, player, stack)` 后补齐 `damage/weight/bounce/toughness/penetration`；先设置全部回放状态（`setSettled(false)`、`setPhantomOwned(true)`、`setPhantomReplay(true)`、`setPhantomFallbackSpeed`、`resetPhantomReplayState`、`setPhantomRecordedHitCount`、`addTag("rc_phantom_proj")`、`noPhysics`、`setNoGravity`、零速度、对齐末点）后在 `runInPhantomReplay` 中 `addFreshEntity` 并更新 `rc.ballId`，杜绝半成品实体触发 `onEntityJoin`。
+- `snowball_question` 中英文语言名称保持现状未改动。
+- 单测 159 例通过。
+
+## 1.2.3.76 —— 修复逆流流星锤物品栏锁死与倒卷/走近抢控制权（2026-12-19）
+
+- `InventoryMixin`：快捷栏遍历由 `FlailItem.isCasting(...)` 改为按物品自身 `FLAG_INVERT` 双端放行（逆流球与含逆流部件组合球流星锤）、非逆流流星锤仍照旧拦截切槽。
+- `FlailCastHandler`：进入「已扔出禁止切换物品栏」拨回 origin 的逻辑前，若 `TimeInvertManager.isInverting(player)` 或手持流星锤带 `FLAG_INVERT` 直接返回（不再每刻硬拽槽位）。
+- `FlailHeadEntity.tick()`：服务端入口增加 `isPhantomReplay()` 早退分支（`rollTraitsOnce` + 发光 + `tickCount++`），倒卷期间不再把 `noPhysics` 改回 false 或跑 `tickFlying()`；`case FLYING` 走近自动回收条件补充 `!TimeInvertManager.isActiveInvertBall(this.getUUID())`。
+- 单测 159 例通过。
+
+## 1.2.3.77 —— 逆流球双层渲染（淡黄空心外球壳 + 中心立体红蓝沙漏内芯）（2026-12-19）
+
+- 新建 `models/item/ball3d_invert_core.json`：11 个精确居中立方体组成中心立体沙漏（顶/底盖、四角立柱、上/下漏斗宽窄层、中心细颈按 4 分区 UV 图集取「青铜边框 / 红沙 / 流沙 / 蓝沙」）。
+- 重生成 `ball3d_invert.json` 与 `ball3d_invert_q1..q4.json`：基于 8×8×8 体素球（半径 3.85）提取暴露外表面并贪心合并矩形，每块仅含单一朝向面（整球 162 块、四象限 52/52/53/53 块），彻底消除原实心立方体内部交叉杂面。
+- `Ball3DModels`：新增 `INVERT_CORE` standalone key 与注册、`innerCorePart(key)`、`isTranslucentKey(key)`、`quadrantRenderType(key)` 重载；`renderType(key)` 对逆流球改用 `translucentMovingBlock()`。
+- `BallRenderer`：整球先以 `cutoutMovingBlock()` + `LIGHT_FULL` 提交内芯再提交半透明外壳（共享滚动/缩放）；组合球四象限改为两趟提交（先实心、后半透明）。
+- `FlailHeadRenderer`：3D 锤头分支同步先提交内芯（`cutoutMovingBlock()` + `LIGHT_FULL`）再提交外壳。
+- 贴图 `textures/block/ball3d/invert.png` 与 `invert_core.png` 未改动；单测 159 例通过。
+
+## 1.2.3.78 —— 虚影方块动作正/倒放区分与破坏效果补全（2026-12-19）
+
+- `TimeInvertLogic` 新增 `blockReplayShouldPlaceGhost(isBreakAction, reversePlay)`：倒放（挖→放 / 放→挖）、正放（挖→挖 / 放→放）。
+- `TimePhantomEntity.applyAction`：`KIND_BREAK` / `KIND_PLACE` 统一设置 `SWING_TICK` 播放挥手，并按 `blockReplayShouldPlaceGhost(..., playDir < 0)` 决定 `placeGhost` 还是 `replayBreak`（修复红虚影切正放后不破坏方块）。
+- `GhostBlockManager.placeGhost`：放置成功播放方块 `SoundType.getPlaceSound()`（音量/音高按规范计算）。
+- `GhostBlockManager.replayBreak`：非幽灵且 `state.getDestroySpeed(level, pos) < 0.0F` 直接返回（防基岩等不可破坏方块）；破坏幽灵方块前广播 `LevelEvent.PARTICLES_DESTROY_BLOCK` 粒子与音效再清标记设为空气；真实方块仍走 `destroyBlock(pos, true)`。
+- `TimeInvertManager`：`onMultiPlaceBlock` 改记录新放置后的真实方块状态 `sp.level().getBlockState(snap.getPos())`；`onBreakBlock` 注解改为 `@SubscribeEvent(priority = EventPriority.LOWEST)`；`onInvertBallReleased` 生成红虚影前与 `exitInvert` 生成蓝虚影前若末帧早于当前刻则先补录一帧，保证同刻动作不丢。
+- 单测新增 `blockReplayDirectionTest`（共 160 例通过）。
+
+## 1.2.3.79 —— 服务端保护、专用服隔离与安全漏洞修复第一波（2026-12-19）
+
+- **专用服隔离**：`RotationCraftJadePlugin` 拆出包私有 `RotationCraftJadeClient`，客户端渲染（JadeUI / ProgressView / BoxStyle / tooltip provider）全部迁入；`registerClient` 仅委托 `RotationCraftJadeClient.register`。javap 验证外层类常量池 0 客户端类引用。
+- **Config** 新增 `[protection]` 分段共 17 项：respectBlockProtection / respectMobGriefing / respectPvpProtection / dispenserAllowBlockGriefing / dispenserAllowPvp / allowBreaker / allowTransmute / allowMorphBlockPlacement / allowHeatOreBreak / allowLensFire / allowInvertBreakRealBlocks / allowInvertGhostBlocks / allowTransposePlayers / allowSealPlayers / allowMagnetPlayers / allowMobBallInteraction / allowCreeperPearlTeleport，均带静态 getter。
+- **ServerProtectionGuard** 新建：纯逻辑 decideBlockPolicy / decidePlacePolicy / decidePvpPolicy；服务端 canBreakBlock / canPlaceOrModifyBlock（isLoaded→发射器策略→respectBlockProtection→出生点保护 mayInteract fireBlockBreak / onBlockPlace / canEntityGrief / mobGriefing 规则）；PVP canHarmOrAffectLiving（攻击者解析 Projectile/SummonedBee/TimePhantomEntity/ownerUuid、队伍友伤、pvp 规则、离线 ownerUuid）；C2S allowC2s 限流。
+- **接入保护层**：GhostBlockManager（幽灵放置/破坏/真实破坏开关与保护）、BallBreakerHelper（allowBreaker + 保护）、BallTransmute（allowTransmute + 保护）、BallLens（allowLensFire + 保护）、BallHeatHandler 热量炸矿、BallHeatHelper 磁吸玩家、BallPhysicsCore canHitEntity PVP / 移形换位 / 封印 / 变形、BallMobAI 与 DogBallBehavior allowMobBallInteraction、BallEnderpearl 换位玩家保护。
+- **加固**：BallPouchContainer 全量索引越界与上限保护（isValidIndex / isAmmoSlotIndex 等纯逻辑 helper）；SelectAmmo / TidyBalls / OpenPouch / TogglePouchPickup 四个 C2S 包入口接入限流；SummonedBee 提供 getSummonerId。
+- 单测新增 `ServerProtectionGuardTest`（方块/放置/PVP/发射器/离线 ownerUuid/收纳袋越界），共 164 例通过。
+
+## 1.2.3.80 —— 区块票据重构、跨维度逆流隔离与 7×24 稳定性加固（2026-12-19）
+
+- **区块强加载**：Config `[protection]` 新增 allowBallChunkLoading / maxForcedChunksPerPlayer(4) / maxForcedChunksPerLevel(32)；新建 `BallChunkTicketManager`，基于 NeoForge `TicketController`（`rotation_craft:ball_return`）实体票据：`validateTickets` 清空存档残留票据、运行期按维度/玩家配额、100 刻巡检失效实体、停服全清、纯逻辑 `QuotaState`；`BallPhysicsCore.updateLoadTicket/releaseLoadTicket` 改为委托，彻底移除 `setChunkForced` 调用；`ballTickPre` 仅主人有效或主球回归时维持票据；`BallReturnHelper` 在主人不在/手环失效/超时放弃时立即释放。
+- **防卡服**：`BallExtraTraits` 尖啸射线按未加载区块截断；`BallWisdomHelper` 增加同维度/距离/已加载校验；`BallThunder`、`BallHopperHelper`、`BallBreakerHelper`、`BallPhysicsCore.findSupportSurface`、`BallStickHelper`、`BallLens`、`FlailHeadEntity.liftOutOfBlocks` 全部补 `isLoaded` 守卫。
+- **逆流隔离**：`PENDING_SESSIONS` 绑定 `ResourceKey<Level>` 维度并由 `ServerTickEvent.Post` 统一驱动；`onPlayerChangedDimension` 用 `event.getFrom()` 清理旧维度虚影；无逆流球且非逆流/回收时清理 `RECORDS`。
+- **防刷球**：`BallPhysicsCore.hurtServer/hurtClient` 对 phantomOwned / phantomReplay / multishotSide / 活跃逆流球直接返回 false；`enforceBallCap` 与 `BallMobAI.tryCatchBall` 豁免活跃逆流球/附属弹/虚影；`TimePhantomEntity.shouldBeSaved()=false`、分裂实体打 `rc_phantom_split`、`BallPhysicsCore.shouldBeSaved` 对虚影/分裂返回 false；孤儿分裂实体在 join 时自动清理；分裂弹改延迟队列在 tick 统一 discard（停服清空）。
+- **DoS/TPS**：发射器检查球上限；滴水石碎片与电弧实体局部数量上限（48/32）；感应球热循环降频为每 5 刻 ×5 并对单球单次上限 256 格 + isLoaded；`ProspectingHeatData` MAX_ENTRIES=8192 超限淘汰最久未加热条目。
+- **内存泄漏**：MobBallDisplay（IDS/MULTI_IDS）与 CreeperBallBehavior（HEAD_ICON_IDS）LRU 淘汰改为延迟回收孤儿实体（`OrphanDisplayCleanup`，ServerTickEvent.Post 批量 discard、停服清空，LivingDeathEvent 主动 clear）；`RedstonePulseFx` 改存 `ResourceKey<Level>`、活跃上限 64、停服清空；`BallMobAI.PILLAGER_SHOT_CACHE` 改 ConcurrentHashMap。
+- 新增 `BallChunkTicketManagerTest`（配额/跨区块切换/幂等释放/停服全清/热量条目淘汰），共 169 例通过。
+
 ## 1.2.3.52 —— 球堆整理优先放背包主区自然排序 + 容器取放球堆自动合并（2026-12-18）
 
 ### 一、BallClusterTidy 整理优化

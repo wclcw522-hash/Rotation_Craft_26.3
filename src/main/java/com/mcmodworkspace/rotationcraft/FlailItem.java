@@ -329,6 +329,9 @@ public class FlailItem extends Item {
         // ⚠️ 作者 2026-10-19 明确：**只有实心球和空心球**能做流星锤。
         //    所以判据是那两个子标签，不是总标签 `#rotation_craft:balls` ——
         //    雪球系（snowball 子标签）不在其中，自动排除。
+        if (BallBehavior.profileFor(ball).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return true;
+        }
         var item = ball.getItem();
         if (!item.builtInRegistryHolder().is(TAG_SOLID_BALLS)
                 && !item.builtInRegistryHolder().is(TAG_HOLLOW_BALLS)) {
@@ -758,6 +761,16 @@ public class FlailItem extends Item {
         int usedTicks = BallCharge.usedTicks(player);
         int chargeLevel = BallCharge.levelAt(usedTicks, profileOf(stack).chargeLevels());
         head.launch(player, BallCharge.velocityMultiplier(chargeLevel));
+        if (player instanceof net.minecraft.server.level.ServerPlayer __rec) {
+            TimeInvertManager.recordThrowAction(__rec, stack, head.getX(), head.getY(), head.getZ(),
+                    head.getDeltaMovement().x, head.getDeltaMovement().y, head.getDeltaMovement().z,
+                    player.getYRot());
+        }
+        if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                && profileOf(stack).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            TimeInvertManager.onInvertBallReleased(serverPlayer, head,
+                    TimeInvertManager.Source.FLAIL, stack);
+        }
         return true;
     }
 

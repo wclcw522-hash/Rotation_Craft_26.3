@@ -3,7 +3,7 @@
   "category": "misc",
   "key": {
     "S": "minecraft:snowball",
-    "R": "rotation_craft:rubble"
+    "R": "minecraft:cobblestone"
   },
   "pattern": [
     " S ",

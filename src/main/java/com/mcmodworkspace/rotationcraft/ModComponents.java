@@ -275,6 +275,12 @@ public final class ModComponents {
                     .persistent(Codec.BOOL)
                     .networkSynchronized(ByteBufCodecs.BOOL));
 
+    /** 时空锚占位专属 UUID（手扔最后一颗逆流球离手时写入，退出逆流时按它清掉）。 */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<String>> INVERT_ANCHOR_UUID =
+            COMPONENTS.registerComponentType("invert_anchor_uuid", builder -> builder
+                    .persistent(Codec.STRING)
+                    .networkSynchronized(ByteBufCodecs.STRING_UTF8));
+
     public static void register(IEventBus modEventBus) {
         COMPONENTS.register(modEventBus);
     }

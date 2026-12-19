@@ -119,7 +119,7 @@ public final class BallPouchCurios {
                 //    · 正在【粘附】的球（它贴在目标身上）
                 //    · 正在自动回归的球（它要飞回主人手里）
                 //    · 正被磁引手环主动吸引的球（玩家正在拉它）
-                ball -> ball.isAlive() && ball.isSettled()
+                ball -> ball.isAlive() && ball.isSettled() && !ball.isPhantomOwned() && !com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())
                         && !(ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity)
                         && !ball.isMultishotSide()
                         && !ball.isStickActive()

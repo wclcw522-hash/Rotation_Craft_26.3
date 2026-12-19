@@ -153,6 +153,17 @@ public final class ModEntities {
      * {@code MobCategory.MISC}，不需要属性）—— 所以这个事件订阅也是新加的。
      * 不加的话实体会创建失败并抛「未注册属性」。</p>
      */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.mcmodworkspace.rotationcraft.entity.TimePhantomEntity>> TIME_PHANTOM =
+            ENTITIES.register("time_phantom", () -> EntityType.Builder
+                    .<com.mcmodworkspace.rotationcraft.entity.TimePhantomEntity>of(
+                            com.mcmodworkspace.rotationcraft.entity.TimePhantomEntity::new, MobCategory.MISC)
+                    .sized(0.6F, 1.8F)
+                    .noSave()
+                    .clientTrackingRange(10)
+                    .updateInterval(1)
+                    .build(ResourceKey.create(Registries.ENTITY_TYPE,
+                            Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "time_phantom"))));
+
     @net.neoforged.fml.common.EventBusSubscriber(modid = RotationCraft.MOD_ID)
     public static final class Attributes {
 

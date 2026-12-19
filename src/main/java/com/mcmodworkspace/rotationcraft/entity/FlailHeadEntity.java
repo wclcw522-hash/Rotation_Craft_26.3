@@ -517,6 +517,12 @@ public class FlailHeadEntity extends BallProjectile {
         if (this.level().isClientSide()) {
             return;
         }
+        if (this.isPhantomReplay()) {
+            this.rollTraitsOnce();
+            this.setGlowingTag(true);
+            this.tickCount++;
+            return;
+        }
 
         // 主人没了 / 超时：收场（任何阶段都要判）
         if (!ownerAlive()) {
@@ -554,6 +560,7 @@ public class FlailHeadEntity extends BallProjectile {
 
                 // ===== 掷出者走近 ⇒ 自动开始回收（作者 2026-10-30 指定）=====
                 if (this.tickCount >= Config.flailRecoverLockTicks()
+                        && !com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(this.getUUID())
                         && this.getOwner() instanceof LivingEntity autoOwner
                         && this.getBoundingBox().inflate(0.2D)
                                 .intersects(autoOwner.getBoundingBox())) {
@@ -706,11 +713,15 @@ public class FlailHeadEntity extends BallProjectile {
             return pos;
         }
         net.minecraft.core.BlockPos base = net.minecraft.core.BlockPos.containing(pos);
-        if (this.level().getBlockState(base).getCollisionShape(this.level(), base).isEmpty()) {
+                if (!this.level().isLoaded(base)
+                || this.level().getBlockState(base).getCollisionShape(this.level(), base).isEmpty()) {
             return pos;
         }
         for (int dy = 1; dy <= 4; dy++) {
             net.minecraft.core.BlockPos up = base.above(dy);
+                        if (!this.level().isLoaded(up)) {
+                return pos;
+            }
             if (this.level().getBlockState(up).getCollisionShape(this.level(), up).isEmpty()) {
                 return new Vec3(pos.x, up.getY() + 0.05D, pos.z);
             }
@@ -1591,11 +1602,14 @@ public class FlailHeadEntity extends BallProjectile {
         // （抽 2 件 30% / 抽 1 件 20% / 不掉 50%，无放回抽不同槽位）额外掉一次。
         //
         // 组合球流星锤同样先等权抽一个来源部件 —— 与球本体碎裂完全同一套规则。
-        Item shatterSource = com.mcmodworkspace.rotationcraft.BallShatterDrops
-                .sourceFor(this.getItem(), this.getRandom());
-        if (shatterSource != null) {
-            com.mcmodworkspace.rotationcraft.BallShatterDrops.roll(
-                    level, shatterSource, this.getRandom(), dropAt, null);
+        this.rollTraitsOnce();
+        if (this.traitFired(BallPhysicsCore.TRAIT_LOOSE)) {
+            Item shatterSource = com.mcmodworkspace.rotationcraft.BallShatterDrops
+                    .sourceFor(this.getItem(), this.getRandom());
+            if (shatterSource != null) {
+                com.mcmodworkspace.rotationcraft.BallShatterDrops.roll(
+                        level, shatterSource, this.getRandom(), dropAt, null);
+            }
         }
 
 

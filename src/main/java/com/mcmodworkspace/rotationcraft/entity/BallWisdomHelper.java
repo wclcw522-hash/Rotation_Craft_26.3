@@ -80,6 +80,13 @@ public final class BallWisdomHelper {
         double wisdomRange = Config.wisdomRadius();
         AABB box = new AABB(point, point).inflate(Config.wisdomRadius());
         for (LivingEntity candidate : steerLevel.getEntitiesOfClass(LivingEntity.class, box)) {
+                        if (candidate.level() != ball.level()
+                    || !(ball.level() instanceof net.minecraft.server.level.ServerLevel guardLevel)
+                    || !guardLevel.isLoaded(candidate.blockPosition())
+                    || candidate.position().distanceToSqr(ball.position())
+                            > Math.pow(Math.max(64.0D, Config.wisdomRadius() * 2.0D), 2)) {
+                continue;
+            }
             if (candidate == ball.getOwner() || candidate == ball.getVehicle()) {
                 continue;
             }
@@ -162,6 +169,13 @@ public final class BallWisdomHelper {
         double wisdomRangeSqr = Config.wisdomRadius() * Config.wisdomRadius();
 
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
+                        if (candidate.level() != ball.level()
+                    || !(ball.level() instanceof net.minecraft.server.level.ServerLevel guardLevel)
+                    || !guardLevel.isLoaded(candidate.blockPosition())
+                    || candidate.position().distanceToSqr(ball.position())
+                            > Math.pow(Math.max(64.0D, Config.wisdomRadius() * 2.0D), 2)) {
+                continue;
+            }
             if (candidate == ball.getOwner() || candidate == ball.getVehicle()) {
                 continue;
             }
