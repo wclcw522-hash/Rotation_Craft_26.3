@@ -10,6 +10,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ToolMaterial;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
@@ -223,6 +224,30 @@ public final class BallBreakerTier {
     }
 
     /**
+     * <b>【破坏王】不可破坏容器</b>：箱子 / 木桶 / 漏斗 / 熔炉 / 潜影盒 / 饰纹陶罐 / 自动合成器
+     * 这类带 {@code Container} 的方块，以及末影箱、唱片机和任意提供 NeoForge 物品能力的方块，
+     * 一律不许被球砸掉。
+     */
+    public static boolean isProtectedContainer(ServerLevel level, BlockPos pos, BlockState state) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof net.minecraft.world.Container) {
+            return true;
+        }
+        if (be instanceof net.minecraft.world.level.block.entity.EnderChestBlockEntity
+                || state.getBlock() instanceof net.minecraft.world.level.block.EnderChestBlock) {
+            return true;
+        }
+        if (be instanceof net.minecraft.world.level.block.entity.JukeboxBlockEntity) {
+            return true;
+        }
+        if (be != null && level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Item.BLOCK,
+                pos, state, be, null) != null) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * <b>这颗球此刻砸不砸得动这个方块</b>。
      *
      * <ol>
@@ -233,6 +258,9 @@ public final class BallBreakerTier {
      * </ol>
      */
     public static boolean canBreak(ServerLevel level, BlockPos pos, BlockState state, ItemStack ballStack) {
+        if (isProtectedContainer(level, pos, state)) {
+            return false;
+        }
         if (state.isAir() || state.getDestroySpeed(level, pos) < 0.0F) {
             return false;
         }

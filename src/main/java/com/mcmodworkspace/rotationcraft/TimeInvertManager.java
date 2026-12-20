@@ -1,5 +1,7 @@
 package com.mcmodworkspace.rotationcraft;
 
+import net.minecraft.world.entity.player.Inventory;
+
 import com.mcmodworkspace.rotationcraft.entity.BallProjectile;
 import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
 import com.mcmodworkspace.rotationcraft.entity.TimePhantomEntity;
@@ -7,6 +9,11 @@ import com.mcmodworkspace.rotationcraft.network.RecallInvertPayload;
 import com.mcmodworkspace.rotationcraft.network.SyncInvertStatePayload;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundClearTitlesPacket;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,6 +29,8 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ChargedProjectiles;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -104,6 +113,23 @@ public final class TimeInvertManager {
     private static final Map<UUID, Set<UUID>> SESSION_PHANTOMS = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> PENDING_LOST_KICK = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> ANNIHILATION_GRACE_UNTIL = new ConcurrentHashMap<>();
+    private static final Map<UUID, LostPunishment> LOST_PUNISHMENTS = new ConcurrentHashMap<>();
+
+    /** 非踢出迷失惩罚：倒计时 60 刻，期间旁观者模式 + 每 4 刻随机传送，结束传回原点并恢复模式 */
+    private static final class LostPunishment {
+        ResourceKey<Level> originDimension;
+        Vec3 originPos;
+        float originYRot;
+        float originXRot;
+        GameType previousGameMode;
+        long startTick;
+        long endTick;
+        long lastTpTick;
+        int lastSubtitleSec = -1;
+    }
+
+    /** `dismissed` 全局开关：true=迷失后 2 刻踢出（默认），false=不踢出、3 秒旁观惩罚 */
+    private static volatile boolean lostDismissEnabled = true;
 
     private static final ThreadLocal<Integer> REPLAY_DEPTH = ThreadLocal.withInitial(() -> 0);
 
@@ -135,6 +161,27 @@ public final class TimeInvertManager {
 
     public static boolean isInverting(net.minecraft.world.entity.player.Player player) {
         return player instanceof ServerPlayer sp && ACTIVE.containsKey(sp.getUUID());
+    }
+
+    public static boolean isLostDismissEnabled() {
+        return lostDismissEnabled;
+    }
+
+    public static void setLostDismissEnabled(boolean enabled) {
+        lostDismissEnabled = enabled;
+    }
+
+    public static void resetLostDismissEnabled() {
+        lostDismissEnabled = true;
+    }
+
+    /** 玩家是否处于逆流相关状态（正在逆流，或处于非踢出迷失惩罚中） */
+    public static boolean isPlayerInverting(ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        UUID id = player.getUUID();
+        return ACTIVE.containsKey(id) || LOST_PUNISHMENTS.containsKey(id);
     }
 
     /** 该 UUID 的球是否是当前某个玩家正在逆流中的那颗球 */
@@ -199,6 +246,9 @@ public final class TimeInvertManager {
     }
 
     private static int findSlot(ServerPlayer player, ItemStack stack) {
+        if (stack != null && !stack.isEmpty() && player.getOffhandItem() == stack) {
+            return Inventory.SLOT_OFFHAND;
+        }
         var inv = player.getInventory();
         if (stack != null && !stack.isEmpty()) {
             for (int i = 0; i < inv.getContainerSize(); i++) {
@@ -237,6 +287,9 @@ public final class TimeInvertManager {
         if (ACTIVE.containsKey(player.getUUID())) {
             return;
         }
+        if (LOST_PUNISHMENTS.containsKey(player.getUUID())) {
+            return;
+        }
         if (ball.getOwner() == null) {
             return;
         }
@@ -244,23 +297,24 @@ public final class TimeInvertManager {
         int slot = findSlot(player, stack);
         int duration = Config.invertDurationTicks();
 
-        // ① 其余所有逆流球白色 CD
+        // ① 触发槽位那件具体物品打上「蓝色 CD 槽」标记（独立组 invert_active，永不吃白色 CD）
         var inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            if (i == slot) {
-                continue;
-            }
-            ItemStack s = inv.getItem(i);
-            if (isInvertHolding(s)) {
-                player.getCooldowns().addCooldown(s, duration);
-            }
+        ItemStack activeSlotStack = slot == Inventory.SLOT_OFFHAND ? player.getOffhandItem()
+                : (slot >= 0 && slot < inv.getContainerSize() ? inv.getItem(slot) : ItemStack.EMPTY);
+        if (!activeSlotStack.isEmpty() && isInvertHolding(activeSlotStack)) {
+            activeSlotStack.set(ModComponents.INVERT_ACTIVE_SLOT.get(), Boolean.TRUE);
         }
+
+        // ①a 其余所有未标记的逆流物品进白色 CD（各自独立组，不连坐普通同 ID 物品）
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            addWhiteCdIfInvert(player, s, duration);
+        }
+        addWhiteCdIfInvert(player, player.getOffhandItem(), duration);
 
         // ①b 收纳袋里的逆流球也进白色 CD
         for (ItemStack s : BallPouchHelper.allBalls(player)) {
-            if (isInvertHolding(s)) {
-                player.getCooldowns().addCooldown(s, duration);
-            }
+            addWhiteCdIfInvert(player, s, duration);
         }
 
         // ② 手扔最后一颗 → 原地放时空锚
@@ -360,6 +414,16 @@ public final class TimeInvertManager {
             return;
         }
 
+        LostPunishment lostPunishment = LOST_PUNISHMENTS.get(id);
+        if (lostPunishment != null) {
+            if (now < lostPunishment.endTick) {
+                tickLostPunishment(player, level, lostPunishment, now);
+                return;
+            }
+            finishLostPunishment(player, lostPunishment);
+            return;
+        }
+
         State st = ACTIVE.get(id);
         // 录制（携带逆流球且不在逆流中时）—— 逆流期绝不污染 RECORDS
         if (st == null && holdsInvertBall(player)) {
@@ -432,8 +496,8 @@ public final class TimeInvertManager {
                         }
                     }
                 }
-                // 直接捡起逆流球 → 退出（出手 4 刻内不自捡）
-                if (ball.tickCount >= 4 && ball.position().distanceToSqr(player.position()) < 2.25D) {
+                if (TimeInvertLogic.canSelfPickup(now - st.startTick, st.source == Source.FLAIL)
+                && ball.position().distanceToSqr(player.position()) < 2.25D) {
                     exitInvert(player);
                     return;
                 }
@@ -552,22 +616,11 @@ public final class TimeInvertManager {
         ItemStack item = rc.item.isEmpty() ? new ItemStack(ModItems.INVERT_BALL.get()) : rc.item.copyWithCount(1);
         if (rc.source == Source.FLAIL) {
             // 严禁 inv.add 复制流星锤：原锤仍在背包，只需清掉投掷态标记恢复持锤贴图
-            if (rc.slot >= 0 && rc.slot < inv.getContainerSize()) {
-                ItemStack s = inv.getItem(rc.slot);
-                if (FlailItem.isFlail(s) && FlailItem.profileOf(s).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
-                    FlailItem.setCasting(s, false);
-                }
+            clearFlailInvertState(player);
+            if (player.containerMenu != null) {
+                player.containerMenu.broadcastChanges();
             }
-            for (int i = 0; i < inv.getContainerSize(); i++) {
-                ItemStack s = inv.getItem(i);
-                if (FlailItem.isFlail(s) && FlailItem.profileOf(s).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
-                    FlailItem.setCasting(s, false);
-                }
-            }
-            ItemStack off = player.getOffhandItem();
-            if (FlailItem.isFlail(off) && FlailItem.profileOf(off).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
-                FlailItem.setCasting(off, false);
-            }
+            player.getInventory().setChanged();
             return;
         }
         if (rc.source == Source.CROSSBOW) {
@@ -613,12 +666,18 @@ public final class TimeInvertManager {
                     graceLevel.getGameTime() + Config.invertPhantomCollisionDelayTicks());
         }
         removeAnchor(player, st);
+        // 先剥掉蓝色 CD 槽标记（让刚用完的逆流流星锤回归 invert_flail 组）
+        clearActiveSlotMarkers(player);
         var inv = player.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);
             if (isInvertHolding(s)) {
                 player.getCooldowns().addCooldown(s, Config.invertCooldownTicks());
             }
+        }
+        ItemStack offStack = player.getOffhandItem();
+        if (isInvertHolding(offStack)) {
+            player.getCooldowns().addCooldown(offStack, Config.invertCooldownTicks());
         }
         sendState(player, false, Vec3.ZERO, 0.0D, -1, 0, 0);
 
@@ -714,13 +773,106 @@ public final class TimeInvertManager {
                 }
             }
             PacketDistributor.sendToPlayer(player, new RecallInvertPayload(rc.durationTicks));
-        }
+    } else if (st.source == Source.FLAIL) {
+        discardBall(player, st.ballId);
+        clearFlailInvertState(player);
+    }
     }
     private static void lost(ServerPlayer player, State st) {
         abortInvertSilently(player, false);
         sendState(player, false, Vec3.ZERO, 0.0D, -2, 0, 0);
-        if (player.level() instanceof ServerLevel level) {
+        if (!(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        if (level.getServer() != null ? LostDismissData.isEnabled(level) : isLostDismissEnabled()) {
             PENDING_LOST_KICK.put(player.getUUID(), level.getGameTime() + 2L);
+            return;
+        }
+
+        // ===== 非踢出迷失惩罚：旁观者 3 秒 + 每 0.2 秒随机传送，结束后传回原地 =====
+        long now = level.getGameTime();
+        LostPunishment p = LOST_PUNISHMENTS.get(player.getUUID());
+        if (p == null) {
+            p = new LostPunishment();
+            p.originDimension = level.dimension();
+            p.originPos = player.position();
+            p.originYRot = player.getYRot();
+            p.originXRot = player.getXRot();
+            p.previousGameMode = player.gameMode.getGameModeForPlayer();
+            p.startTick = now;
+            p.endTick = now + TimeInvertLogic.LOST_PUNISH_DURATION_TICKS;
+            p.lastTpTick = now;
+            p.lastSubtitleSec = -1;
+            LOST_PUNISHMENTS.put(player.getUUID(), p);
+        }
+
+        player.setGameMode(GameType.SPECTATOR);
+        if (player.connection != null) {
+            player.connection.send(new ClientboundSetTitlesAnimationPacket(0, 70, 5));
+            player.connection.send(new ClientboundSetTitleTextPacket(
+                    Component.translatable("message.rotation_craft.lost")));
+            sendLostSubtitle(player, p, now);
+        } else {
+            p.lastSubtitleSec = TimeInvertLogic.lostPunishRemainSeconds(p.endTick, now);
+        }
+    }
+
+    /** 迷失惩罚期间：每秒刷新倒计时副标题，并每 4 刻随机传送一次（不显示传送信息） */
+    private static void tickLostPunishment(ServerPlayer player, ServerLevel level,
+                                           LostPunishment p, long now) {
+        sendLostSubtitle(player, p, now);
+        if (!TimeInvertLogic.shouldLostPunishTeleport(now, p.lastTpTick)) {
+            return;
+        }
+        p.lastTpTick = now;
+        ServerLevel originLevel = level.getServer() == null ? null
+                : level.getServer().getLevel(p.originDimension);
+        if (originLevel == null) {
+            originLevel = level;
+        }
+        var random = originLevel.getRandom();
+        double[] offset = TimeInvertLogic.lostPunishOffset(
+                random.nextDouble(), random.nextDouble(), random.nextDouble());
+        double tx = p.originPos.x + offset[0];
+        double ty = p.originPos.y + offset[1];
+        double tz = p.originPos.z + offset[2];
+        var border = originLevel.getWorldBorder();
+        double[] pos = TimeInvertLogic.clipLostPunishPosition(tx, ty, tz,
+                originLevel.getMinY(), originLevel.getMaxY(),
+                border.getMinX(), border.getMaxX(), border.getMinZ(), border.getMaxZ());
+        player.teleportTo(originLevel, pos[0], pos[1], pos[2], Set.of(),
+                player.getYRot(), player.getXRot(), false);
+    }
+
+    private static void sendLostSubtitle(ServerPlayer player, LostPunishment p, long now) {
+        int remainSec = TimeInvertLogic.lostPunishRemainSeconds(p.endTick, now);
+        if (remainSec == p.lastSubtitleSec) {
+            return;
+        }
+        p.lastSubtitleSec = remainSec;
+        if (player.connection != null) {
+            player.connection.send(new ClientboundSetSubtitleTextPacket(
+                    Component.literal(String.valueOf(remainSec))));
+        }
+    }
+
+    /** 结束迷失惩罚：传回原维度原点与原朝向、清速度/摔落距离、恢复原游戏模式、清空标题 */
+    private static void finishLostPunishment(ServerPlayer player, LostPunishment p) {
+        if (player == null || p == null) {
+            return;
+        }
+        LOST_PUNISHMENTS.remove(player.getUUID(), p);
+        ServerLevel originLevel = player.level().getServer() == null ? null
+                : player.level().getServer().getLevel(p.originDimension);
+        if (originLevel != null && p.originPos != null) {
+            player.teleportTo(originLevel, p.originPos.x, p.originPos.y, p.originPos.z, Set.of(),
+                    p.originYRot, p.originXRot, false);
+        }
+        player.setDeltaMovement(Vec3.ZERO);
+        player.fallDistance = 0;
+        player.setGameMode(p.previousGameMode != null ? p.previousGameMode : GameType.SURVIVAL);
+        if (player.connection != null) {
+            player.connection.send(new ClientboundClearTitlesPacket(true));
         }
     }
 
@@ -738,8 +890,10 @@ public final class TimeInvertManager {
         }
         UUID id = player.getUUID();
         State st = ACTIVE.remove(id);
+        boolean flailSource = false;
         if (st != null) {
             discardBall(player, st.ballId);
+            flailSource = st.source == Source.FLAIL;
             if (st.sessionId != null) {
                 PENDING_SESSIONS.remove(st.sessionId);
                 SESSION_PHANTOMS.remove(st.sessionId);
@@ -748,6 +902,11 @@ public final class TimeInvertManager {
         Recall rc = RECALLS.remove(id);
         if (rc != null) {
             discardBall(player, rc.ballId);
+            flailSource = flailSource || rc.source == Source.FLAIL;
+        }
+        clearActiveSlotMarkers(player);
+        if (flailSource) {
+            clearFlailInvertState(player);
         }
         RECORDS.remove(id);
         PENDING_LOST_KICK.remove(id);
@@ -777,9 +936,79 @@ public final class TimeInvertManager {
         }
     }
 
+    /** 未带蓝色 CD 槽标记的逆流物品才进白色 CD */
+    private static void addWhiteCdIfInvert(ServerPlayer player, ItemStack s, int duration) {
+        if (s == null || s.isEmpty() || !isInvertHolding(s)) {
+            return;
+        }
+        if (Boolean.TRUE.equals(s.get(ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+            return;
+        }
+        player.getCooldowns().addCooldown(s, duration);
+    }
+
+    /** 剥离背包 / 副手 / 光标上所有蓝色 CD 槽标记 */
+    private static void clearActiveSlotMarkers(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && Boolean.TRUE.equals(s.get(ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+                s.remove(ModComponents.INVERT_ACTIVE_SLOT.get());
+            }
+        }
+        ItemStack off = player.getOffhandItem();
+        if (!off.isEmpty() && Boolean.TRUE.equals(off.get(ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+            off.remove(ModComponents.INVERT_ACTIVE_SLOT.get());
+        }
+        if (player.containerMenu != null) {
+            ItemStack carried = player.containerMenu.getCarried();
+            if (!carried.isEmpty() && Boolean.TRUE.equals(carried.get(ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+                carried.remove(ModComponents.INVERT_ACTIVE_SLOT.get());
+            }
+        }
+    }
+
+    /** 清理玩家背包与副手所有逆流流星锤的投掷 / 回收状态与蓝色 CD 槽标记 */
+    private static void clearFlailInvertState(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        var inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            cleanFlailItemState(inv.getItem(i));
+        }
+        cleanFlailItemState(player.getOffhandItem());
+    }
+
+    private static void cleanFlailItemState(ItemStack s) {
+        if (s == null || s.isEmpty()) {
+            return;
+        }
+        if (!FlailItem.isFlail(s) || !FlailItem.profileOf(s).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            return;
+        }
+        FlailItem.setCasting(s, false);
+        FlailItem.markRetrieving(s, false);
+        FlailItem.markRecovered(s, false);
+        if (Boolean.TRUE.equals(s.get(ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+            s.remove(ModComponents.INVERT_ACTIVE_SLOT.get());
+        }
+    }
+
     /** 清理玩家背包与收纳袋里逆流球的冷却 */
     private static void clearInvertCooldowns(ServerPlayer player) {
         var cds = player.getCooldowns();
+        cds.removeCooldown(CooldownGroups.INVERT_ACTIVE);
+        cds.removeCooldown(CooldownGroups.INVERT_FLAIL);
+        cds.removeCooldown(CooldownGroups.INVERT_COMBO);
+        cds.removeCooldown(CooldownGroups.INVERT_CLUSTER);
+        var invertBallId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(ModItems.INVERT_BALL.get());
+        if (invertBallId != null) {
+            cds.removeCooldown(invertBallId);
+        }
         var inv = player.getInventory();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);
@@ -840,7 +1069,9 @@ public final class TimeInvertManager {
             LOST.remove(id);
             PENDING_LOST_KICK.remove(id);
             ANNIHILATION_GRACE_UNTIL.remove(id);
+            LOST_PUNISHMENTS.remove(id);
             removeAllAnchors(sp);
+            clearActiveSlotMarkers(sp);
             sendState(sp, false, Vec3.ZERO, 0.0D, -1, 0, 0);
             sp.setData(ModAttachments.ANNIHILATED.get(), false);
         }
@@ -858,6 +1089,11 @@ public final class TimeInvertManager {
         if (event.getEntity() instanceof ServerPlayer sp) {
             // 注意：这里绝不能清 LOST —— 退服播报的事件监听稍后要读它
             abortInvertSilently(sp, false);
+            clearActiveSlotMarkers(sp);
+            LostPunishment p = LOST_PUNISHMENTS.get(sp.getUUID());
+            if (p != null) {
+                finishLostPunishment(sp, p);
+            }
         }
     }
 
@@ -886,6 +1122,14 @@ public final class TimeInvertManager {
 
     @SubscribeEvent
     public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        for (UUID id : new ArrayList<>(LOST_PUNISHMENTS.keySet())) {
+            LostPunishment p = LOST_PUNISHMENTS.get(id);
+            ServerPlayer sp = event.getServer().getPlayerList().getPlayer(id);
+            if (p != null && sp != null) {
+                finishLostPunishment(sp, p);
+            }
+        }
+        LOST_PUNISHMENTS.clear();
         ACTIVE.clear();
         RECALLS.clear();
         RECORDS.clear();
@@ -1547,9 +1791,22 @@ public final class TimeInvertManager {
     //  右键蓝色 CD 槽（含副手 40）
     // ============================================================
 
-    private static boolean isBlueCdClick(ServerPlayer sp, InteractionHand hand) {
+    public static boolean isBlueCdClick(ServerPlayer sp, InteractionHand hand) {
+        if (sp == null || hand == null) {
+            return false;
+        }
         State st = ACTIVE.get(sp.getUUID());
-        if (st == null || st.sourceSlot < 0 || hand == null) {
+        if (st == null) {
+            return false;
+        }
+        ItemStack held = sp.getItemInHand(hand);
+        if (!held.isEmpty() && Boolean.TRUE.equals(held.get(ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+            return true;
+        }
+        if (st.source == Source.FLAIL && isInvertHolding(held)) {
+            return true;
+        }
+        if (st.sourceSlot < 0) {
             return false;
         }
         if (hand == InteractionHand.MAIN_HAND) {
@@ -1557,6 +1814,16 @@ public final class TimeInvertManager {
         }
         return hand == InteractionHand.OFF_HAND && st.sourceSlot == 40;
     }
+
+    @SubscribeEvent
+    public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (event.getEntity() instanceof ServerPlayer sp && isBlueCdClick(sp, event.getHand())) {
+            exitInvert(sp);
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+        }
+    }
+
 
     @SubscribeEvent
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {

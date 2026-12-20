@@ -35,6 +35,25 @@ public final class RotationCraftCommands {
                                             enabled ? "command.rotation_craft.debug.enabled"
                                                     : "command.rotation_craft.debug.disabled"), true);
                                     return 1;
+                                })))
+                .then(Commands.literal("dismissed")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> {
+                            boolean on = LostDismissData.isEnabled(ctx.getSource().getLevel());
+                            ctx.getSource().sendSuccess(() -> Component.translatable(
+                                    on ? "command.rotation_craft.dismissed.status_on"
+                                            : "command.rotation_craft.dismissed.status_off"), false);
+                            return 1;
+                        })
+                        .then(Commands.argument("enabled", BoolArgumentType.bool())
+                                .executes(ctx -> {
+                                    boolean enabled = BoolArgumentType.getBool(ctx, "enabled");
+                                    LostDismissData.setEnabled(ctx.getSource().getLevel(), enabled);
+            TimeInvertManager.setLostDismissEnabled(enabled);
+                                    ctx.getSource().sendSuccess(() -> Component.translatable(
+                                            enabled ? "command.rotation_craft.dismissed.enabled"
+                                                    : "command.rotation_craft.dismissed.disabled"), true);
+                                    return 1;
                                 }))));
     }
 

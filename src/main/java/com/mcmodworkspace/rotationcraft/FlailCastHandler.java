@@ -132,7 +132,7 @@ public final class FlailCastHandler {
         if (!casting) {
             return;
         }
-        if (TimeInvertManager.isInverting(player)
+        if (TimeInvertManager.isPlayerInverting(player)
                 || FlailItem.profileOf(held).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
             return;
         }

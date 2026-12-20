@@ -12,7 +12,9 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -81,11 +83,34 @@ public final class BallMagic {
     );
 
     /**
-     * 命中目标：施加一个随机的负面效果。
+     * 【魔法】是否允许对目标施加负面效果 —— 目标为空、或目标就是发射者本人时不施加。
+     *
+     * <p>球反弹回来击中发射者时，物理伤害照旧，但【魔法】不能反手给主人自己挂 debuff。</p>
+     */
+    public static boolean shouldApplyVictimEffect(@Nullable LivingEntity target, @Nullable Entity owner) {
+        if (target == null) {
+            return false;
+        }
+        if (owner != null && (target == owner || target.getUUID().equals(owner.getUUID()))) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 纯逻辑决策表（供单测覆盖）：目标存在，且不是「发射者存在且就是目标本人」时才允许施加。 */
+    static boolean shouldApplyVictimEffect(boolean targetPresent, boolean ownerPresent, boolean sameOwner) {
+        return targetPresent && !(ownerPresent && sameOwner);
+    }
+
+    /**
+     * 命中目标：施加一个随机的负面效果（带发射者判定重载）。
      *
      * @return 实际施加的效果（没施加则返回 {@code null}，便于调用方决定要不要出粒子）
      */
-    public static MobEffectInstance applyToVictim(ServerLevel level, LivingEntity target) {
+    public static MobEffectInstance applyToVictim(ServerLevel level, LivingEntity target, @Nullable Entity owner) {
+        if (!shouldApplyVictimEffect(target, owner)) {
+            return null;
+        }
         // 【魔法】本趟是否生效 —— 由 BallProjectile 的 rollTraitsOnce() 在第一个 tick 掷定
         MobEffectInstance picked = roll(level.getRandom(), MobEffectCategory.HARMFUL);
         if (picked == null) {
@@ -93,6 +118,15 @@ public final class BallMagic {
         }
         target.addEffect(picked);
         return picked;
+    }
+
+    /**
+     * 命中目标：施加一个随机的负面效果（兼容旧调用，不携带发射者信息）。
+     *
+     * @return 实际施加的效果（没施加则返回 {@code null}，便于调用方决定要不要出粒子）
+     */
+    public static MobEffectInstance applyToVictim(ServerLevel level, LivingEntity target) {
+        return applyToVictim(level, target, null);
     }
 
     /**

@@ -264,7 +264,8 @@
   "item.rotation_craft.invert_ball": "Invert Ball",
   "item.rotation_craft.invert_anchor": "Chrono Anchor",
   "tooltip.rotation_craft.entry.invert": "[Invert]",
-  "tooltip.rotation_craft.desc.invert": "Unleashes a time domain where everything flows backwards.",
+  "tooltip.rotation_craft.desc.invert": "Rewinds time",
+  "tooltip.rotation_craft.desc.invert.warning": "You only have %1$s seconds",
   "entity.rotation_craft.time_phantom": "Time Phantom",
   "message.rotation_craft.lost": "You have been lost",
   "message.rotation_craft.lost_broadcast": "%s was lost in time",
@@ -277,6 +278,10 @@
   "command.rotation_craft.debug.disabled": "Rotation Craft debug mode disabled: trait trigger chances restored to normal",
   "command.rotation_craft.debug.status_on": "Rotation Craft debug mode is currently: ON (100% trigger for carried active traits)",
   "command.rotation_craft.debug.status_off": "Rotation Craft debug mode is currently: OFF",
+  "command.rotation_craft.dismissed.enabled": "Invert lost-kick enabled: lost players will be kicked after 2 ticks",
+  "command.rotation_craft.dismissed.disabled": "Invert lost-kick disabled: lost players get a 3-second spectator penalty and return to their original position",
+  "command.rotation_craft.dismissed.status_on": "Invert lost-kick is currently: ON",
+  "command.rotation_craft.dismissed.status_off": "Invert lost-kick is currently: OFF (lost players get a 3-second non-kick penalty)",
   "ball.rotation_craft.short.invert": "Invert",
   "tooltip.rotation_craft.entry.loose": "[Loose] Chance to recover crafting materials"
 }

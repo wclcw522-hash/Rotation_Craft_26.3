@@ -226,9 +226,11 @@ public class BallItem extends Item {
         // 词条本身在 BallTooltip 里生成 —— 径向菜单读的是同一份，两处不会说法不一致
         for (BallTooltip.Entry entry : BallTooltip.entries(stack, shift)) {
             tooltip.accept(entry.text());
-            // 按住 Shift 时，词条后面追加它的说明（缩进一格，视觉上从属于上一条）
-            if (shift && entry.detail() != null) {
-                tooltip.accept(Component.literal("  ").append(entry.detail()));
+            // 按住 Shift 时，词条后面逐行追加它的说明（缩进一格，视觉上从属于上一条）
+            if (shift) {
+                for (Component detailLine : entry.details()) {
+                    tooltip.accept(Component.literal("  ").append(detailLine));
+                }
             }
         }
 

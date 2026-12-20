@@ -357,4 +357,68 @@ public final class TimeInvertLogic {
     public static boolean blockReplayShouldPlaceGhost(boolean isBreakAction, boolean reversePlay) {
         return reversePlay ? isBreakAction : !isBreakAction;
     }
+
+    // ============================================================
+    //  【逆流】迷失惩罚（非踢出模式）纯逻辑
+    // ============================================================
+
+    /** 非踢出迷失惩罚的倒计时：3 秒 = 60 刻 */
+    /** 投掷后自捡宽限：普通球 4 刻、流星锤 10 刻（按出手后的刻数判定，不看实体 tickCount） */
+    public static final long SELF_PICKUP_GRACE_TICKS = 4L;
+    public static final long SELF_PICKUP_GRACE_FLAIL_TICKS = 10L;
+
+    public static boolean canSelfPickup(long elapsedTicks, boolean flailSource) {
+        return elapsedTicks >= (flailSource ? SELF_PICKUP_GRACE_FLAIL_TICKS : SELF_PICKUP_GRACE_TICKS);
+    }
+
+    /** 非踢出迷失惩罚的倒计时：3 秒 = 60 刻 */
+    public static final long LOST_PUNISH_DURATION_TICKS = 60L;
+    /** 惩罚期间随机传送间隔：0.2 秒 = 4 刻 */
+    public static final long LOST_PUNISH_TELEPORT_INTERVAL_TICKS = 4L;
+    /** 随机偏移范围：水平 ±300 格、竖直 ±80 格 */
+    public static final double LOST_PUNISH_HORIZONTAL_RANGE = 300.0D;
+    public static final double LOST_PUNISH_VERTICAL_RANGE = 80.0D;
+
+    /** 迷失惩罚剩余秒数（向上取整；已结束返回 0） */
+    public static int lostPunishRemainSeconds(long endTick, long nowTick) {
+        long remain = endTick - nowTick;
+        if (remain <= 0L) {
+            return 0;
+        }
+        return (int) Math.ceil(remain / 20.0D);
+    }
+
+    /** 本刻是否应做一次随机传送（距上次传送满 4 刻） */
+    public static boolean shouldLostPunishTeleport(long nowTick, long lastTpTick) {
+        return nowTick - lastTpTick >= LOST_PUNISH_TELEPORT_INTERVAL_TICKS;
+    }
+
+    /** 随机偏移：rand∈[0,1] → {dx∈[-300,300], dy∈[-80,80], dz∈[-300,300]} */
+    public static double[] lostPunishOffset(double randX, double randY, double randZ) {
+        double rx = clamp01(randX);
+        double ry = clamp01(randY);
+        double rz = clamp01(randZ);
+        return new double[]{
+                (rx * 2.0D - 1.0D) * LOST_PUNISH_HORIZONTAL_RANGE,
+                (ry * 2.0D - 1.0D) * LOST_PUNISH_VERTICAL_RANGE,
+                (rz * 2.0D - 1.0D) * LOST_PUNISH_HORIZONTAL_RANGE
+        };
+    }
+
+    private static double clamp01(double v) {
+        return v <= 0.0D ? 0.0D : (v >= 1.0D ? 1.0D : v);
+    }
+
+    /** 目标坐标裁剪：Y 夹在 [minY + 1, maxY - 2]，X/Z 夹在给定边界范围内 */
+    public static double[] clipLostPunishPosition(double tx, double ty, double tz,
+                                                  int levelMinY, int levelMaxY,
+                                                  double borderMinX, double borderMaxX,
+                                                  double borderMinZ, double borderMaxZ) {
+        double minY = levelMinY + 1.0D;
+        double maxY = levelMaxY - 2.0D;
+        double y = Math.max(minY, Math.min(maxY, ty));
+        double x = Math.max(borderMinX, Math.min(borderMaxX, tx));
+        double z = Math.max(borderMinZ, Math.min(borderMaxZ, tz));
+        return new double[]{x, y, z};
+    }
 }

@@ -3667,7 +3667,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                     && entity instanceof LivingEntity magicTarget) {
                 // 【魔法】命中本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定
                 if (this.traitFired(TRAIT_MAGIC)) {
-                    BallMagic.applyToVictim(serverLevel, magicTarget);
+                    BallMagic.applyToVictim(serverLevel, magicTarget, this.getOwner());
                 }
             }
 

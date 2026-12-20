@@ -71,6 +71,26 @@ public final class TimeInvertClient {
         blueCdStart = clientTicks;
     }
 
+    /** 当前手中是否正握着蓝色 CD 槽（等待右键退出逆流的那一件） */
+    public static boolean isBlueCdHand(net.minecraft.world.entity.player.Player player,
+                                       net.minecraft.world.InteractionHand hand) {
+        if (player == null || hand == null) {
+            return false;
+        }
+        net.minecraft.world.item.ItemStack held = player.getItemInHand(hand);
+        if (!held.isEmpty()
+                && Boolean.TRUE.equals(held.get(com.mcmodworkspace.rotationcraft.ModComponents.INVERT_ACTIVE_SLOT.get()))) {
+            return true;
+        }
+        if (!active) {
+            return false;
+        }
+        if (hand == net.minecraft.world.InteractionHand.MAIN_HAND) {
+            return blueCdSlot >= 0 && player.getInventory().getSelectedSlot() == blueCdSlot;
+        }
+        return hand == net.minecraft.world.InteractionHand.OFF_HAND && blueCdSlot == 40;
+    }
+
     public static void applyRecall(RecallInvertPayload p) {
     }
 

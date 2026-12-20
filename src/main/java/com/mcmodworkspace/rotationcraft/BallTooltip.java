@@ -2,6 +2,9 @@ package com.mcmodworkspace.rotationcraft;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffectUtil;
@@ -46,18 +49,28 @@ public final class BallTooltip {
      *
      * @param text   常显部分：词条名（可带数值），例如 {@code 【坚固3】}
      * @param kind   归属类别，径向菜单按它分层
-     * @param detail 只在<b>按住 Shift</b> 时追加显示的说明；{@code null} 表示这条没有说明
+     * @param details 只在<b>按住 Shift</b> 时追加显示的说明行；空列表表示这条没有说明
      */
-    public record Entry(Component text, Kind kind, Component detail) {
+    public record Entry(Component text, Kind kind, List<Component> details) {
 
         /** 不带 Shift 说明的词条 */
         public static Entry of(Component text, Kind kind) {
-            return new Entry(text, kind, null);
+            return new Entry(text, kind, List.of());
         }
 
-        /** 带 Shift 说明的词条 */
+        /** 带一行 Shift 说明的词条（旧调用兼容） */
         public static Entry of(Component text, Kind kind, Component detail) {
-            return new Entry(text, kind, detail);
+            return new Entry(text, kind, detail == null ? List.of() : List.of(detail));
+        }
+
+        /** 带多行 Shift 说明的词条 */
+        public static Entry of(Component text, Kind kind, List<Component> details) {
+            return new Entry(text, kind, details == null ? List.of() : List.copyOf(details));
+        }
+
+        /** 向后兼容：首行说明；没有说明时返回 {@code null} */
+        public Component detail() {
+            return details.isEmpty() ? null : details.get(0);
         }
     }
 
@@ -413,11 +426,16 @@ public final class BallTooltip {
                     line("tooltip.rotation_craft.desc.pierce")));
         }
 
-        // 【逆流】—— 逆流球（作者 2026-12-18）
-if (profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
-    out.add(Entry.of(line("tooltip.rotation_craft.entry.invert"), Kind.TRAIT,
-            line("tooltip.rotation_craft.desc.invert")));
-}
+        // 【逆流】—— 逆流球（作者 2026-12-18）：双行描述，第二行彩虹色倒计时
+        if (profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
+            int invertSeconds = Math.max(1, Config.invertDurationTicks() / 20);
+            Component desc1 = line("tooltip.rotation_craft.desc.invert");
+            Component desc2 = rainbowText(Component.translatable(
+                    "tooltip.rotation_craft.desc.invert.warning",
+                    String.valueOf(invertSeconds)).getString());
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.invert"), Kind.TRAIT,
+                    List.of(desc1, desc2)));
+        }
 
         if (profile.hasFlag(BallBehavior.BallProfile.FLAG_LOOSE)) {
             out.add(Entry.of(line("tooltip.rotation_craft.entry.loose"), Kind.TRAIT));
@@ -518,6 +536,38 @@ if (profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
     /** 统一词条外观：浅灰小字 */
     public static Component line(String key, Object... args) {
         return Component.translatable(key, args).withStyle(ChatFormatting.GRAY);
+    }
+
+    /** 动态彩虹色文本（取当前时间） */
+    public static Component rainbowText(String text) {
+        return rainbowText(text, System.currentTimeMillis());
+    }
+
+    /**
+     * 动态彩虹色文本：按 Unicode 码点逐字符计算 HSV→RGB 颜色，随 {@code millis} 平滑滚动。
+     * 不依赖任何客户端类，专用服可安全调用。
+     */
+    public static Component rainbowText(String text, long millis) {
+        MutableComponent result = Component.empty();
+        if (text == null || text.isEmpty()) {
+            return result;
+        }
+        int index = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            double hue = positiveMod((millis / 1500.0D) - index * 0.11D, 1.0D);
+            int rgb = Mth.hsvToRgb((float) hue, 0.85F, 1.0F);
+            result.append(Component.literal(new String(Character.toChars(cp)))
+                    .withStyle(Style.EMPTY.withColor(rgb)));
+            index++;
+        }
+        return result;
+    }
+
+    private static double positiveMod(double value, double mod) {
+        double r = value % mod;
+        return r < 0.0D ? r + mod : r;
     }
 
     /** 数值显示：整数就不带小数点（3.0 → "3"，2.5 → "2.5"） */

@@ -5,6 +5,29 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.81 —— 青金石防自伤 debuff、破坏王保护容器、逆流迷失非踢出模式与双行彩虹描述（2026-12-19）
+
+- **青金石【魔法】防自伤**：`BallMagic` 新增 `shouldApplyVictimEffect(target, owner)` 与三参重载 `applyToVictim(level, target, owner)`（原两参保留委托）；`BallPhysicsCore` / `BallStickHelper` 命中时传入 `this.getOwner()` / `owner`，球反弹击中发射者本人不再施加负面 debuff（物理自伤照旧）。
+- **【破坏王】不可破坏容器**：`BallBreakerTier.isProtectedContainer(level, pos, state)` 识别 `Container` 方块实体、末影箱、唱片机及提供 `Capabilities.Item.BLOCK` 的方块；`canBreak` 开头拦截。飞行破坏（`BallBreakerHelper`）与粘附破坏（`BallStickHelper`）两条路径统一禁止；两处保护参数改用 `ball.isFromDispenser()`、粘附破坏路径补 `Config.allowBreaker()` 与 `canBreakBlock(..., owner, isFromDispenser)`。
+- **逆流迷失非踢出模式**：`TimeInvertManager` 新增 `lostDismissEnabled`（默认 true）与 `LostPunishment`（60 刻旁观者、每 4 刻随机传送 ±300/±80/±300 并按世界边界与高度裁剪、每秒刷新倒计时副标题、结束传回原维度原点/原朝向并恢复原游戏模式、清空标题）；登出/停服兜底结束惩罚；惩罚期间与 `isPlayerInverting` 均禁止再次触发逆流。新增指令 `/rotation_craft dismissed [true|false]`（LEVEL_GAMEMASTERS）与中英翻译 4 键。
+- **【逆流】双行彩虹描述**：`BallTooltip.Entry` 扩展为 `(Component text, Kind kind, List<Component> details)` 并保留旧工厂与 `detail()` 兼容；新增纯 Java `rainbowText(text, millis)`（按码点 HSV→RGB 平滑滚动，不引用客户端类）；`FLAG_INVERT` 分支输出「倒流时间」+彩虹「你只有%1$s秒时间」（秒数取 `invertDurationTicks()/20`）；`BallItem` / `BallClusterItem` 按住 Shift 遍历 `details()` 缩进输出。
+- 新增 `BallMagicTest`、`TimeInvertLostPunishTest`、`BallTooltipTest`，全量 179 例通过。
+
+## 1.2.3.82 —— `/rotation_craft dismissed` 改为世界级持久化全局开关（2026-12-19）
+
+- 新增 `LostDismissData`（主世界 `SavedData`，id `rotation_craft:lost_dismiss`）：布尔 `lostDismissEnabled` 默认 true，随存档保存、重启保留，对整张存档所有维度生效。
+- `TimeInvertManager.lost()` 改为读取世界数据决定踢出 / 非踢出惩罚；`/rotation_craft dismissed [true|false]` 的查询与切换改为读写世界数据并同步内存镜像；停服不再重置为 true（只重置运行时调试开关）。
+- 新增 `TimeInvertLostPunishTest.worldSavedDismissData` 单测，全量 180 例通过。
+
+## 1.2.3.83 —— 隔离逆流冷却组、修复逆流流星锤连坐禁用与无法收回（2026-12-19）
+
+> 版本说明：1.2.3.82 已用于「`/rotation_craft dismissed` 世界级持久化修复」，本清单按避撞规则顺延为 1.2.3.83。
+
+- **冷却组隔离**：`ModComponents.INVERT_ACTIVE_SLOT`（Boolean）；新建 `CooldownGroups`（`invert_active` / `invert_flail` / `invert_combo_ball` / `invert_cluster`）与 `mixin/ItemCooldownsMixin`（`ItemCooldowns.getCooldownGroup` HEAD 注入，已注册 mixins.json）；带标记的物品永远走 `invert_active` 不参与白色 CD；逆流流星锤 / 逆流组合球 / 逆流球堆各自独立组，普通同 ID 物品不受影响。
+- **TimeInvertManager**：`findSlot` 补副手 40 判定；`onInvertBallReleased` 先给触发槽位具体物品打 `INVERT_ACTIVE_SLOT`，再给其余未标记逆流物品（背包 + 副手 + 收纳袋）加白色 CD；`clearActiveSlotMarkers` 覆盖背包/副手/光标并在退出逆流、`abortInvertSilently`、登录/登出时调用；`exitInvert` 先剥标记再加白色 CD（含副手）；`clearInvertCooldowns` 显式清四组与逆流球冷却组；`isBlueCdClick` 支持标记与逆流流星锤兜底并公开；新增 `PlayerInteractEvent.EntityInteract` 监听（26.3 无 EntityInteractSpecific）。
+- **逆流流星锤收回修复**：`FlailItem.use` 客户端经 `TimeInvertClient.isBlueCdHand` 放行（不进拉绳/蓄力），服务端 `isBlueCdClick` 双保险直接 `exitInvert`；`exitInvert` 空轨迹的流星锤立即 `discardBall` 并清状态；`giveBack` 流星锤分支清 `FLAIL_CASTING/FLAIL_RETRIEVING/FLAIL_RECOVERED/INVERT_ACTIVE_SLOT` 并广播容器变化；`abortInvertSilently` 同样清理；自捡宽限改按 `now - st.startTick` 判定（普通 ≥4 刻、流星锤 ≥10 刻，`TimeInvertLogic.canSelfPickup`）。
+- 新增 `CooldownGroupsTest`（冷却组独立性/解析表/自捡宽限），全量 183 例通过。
+
 ## 1.2.3.60 —— 修复逆流虚影弹射物无法命中（2026-12-18）
 
 - 新增 `TimeInvertLogic` 纯逻辑：`phantomShouldSweep` / `phantomEffectiveSpeed` / `phantomArrowDamage`。

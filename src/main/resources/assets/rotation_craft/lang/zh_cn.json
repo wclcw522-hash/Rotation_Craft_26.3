@@ -264,7 +264,8 @@
   "item.rotation_craft.invert_ball": "逆流球",
   "item.rotation_craft.invert_anchor": "时空锚",
   "tooltip.rotation_craft.entry.invert": "【逆流】",
-  "tooltip.rotation_craft.desc.invert": "掷出后展开时空领域，万物逆流而行。",
+  "tooltip.rotation_craft.desc.invert": "倒流时间",
+  "tooltip.rotation_craft.desc.invert.warning": "你只有%1$s秒时间",
   "entity.rotation_craft.time_phantom": "时空虚影",
   "message.rotation_craft.lost": "你已迷失",
   "message.rotation_craft.lost_broadcast": "%s 迷失在时空里",
@@ -277,6 +278,10 @@
   "command.rotation_craft.debug.disabled": "已关闭旋转工艺调试模式：词条触发概率已恢复正常",
   "command.rotation_craft.debug.status_on": "旋转工艺调试模式当前为：开启（已携带且生效词条 100% 触发）",
   "command.rotation_craft.debug.status_off": "旋转工艺调试模式当前为：关闭",
+  "command.rotation_craft.dismissed.enabled": "已开启逆流迷失踢出：迷失时将延迟 2 刻踢出世界",
+  "command.rotation_craft.dismissed.disabled": "已关闭逆流迷失踢出：迷失时将改为 3 秒旁观惩罚后回到原地",
+  "command.rotation_craft.dismissed.status_on": "逆流迷失踢出当前为：开启",
+  "command.rotation_craft.dismissed.status_off": "逆流迷失踢出当前为：关闭（迷失改为 3 秒非踢出惩罚）",
   "ball.rotation_craft.short.invert": "逆流",
   "tooltip.rotation_craft.entry.loose": "【松散】有概率回收材料"
 }

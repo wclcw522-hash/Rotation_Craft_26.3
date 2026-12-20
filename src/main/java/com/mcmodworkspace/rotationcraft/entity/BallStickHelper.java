@@ -16,6 +16,7 @@ import com.mcmodworkspace.rotationcraft.MoltenBurnEffect;
 import com.mcmodworkspace.rotationcraft.PiglinLure;
 import com.mcmodworkspace.rotationcraft.RedstonePulse;
 import com.mcmodworkspace.rotationcraft.RotationCraft;
+import com.mcmodworkspace.rotationcraft.ServerProtectionGuard;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -322,7 +323,7 @@ public final class BallStickHelper {
                 //    而粘附的语义是「每次判定都强制生效一次」（作者原话）。
                 //    所以直接读 profile。
                 if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
-                    BallMagic.applyToVictim(level, living);
+                    BallMagic.applyToVictim(level, living, owner);
                 }
                 if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MONEY) && owner instanceof LivingEntity moneyOwner) {
                     BallExtraTraits.applyMoney(living, moneyOwner);
@@ -354,11 +355,13 @@ public final class BallStickHelper {
                 BallExtraTraits.shootSpikes(level, ball.position(),
                         Vec3.ZERO, owner, ball.piercesArmor());
             }
-            if (prof.hasBreaker()) {
+            if (prof.hasBreaker() && Config.allowBreaker()) {
                 // 【粘附】+【破坏王】走**同一套**挖掘力规则（作者 2026-12-08）：
                 // 原先是无条件强拆 —— 那意味着粘在基岩上也能把基岩拆掉。
                 if (BallBreakerTier.canBreak(level, ball.stickBlockPos,
-                        level.getBlockState(ball.stickBlockPos), ball.getItem())) {
+                        level.getBlockState(ball.stickBlockPos), ball.getItem())
+                        && ServerProtectionGuard.canBreakBlock(level, ball.stickBlockPos,
+                                owner, ball.isFromDispenser())) {
                     level.destroyBlock(ball.stickBlockPos, false, owner);
                 }
             }

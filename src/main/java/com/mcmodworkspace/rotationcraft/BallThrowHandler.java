@@ -46,7 +46,7 @@ public final class BallThrowHandler {
         }
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
         if (player instanceof net.minecraft.server.level.ServerPlayer __sp
-                && TimeInvertManager.isInverting(__sp)
+                && TimeInvertManager.isPlayerInverting(__sp)
                 && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
             return;
         }
@@ -149,7 +149,7 @@ public final class BallThrowHandler {
         }
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
         if (player instanceof net.minecraft.server.level.ServerPlayer __sp
-                && TimeInvertManager.isInverting(__sp)
+                && TimeInvertManager.isPlayerInverting(__sp)
                 && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
             return;
         }
@@ -199,7 +199,7 @@ public final class BallThrowHandler {
         Level level = player.level();
         BallBehavior.BallProfile profile = BallBehavior.profileFor(stack);
         if (player instanceof net.minecraft.server.level.ServerPlayer __sp
-                && TimeInvertManager.isInverting(__sp)
+                && TimeInvertManager.isPlayerInverting(__sp)
                 && profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
             return;
         }

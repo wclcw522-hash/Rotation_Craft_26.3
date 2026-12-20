@@ -83,7 +83,7 @@ public final class BallBreakerHelper {
         if (!BallBreakerTier.canBreak(level, pos, state, ball.getItem())) {
             return false;
         }
-        if (!ServerProtectionGuard.canBreakBlock(level, pos, ball.getOwner(), false)) {
+        if (!ServerProtectionGuard.canBreakBlock(level, pos, ball.getOwner(), ball.isFromDispenser())) {
             return false;
         }
         if (!level.destroyBlock(pos, true)) {

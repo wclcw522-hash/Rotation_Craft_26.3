@@ -281,6 +281,12 @@ public final class ModComponents {
                     .persistent(Codec.STRING)
                     .networkSynchronized(ByteBufCodecs.STRING_UTF8));
 
+    /** 临时标记：当前处于蓝色 CD 槽等待右键退出逆流的那一件具体物品（1.2.3.82） */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> INVERT_ACTIVE_SLOT =
+            COMPONENTS.registerComponentType("invert_active_slot", builder -> builder
+                    .persistent(Codec.BOOL)
+                    .networkSynchronized(ByteBufCodecs.BOOL));
+
     public static void register(IEventBus modEventBus) {
         COMPONENTS.register(modEventBus);
     }

@@ -573,6 +573,16 @@ public class FlailItem extends Item {
             }
             return InteractionResult.CONSUME;
         }
+        // 蓝色 CD 槽右键 = 退出逆流：客户端直接放行（不发蓄力/拉绳），服务端双保险
+        if (level.isClientSide()) {
+            if (com.mcmodworkspace.rotationcraft.client.TimeInvertClient.isBlueCdHand(player, hand)) {
+                return InteractionResult.SUCCESS;
+            }
+        } else if (player instanceof net.minecraft.server.level.ServerPlayer sp
+                && TimeInvertManager.isBlueCdClick(sp, hand)) {
+            TimeInvertManager.exitInvert(sp);
+            return InteractionResult.SUCCESS;
+        }
 
         // ⚠️⚠️ **回收的手感与功能一点都不能变**（作者 2026-10-30 反复强调）。
         //
