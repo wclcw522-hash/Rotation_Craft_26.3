@@ -164,7 +164,10 @@ public class DripstoneShard extends ThrowableItemProjectile {
         // ⚠️ 也**不能**在成功后清零：原版成功受击后会把无敌重设回 20，把它抹掉等于
         //    把目标这段时间的保护整体取消 ⇒ 下一 tick 起**别人的**攻击也能连打，
         //    那才是真正的「开后门」。
-        if (living.getInvulnerableTime() > 0) {
+        if (com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel()) {
+            com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithContext(
+                    serverLevel, living, "dripstone", source, Config.dripstoneBaseDamage());
+        } else if (living.getInvulnerableTime() > 0) {
             int saved = living.getInvulnerableTime();
             living.setInvulnerableTime(0);
             if (!living.hurtServer(serverLevel, source, Config.dripstoneBaseDamage())) {

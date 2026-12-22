@@ -1138,6 +1138,7 @@ public final class TimeInvertManager {
         SESSION_PHANTOMS.clear();
         PENDING_LOST_KICK.clear();
         ANNIHILATION_GRACE_UNTIL.clear();
+        com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.clear();
         TimePhantomEntity.clearDeferredDiscard();
     }
 

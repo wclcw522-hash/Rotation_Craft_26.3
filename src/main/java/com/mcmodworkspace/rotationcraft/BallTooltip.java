@@ -44,35 +44,43 @@ public final class BallTooltip {
         CHARGE
     }
 
-    /**
-     * 一条词条。
-     *
-     * @param text   常显部分：词条名（可带数值），例如 {@code 【坚固3】}
-     * @param kind   归属类别，径向菜单按它分层
-     * @param details 只在<b>按住 Shift</b> 时追加显示的说明行；空列表表示这条没有说明
-     */
-    public record Entry(Component text, Kind kind, List<Component> details) {
+/**
+ * 一条词条。
+ *
+ * @param text       常显部分：词条名（可带数值），例如 {@code 【坚固3】}
+ * @param kind       归属类别，径向菜单按它分层
+ * @param extraLines 常显附加行（不受 Shift 控制）
+ * @param details    只在<b>按住 Shift</b> 时追加显示的说明行；空列表表示这条没有说明
+ */
+public record Entry(Component text, Kind kind, List<Component> extraLines, List<Component> details) {
 
-        /** 不带 Shift 说明的词条 */
-        public static Entry of(Component text, Kind kind) {
-            return new Entry(text, kind, List.of());
-        }
-
-        /** 带一行 Shift 说明的词条（旧调用兼容） */
-        public static Entry of(Component text, Kind kind, Component detail) {
-            return new Entry(text, kind, detail == null ? List.of() : List.of(detail));
-        }
-
-        /** 带多行 Shift 说明的词条 */
-        public static Entry of(Component text, Kind kind, List<Component> details) {
-            return new Entry(text, kind, details == null ? List.of() : List.copyOf(details));
-        }
-
-        /** 向后兼容：首行说明；没有说明时返回 {@code null} */
-        public Component detail() {
-            return details.isEmpty() ? null : details.get(0);
-        }
+    /** 不带说明的词条 */
+    public static Entry of(Component text, Kind kind) {
+        return new Entry(text, kind, List.of(), List.of());
     }
+
+    /** 带一行 Shift 说明的词条（旧调用兼容） */
+    public static Entry of(Component text, Kind kind, Component detail) {
+        return new Entry(text, kind, List.of(), detail == null ? List.of() : List.of(detail));
+    }
+
+    /** 带多行 Shift 说明的词条（旧调用兼容） */
+    public static Entry of(Component text, Kind kind, List<Component> details) {
+        return new Entry(text, kind, List.of(), details == null ? List.of() : List.copyOf(details));
+    }
+
+    /** 带常显附加行与 Shift 说明的词条 */
+    public static Entry of(Component text, Kind kind, List<Component> extraLines, List<Component> details) {
+        return new Entry(text, kind,
+                extraLines == null ? List.of() : List.copyOf(extraLines),
+                details == null ? List.of() : List.copyOf(details));
+    }
+
+    /** 向后兼容：首行说明；没有说明时返回 {@code null} */
+    public Component detail() {
+        return details.isEmpty() ? null : details.get(0);
+    }
+}
 
     private BallTooltip() {
     }
@@ -429,12 +437,11 @@ public final class BallTooltip {
         // 【逆流】—— 逆流球（作者 2026-12-18）：双行描述，第二行彩虹色倒计时
         if (profile.hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
             int invertSeconds = Math.max(1, Config.invertDurationTicks() / 20);
-            Component desc1 = line("tooltip.rotation_craft.desc.invert");
-            Component desc2 = rainbowText(Component.translatable(
-                    "tooltip.rotation_craft.desc.invert.warning",
+            Component mainLine = line("tooltip.rotation_craft.entry.invert");
+            Component warningLine = rainbowText(Component.translatable(
+                    "tooltip.rotation_craft.entry.invert.warning",
                     String.valueOf(invertSeconds)).getString());
-            out.add(Entry.of(line("tooltip.rotation_craft.entry.invert"), Kind.TRAIT,
-                    List.of(desc1, desc2)));
+            out.add(Entry.of(mainLine, Kind.TRAIT, List.of(warningLine), List.of()));
         }
 
         if (profile.hasFlag(BallBehavior.BallProfile.FLAG_LOOSE)) {
@@ -486,6 +493,20 @@ public final class BallTooltip {
         return out;
     }
 
+    /**
+     * 单条词条的完整渲染行：词条名 → 常显附加行（extraLines）→ 按住 Shift 时的缩进说明行（details）。
+     */
+    public static List<Component> renderLines(Entry entry, boolean shift) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(entry.text());
+        lines.addAll(entry.extraLines());
+        if (shift) {
+            for (Component detailLine : entry.details()) {
+                lines.add(Component.literal("  ").append(detailLine));
+            }
+        }
+        return lines;
+    }
     /**
      * 取词条的「名字部分」—— 也就是<b>译文里第一个 {@code 】} 之前（含它）</b>的那一段。
      *

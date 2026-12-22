@@ -1,5 +1,7 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.BallHostility;
+
 import com.mcmodworkspace.rotationcraft.TimeRecordBuffer;
 import java.util.UUID;
 
@@ -375,11 +377,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             this.phantomHitCooldowns.put(target.getId(), this.tickCount + 10);
             this.phantomHitsUsed++;
             hitTargetsThisStep.add(target.getUUID());
-            target.setInvulnerableTime(0);
             Vec3 preVel = target.getDeltaMovement();
             int preHurt = target.hurtTime;
-            this.onHitEntity(new EntityHitResult(target, target.getBoundingBox().getCenter()));
-            this.triggerPhantomImpactEffects(level, target.getBoundingBox().getCenter(), delta, true);
+            final LivingEntity phantomHitTarget = target;
+            com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.runWithChannel(this.getUUID(), () -> {
+            this.onHitEntity(new EntityHitResult(phantomHitTarget, phantomHitTarget.getBoundingBox().getCenter()));
+            this.triggerPhantomImpactEffects(level, phantomHitTarget.getBoundingBox().getCenter(), delta, true);
+            });
             if (backstab && target.isAlive() && !target.isRemoved()
                     && (target.hurtTime > preHurt || !target.getDeltaMovement().equals(preVel))) {
                 double sign = com.mcmodworkspace.rotationcraft.TimeInvertLogic.knockbackDirectionSign(true);
@@ -430,11 +434,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                         this.phantomHitCooldowns.put(target.getId(), this.tickCount + 10);
                         this.phantomHitsUsed++;
                         hitTargetsThisStep.add(tid);
-                        target.setInvulnerableTime(0);
                         Vec3 preVel = target.getDeltaMovement();
                         int preHurt = target.hurtTime;
-                        this.onHitEntity(new EntityHitResult(target, target.getBoundingBox().getCenter()));
-                        this.triggerPhantomImpactEffects(level, target.getBoundingBox().getCenter(), delta, true);
+                        final LivingEntity phantomHitTarget = target;
+                        com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.runWithChannel(this.getUUID(), () -> {
+                        this.onHitEntity(new EntityHitResult(phantomHitTarget, phantomHitTarget.getBoundingBox().getCenter()));
+                        this.triggerPhantomImpactEffects(level, phantomHitTarget.getBoundingBox().getCenter(), delta, true);
+                        });
                         if (backstab && target.isAlive() && !target.isRemoved()
                                 && (target.hurtTime > preHurt || !target.getDeltaMovement().equals(preVel))) {
                             double sign = com.mcmodworkspace.rotationcraft.TimeInvertLogic.knockbackDirectionSign(true);
@@ -1651,6 +1657,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
         // 【一杆清台】一旦进入静止态，「落地前」这一趟就结束了（作者 2026-12-05 指定）。
         if (settled) {
+            this.wisdomLockedTargetId = null;
+            this.wisdomLockedTicks = 0;
+            this.wisdomLockedBlockedTicks = 0;
             this.airborneBounceEntityHits = 0;
             // 「苦力怕爆炸加速」标记一旦落定就失效（作者 2026-12-07）——
             // 否则球停稳之后被活塞/爆炸再推起来，还能蹭到「徒手接子弹」的成就。
@@ -2660,9 +2669,15 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             if (this.wisdomHitGrace > 0) {
                 this.wisdomHitGrace--;
             }
-            if (!this.isSettled() && this.wisdomUsesLeft > 0) {
+            if (!this.isSettled() && this.wisdomLockedTargetId != null
+                    && this.level() instanceof ServerLevel wisdomSteerLevel) {
+                BallWisdomHelper.steerLockedTarget(this, wisdomSteerLevel);
+            }
+            if (!this.isSettled() && this.wisdomUsesLeft > 0 && this.wisdomLockedTargetId == null) {
                 if (this.wisdomRelockCooldown-- <= 0) {
-                    this.wisdomRelockCooldown = Config.wisdomRelockInterval();
+                    int interval = BallWisdomHelper.effectiveRelockInterval(
+                            this.getDeltaMovement().length(), Config.wisdomRelockInterval(), Config.wisdomRadius());
+                    this.wisdomRelockCooldown = interval;
                     // 比对尝试前后的剩余次数就知道这一轮有没有锁到（tryWisdomLock 是 void）
                     this.wisdomLockedThisRound = false;
                     this.tryWisdomLock();
@@ -2678,45 +2693,29 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                         //    这个计数现在的唯一用途是给「要不要放它回家」当判据
                         //    （见 homingToOwner0）—— 空追够久就把球收回来，
                         //    但**追踪能力仍然完好**，下次再遇到目标照样锁定。
-                        this.wisdomNoTargetTicks += Config.wisdomRelockInterval();
+                        this.wisdomNoTargetTicks += interval;
                     }
                 }
             }
             //    只判「命中过至少一次」的话无重力追踪开不起来 —— 所以把「正锁着发光目标」也算进去。
             //    仍受下面 WISDOM_GLOW_CHASE_MAX_TICKS（400 刻）硬上限约束，不会无限悬空。
-            boolean tracked = this.wisdomTargetGlowing
-                    || this.wisdomUsesLeft < this.profile().wisdom();   // 命中过至少一次
-            // ⚠️⚠️ **「还在空追」也要有个头**（作者 2026-10-16 报的「悬在空中的球」成因之一）。
-            //
-            //    原来这里只判 `tracked && usesLeft > 0` —— 于是【智慧】球只要**命中过一次**、
-            //    之后再也锁不到目标，次数就永远扣不完，这个分支每刻都成立 ⇒
-            //    **永远保持无重力**；而 `setSettled()` 在 `isNoGravity()` 时又拒绝进入静止态 ⇒
-            //    球既不落地也不静止、也走不到 2400 刻的自动消失，就那么**永久悬停在半空**。
-            //
-            //    现在加上「最近还在锁目标」这条 —— 空追超过 WISDOM_GIVEUP_TICKS（100 刻）就放开重力，
-            //    球自然掉下来落地。这与「放它回家」那边用的是同一个判据，口径一致。
-            // ===== 发光目标「必中」（作者 2026-11-27）=====
-            //
-            // 锁的是发光怪 ⇒ 只要还没打中就继续追，不受「空追 100 刻就放弃」的限制。
-            //
-            // ⚠️⚠️ 但**绝不能不设上限** —— 那正是作者提醒的「咬住不放」：
-            //      球会永远无重力地追一个追不上的目标，既不落地也不消失。
-            //      所以这里加一道**硬性时长上限** WISDOM_GLOW_CHASE_MAX_TICKS（400 刻 = 20 秒）：
-            //      超过就当作放弃，走下面的恢复重力分支，球自然掉下来。
-            //      这比 RETURN_GIVE_UP_TICKS（600 刻）更早，保证「必中」也不会无限期悬空。
+            boolean hasActiveLock = this.wisdomLockedTargetId != null;
             boolean glowChasing = this.wisdomTargetGlowing
-                    && this.wisdomGlowChaseTicks < Config.wisdomGlowChaseMaxTicks();
+            && this.wisdomGlowChaseTicks < Config.wisdomGlowChaseMaxTicks();
             if (this.wisdomTargetGlowing) {
-                this.wisdomGlowChaseTicks++;
+            this.wisdomGlowChaseTicks++;
             }
-            boolean stillHunting = glowChasing || this.wisdomNoTargetTicks < Config.wisdomGiveUpTicks();
-            if (tracked && this.wisdomUsesLeft > 0 && stillHunting) {
-                if (!this.isNoGravity()) {
-                    this.setNoGravity(true);
-                }
+            boolean disableGravity = BallWisdomHelper.shouldDisableGravity(
+            hasActiveLock, this.wisdomTargetGlowing, this.wisdomUsesLeft,
+            this.profile().wisdom(), glowChasing,
+            this.wisdomNoTargetTicks, Config.wisdomGiveUpTicks());
+            if (disableGravity) {
+            if (!this.isNoGravity()) {
+            this.setNoGravity(true);
+            }
             } else if (!this.tidalSurgeActive && !this.homingBack
-                    && this.isNoGravity() != this.wisdomGravityBefore) {
-                this.setNoGravity(this.wisdomGravityBefore);
+            && this.isNoGravity() != this.wisdomGravityBefore) {
+            this.setNoGravity(this.wisdomGravityBefore);
             }
         }
 
@@ -3542,9 +3541,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                                 + " 发射者={} 是敌对={}，目标={} 是敌对={}",
                         other.getName().getString(), this.profile().kindness(),
                         String.valueOf(this.getOwner()),
-                        this.getOwner() instanceof net.minecraft.world.entity.monster.Enemy,
+                        BallHostility.isHostile(this.getOwner()),
                         other.getName().getString(),
-                        other instanceof net.minecraft.world.entity.monster.Enemy);
+                        BallHostility.isHostile(other));
                 if (!this.isPhantomReplay()) {
                     this.bounceOffEntity(other);
                 }
@@ -3579,8 +3578,21 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                         remaining, this.wisdomHitMultiplier);
             }
 
+            this.wisdomLockedTargetId = null;
+            this.wisdomLockedTicks = 0;
+            this.wisdomLockedBlockedTicks = 0;
+            if (this.wisdomUsesLeft > 0) {
+                this.wisdomRelockCooldown = Math.min(this.wisdomRelockCooldown, 1);
+            }
             float dealt = this.impactDamage();
-            boolean hurt = entity.hurtServer(serverLevel, this.damageFromOwner(), dealt);
+            boolean hurt;
+            if (this.isPhantomReplay() && entity instanceof net.minecraft.world.entity.LivingEntity phantomTarget) {
+                hurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithIndependentIFrames(
+                        serverLevel, phantomTarget, this.getUUID(), this.damageFromOwner(), dealt);
+            } else {
+                hurt = entity.hurtServer(serverLevel, this.damageFromOwner(), dealt);
+            }
+                if (entity instanceof LivingEntity wisdomHit) {                     this.wisdomHitTargets.add(wisdomHit.getUUID());                 }
 
             // 【电击N】弹射闪电链（作者 2026-12-20）
             // 首跳不消耗次数 —— 【电击2】= 直接命中 1 下 + 最多再弹 2 次。
@@ -4465,7 +4477,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
 
     /** tick 起始位置 —— 前段记下、后段用（原来用局部变量，拆成两段后要跨方法传） */
-    private Vec3 tickTickStartPos = Vec3.ZERO;
+    Vec3 tickTickStartPos = Vec3.ZERO;
 
     /** tick 起始速度 —— 同上 */
     private Vec3 tickTickStartVel = Vec3.ZERO;
@@ -4556,6 +4568,24 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 【智慧】的重锁倒计时（刻）—— 归零时重新搜索并锁定目标 */
     int wisdomRelockCooldown;
+
+    /** 【智慧】当前持续制导锁定的目标 UUID（1.2.3.89） */
+    java.util.UUID wisdomLockedTargetId = null;
+    int wisdomLockedTicks = 0;
+    int wisdomLockedBlockedTicks = 0;
+
+    /** 【智慧x】本颗球本趟已经击中过的目标（1.2.3.90：优先选择未击中过的目标） */
+    final java.util.Set<java.util.UUID> wisdomHitTargets = new java.util.HashSet<>();
+
+    boolean hasWisdomHit(LivingEntity entity) {
+        return entity != null && this.wisdomHitTargets.contains(entity.getUUID());
+    }
+
+    /** 目标是否仍处于命中后的同实体防粘连冷却中 */
+    boolean isInEntityRehitCooldown(Entity target) {
+        return target != null && target.getId() == this.lastHitEntityId
+                && this.tickCount < this.lastHitEntityUntilTick;
+    }
 
     /** 【智慧】连续没锁到目标的累计刻数（锁到就清零）—— 见 {@link #WISDOM_GIVEUP_TICKS} */
     int wisdomNoTargetTicks;

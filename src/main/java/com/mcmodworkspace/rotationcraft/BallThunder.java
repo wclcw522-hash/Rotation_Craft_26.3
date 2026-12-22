@@ -314,10 +314,12 @@ public final class BallThunder {
                 continue;
             }
             Entity owner = strike.owner();
-            victim.hurtServer(level, strike.truePhysical()
-                    ? BallDamageTypes.truePhysical(level, null, owner)
-                    : level.damageSources().source(
-                            net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner),
+            com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithContext(
+                    level, victim, "thunder",
+                    strike.truePhysical()
+                            ? BallDamageTypes.truePhysical(level, null, owner)
+                            : level.damageSources().source(
+                                    net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT, owner),
                     strike.dealt());
             // 「天雷滚滚」：用【引雷】的闪电劈死生物（作者 2026-12-05 指定）。
             // LightningBolt 是 setVisualOnly(true)，真正的结算就在上一行 hurtServer，

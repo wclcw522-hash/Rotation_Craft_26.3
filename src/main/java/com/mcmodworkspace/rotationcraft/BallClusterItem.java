@@ -473,11 +473,8 @@ public class BallClusterItem extends Item {
             // **不按 kind 过滤、不加任何特例**。
             // （我 1.1.0.25 曾把 `Kind.CHARGE` 改成恒显，那是多余的，已撤掉。）
             for (BallTooltip.Entry entry : BallTooltip.entries(lowest, shift)) {
-                tooltip.accept(entry.text());
-                if (shift) {
-                    for (Component detailLine : entry.details()) {
-                        tooltip.accept(Component.literal("  ").append(detailLine));
-                    }
+                for (Component rendered : BallTooltip.renderLines(entry, shift)) {
+                    tooltip.accept(rendered);
                 }
             }
             // 「这一档有几颗」（作者 2026-10-15）—— 「最低耐久的那一组」的大小，

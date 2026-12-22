@@ -283,8 +283,8 @@ public final class BallIlluminate {
         if (isNeutralMob(entity) && !isFriendly(entity)) {
             return isHostileToOwner(level, entity, owner) ? COLOR_HOSTILE : COLOR_NEUTRAL;
         }
-        // ② 原生敌对
-        if (entity instanceof Enemy) {
+        // ② 原生敌对（含 damage_tester 测试假人）
+        if (BallHostility.isHostile(entity)) {
             return COLOR_HOSTILE;
         }
         // ③ 其它非 Enemy 生物，只要确实在攻击掷出者

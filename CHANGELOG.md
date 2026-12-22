@@ -5,6 +5,82 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 1.2.3.84 —— 【逆流】描述改为常显双行（含彩虹色第二行）（2026-12-20）
+
+- `BallTooltip.Entry` 新增常显附加行字段：`Entry(Component text, Kind kind, List<Component> extraLines, List<Component> details)`；保留旧工厂与新增四参工厂；`detail()` 兼容不变。
+- `FLAG_INVERT` 分支改为常显主行 `tooltip.rotation_craft.entry.invert`（【逆流】进入逆流时间）+ 常显彩虹第二行 `tooltip.rotation_craft.entry.invert.warning`（%1$s秒之后时空将会错乱，秒数取 `invertDurationTicks()/20`），传入 `extraLines` 而不再放 `details`（Shift 折叠区）；径向菜单 `nameOf(entry.text())` 仍只取【逆流】。
+- `BallItem.appendBallTooltip` / `BallClusterItem` 渲染循环：无论是否按住 Shift 先逐行输出 `extraLines()`，仅 Shift 时才缩进输出 `details()`。
+- 中英文语言更新 `entry.invert` 文案并新增 `entry.invert.warning`，移除不再引用的 `desc.invert` / `desc.invert.warning`。
+- `BallTooltipTest` 新增 `entryExtraLines`（含 nameOf 校验），全量 184 例通过。
+
+## 1.2.3.85 —— 修复【逆流】常显彩虹第二行被注释吞掉不显示（2026-12-22）
+
+- 根因：1.2.3.84 向 `BallItem.appendBallTooltip` 插入 `extraLines()` 循环时，PowerShell 行插入把 `for` 循环拼到了上一行 `// 常显附加行` 注释的同一行，导致整段循环被当作注释；`BallClusterItem` 同样被拼成单行。
+- 修复：抽 `BallTooltip.renderLines(Entry, boolean shift)`（词条名 → extraLines → Shift 时缩进 details），`BallItem` 与 `BallClusterItem` 两条渲染路径统一改为调用它；新增 `BallTooltipTest.renderLinesOrder` 覆盖「不按 Shift 也输出常显附加行」。
+- 全量 185 例通过。
+
+## 1.2.3.86 —— 四球双层立体 3D 实体建模接入与【逆流】虚影独立无敌帧（2026-12-22）
+
+- **3D 双层管线通用化**：`Ball3DModels` 新增 `CORE_KEYS`（invert/preserve/tidal/echo/talisman）、`TRANSLUCENT_KEYS`（invert/preserve/tidal）、`EMISSIVE_CORE_KEYS`（invert/tidal/echo）与 `CORE_MODELS`；`innerCorePart(key)` / `isTranslucentKey(key)` / 新增 `isCoreEmissive(key)`；`BallRenderer` 与 `FlailHeadRenderer` 内芯光照改为 `coreLight = isCoreEmissive(key) ? LIGHT_FULL : light`。
+- **4 颗球 3D 模型**：
+  - `preserve`：`ball3d_preserve(.q1..q4).json` 复用中空外球壳几何（贴图 `block/ball3d/preserve`）；`ball3d_preserve_core.json` 9 个元素 —— 3 颗大小错落甜浆果（大/中/小分别映射左上/右上/左下象限 UV）+ 2 颗蜂蜜微气泡（右下 UV）。
+  - `tidal`：壳按面朝向映射四分区 UV（up 暖金、east/south 珊瑚、west/north 晶蓝、down 深蓝）；`ball3d_tidal_core.json` 8 个多阶嵌套切面（外淡青 Q1 / 中 Q2,Q3 / 内电青 Q4）。
+  - `echo`：壳走 cutout（非半透明），UV 按上下/南北/东西方向映射裂隙镂空；`ball3d_echo_core.json` 半径 2.7 体素外表面球核（54 块合并面，UV [0,0,16,16]）。
+  - `talisman`：保留原整球/象限几何；新增 `ball3d_talisman_core.json` 10 个元素 —— 外扩 0.2 的横带四周 + 两组错位竖带 + 符头/符尾薄片（横带 UV [0,0,16,8]、竖带 [0,8,8,16]、薄边 [8,8,16,16]）。
+  - 15 张既有像素贴图仅引用未改动。
+- **虚影独立无敌帧**：新增 `PhantomIFrameTracker`（`IFRAME_TICKS=10`，按 `(channelId, targetId)` 隔离的表 + 纯逻辑 `decide`；`hurtWithIndependentIFrames` 临时清零 `invulnerableTime`、保存/恢复 `lastHurt`、失败回滚、定期清理过期条目、`clear()`）；新增 `mixin/LivingEntityAccessor`（读写 `lastHurt`）并注册 mixins.json；`TimePhantomEntity` 的 `doAttack`/`doIndirectDamage`/`applyArrowHit`/`applyGenericHit` 与 `BallPhysicsCore` 虚影回放命中伤害全部接入；`TimeInvertManager.onServerStopping` 清空追踪表。
+- 新增 `PhantomIFrameTrackerTest`（决策规则/通道隔离/3D 双层判定），全量 188 例通过。
+
+## 1.2.3.87 —— 符箓球 3D 实体外观重做为「书与笔」（2026-12-22）
+
+- 重映射 `ball3d_talisman.json` 与 `ball3d_talisman_q1..q4.json` 的 UV（30 / 12 / 12 / 12 / 12 个元素，全部 UV ∈ [0,16]）：上下精装皮革封面（y>6 或 y<2）→ Q1 `[0,0,8,8]`；-X 侧中间 `west` 书脊面 → Q2 `[8,0,16,8]`；中间层 `north`/`south` 书页 → Q4 `[8,8,16,16]`；`east` 与次级过渡面 → Q3 `[0,8,8,16]`。
+- 完全重写 `ball3d_talisman_core.json`（10 元素，删除全部旧十字条带）：-X 书脊 2 条凸楞（Q3）、上/下书皮微凸盖板（Q3）、斜插鹅毛笔（笔尖 Q2 下半 / 羽管 Q2 上半 / 3 层羽片 Q1，单轴 `z` `-22.5°` 合法 rotation）、书口下沿书签角（Q4）；Z-fighting 全部外扩。
+- 新贴图 `talisman.png`（32×32）与 `talisman_core.png`（16×16）仅引用未改动；渲染管线保持 talisman 实心球 + 非自发光 core。
+- 模型 JSON 语法合法、UV 越界 0、rotation 合规（5 处均为单轴 z -22.5）；全量 188 例测试通过。
+
+## 1.2.3.88 —— 测试假人 mod（damage_tester）假人纳入敌对生物判定（2026-12-22）
+
+- 新建 `BallHostility`：`isDummyHostileId(Identifier)` 按注册表 ID 识别 `damage_tester` 命名空间下的 `damage_tester` / `small_damage_tester` / `hanging_damage_tester` / `minecart_damage_tester`（及任何 `*damage_tester`）；`isHostile(Entity)` = 原版 `Enemy` 或假人 ID。零硬依赖，无任何 `net.star1mp.damagetester.*` import。
+- 接入点：`BallWisdomHelper.isSameSide`（【善良】不再弹开假人、电击链可正常弹射假人）、`isTarget`（【智慧】自动锁定假人）、两处同档同距优先判定（改按 `BallHostility.isHostile`）；`BallIlluminate.factionColor`（假人标红光并可触发智慧最高优先级档）；`BallPhysicsCore` 同阵营调试日志。`BallMobAI` 未改动（假人非 Mob）。
+- 新增 `BallHostilityTest`（4 种假人 ID + 自定义后缀 true，其它命名空间/普通生物/null false），全量 190 例通过。
+
+## 1.2.3.89 —— 修复紫水晶球（【智慧】）高速飞行丢失锁定（2026-12-22）
+
+- **速度自适应重锁**：`BallWisdomHelper.effectiveRelockInterval(speed, configured, radius)` —— 低速（≤0.6）保持配置值；高速按 `floor(半径×0.4 / 速度)` 缩短并夹在 `[1, 配置值]`；`ballTickPost` 重锁冷却重置改用该函数。
+- **线段扫描**：`tryWisdomLock` 搜索盒改为沿本刻路径 `[tickTickStartPos, position]` 构造 `new AABB(start, end).inflate(wisdomRadius)`；距离筛选改用 `pointToSegmentDistanceSqr(candidateCenter, start, end) <= r²` 或包围盒到终点距离 ≤ r²；跳过 `isInEntityRehitCooldown` 目标。
+- **解耦首次锁定与持续制导**：`BallPhysicsCore` 新增 `wisdomLockedTargetId / wisdomLockedTicks / wisdomLockedBlockedTicks` 与包级 `isInEntityRehitCooldown(Entity)`；`lockOnto` 记录锁定目标并置 `needsSync = true`；新增 `steerLockedTarget` 每刻运行（合法性/距离/发光 400 刻上限/遮挡累计 >4 刻释放、0.8 身高瞄准 + 0.35 提前量、保持速度大小并 `needsSync`、不重复扣 `wisdomUsesLeft`）；普通目标按自适应间隔检测更高档发光目标抢占。`effectiveChaseRange` 用于已锁定目标追踪保持距离。
+- **命中后清理**：`onHitEntity` 命中结算后清空锁定目标，若 `wisdomUsesLeft > 0` 立即把重锁冷却压到 ≤1 刻；进入静止态或次数耗尽同步清空锁定。
+- 新增 `BallWisdomHelperTest`（重锁间隔/线段距离/追踪保持距离），全量 193 例通过。
+
+## 1.2.3.90 —— 【智慧x】未击中目标优先 + 【逆流】虚影独立无敌帧完整修复（方案 A）（2026-12-22）
+
+- **【智慧x】未击中优先**：`BallPhysicsCore` 新增 `wisdomHitTargets` / `hasWisdomHit`，真实伤害结算后记录命中目标；`FlailHeadEntity.launch` 清空；`BallWisdomHelper.isBetterCandidate` 统一优先级（未击中 > 三档发光 > 距离 > 敌对），接入 `tryWisdomLock` / `steerToward` / `findHigherTierTarget` 全部索敌循环；`steerLockedTarget` 抢占保护：不会为已击中过的发光目标抢占未击中过的普通目标。
+- **虚影独立无敌帧**：彻底删除 `BallPhysicsCore.stepPhantomReplay` 两处残留 `target.setInvulnerableTime(0)`；两处 `onHitEntity + triggerPhantomImpactEffects` 用 `PhantomIFrameTracker.runWithChannel(this.getUUID(), ...)` 包裹；`PhantomIFrameTracker` 新增 `deriveSubChannel` / `ACTIVE_CHANNEL` / `runWithChannel`（嵌套安全）/ `hurtWithContext`；通道细化：近战 = 虚影 UUID、间接伤害 = `indirect` 子通道、箭 = `arrow.getUUID()`、通用弹射物 = `carrier.getUUID()`；`BallShockChain`（shock）、`BallExtraTraits.shriekHurt`（shriek，末影龙部件在上下文内保存/恢复龙本体 invul + lastHurt）、`BallThunder`（thunder）、`DripstoneShard`（dripstone）在虚影上下文下统一走独立子通道。
+- **重复 Mixin 清理**：`LivingEntityAccessorMixin` 补 `rotationcraft$setLastHurt`，`PhantomIFrameTracker` 改引用它；删除 `mixin/LivingEntityAccessor.java` 并从 `rotation_craft.mixins.json` 移除。
+- 测试：`BallWisdomHelperTest` 增 `candidatePriority`；`PhantomIFrameTrackerTest` 增 `subChannelsAndContextStack`（子通道确定性/隔离、上下文嵌套压栈恢复）；全量 195 例通过。
+
+## 1.2.3.91 —— 修复【智慧x】追踪白扣次数、失重提前失效与追踪力度不足（2026-12-22）
+
+- **锁与寻敌互斥**：`ballTickPost` 寻敌条件改为 `!isSettled() && wisdomUsesLeft > 0 && wisdomLockedTargetId == null`，已锁定目标飞行途中不再重复 `tryWisdomLock` 白扣次数。
+- **最后一次锁定不再提前失重/清锁**：删除 `wisdomUsesLeft == 0 && wisdomLockedTargetId != null` 强行清锁块；失重区间改为调用 `BallWisdomHelper.shouldDisableGravity(...)`（最后一次锁定保持失重，命中/失效释放后立刻恢复重力）。
+- **空追计时修正**：重锁冷却用局部 `interval`（速度自适应），未锁到时 `wisdomNoTargetTicks += interval`（不再按固定 10 刻虚增）。
+- **仍追踪判定**：`stillTracking` 改为 `wisdom() > 0 && (wisdomUsesLeft > 0 || wisdomLockedTargetId != null)`，防止最后一次追踪被【空气动力球】/【忠诚】半路拽回。
+- **追踪速度保底**：新增 `effectiveTrackingSpeed`（保底 max(0.85, min(1.25, physicalVelocity×0.85))，高速不压低），`lockOnto` 与 `steerLockedTarget` 统一使用；非发光目标持续追踪上限 40 → 60 刻；清理重复的 `if (better != null)` 嵌套。
+- 新增 `BallWisdomHelperTest` 的 `gravityDecision` / `trackingSpeed` 测试，全量 197 例通过。
+
+## 1.2.3.92 —— 【智慧 N】索敌新增「不处于原版无敌帧」优先级（2026-12-23）
+
+- `BallWisdomHelper` 新增 `INVULNERABLE_FRAME_THRESHOLD = 10`、`isNotInInvulnerableFrame(int)` 与实体重载（`invulnerableTime <= 10` 为可正常受伤，口径与 `LivingEntity.hurtServer` / `MobBallSpecials` 一致）。
+- `isBetterCandidate` 升级为 10 参主重载，优先级为：不处于无敌帧 > 未击中过 > 三档发光 tier > 距离更近 > 敌对优先；保留旧 8 参重载委托给 10 参（两处 notInIFrame 传 true）向后兼容。
+- 4 处目标选择/抢占统一接入 10 参：`steerToward`、`tryWisdomLock`、`findHigherTierTarget`、`steerLockedTarget` 抢占比较（已锁定目标临时进入无敌帧不会直接 `releaseLock`，避免反复解锁重锁白扣次数）。
+- `BallWisdomHelperTest` 新增 `invulnerableFrameBoundary` 与 `invulnerableFramePriorityOrder`（四档全序 + 同组 tier/距离/敌对），全量 199 例通过。
+
+### 1.2.3.92 补充 —— 隐藏逆流球与逆流流星锤（同日，版本号不变）
+
+- 创造模式三页（球 / 战斗用品 / 旋转工艺全部）不再展示 `rotation_craft:invert_ball`，战斗页也不再生成逆流流星锤变体。
+- JEI 运行期从物品列表移除逆流球；JEI 流星锤配方展示的球/产物探针排除逆流球。
+- 物品仍正常注册，仅可通过 `/give @s rotation_craft:invert_ball 1` 获取。
+
 ## 1.2.3.81 —— 青金石防自伤 debuff、破坏王保护容器、逆流迷失非踢出模式与双行彩虹描述（2026-12-19）
 
 - **青金石【魔法】防自伤**：`BallMagic` 新增 `shouldApplyVictimEffect(target, owner)` 与三参重载 `applyToVictim(level, target, owner)`（原两参保留委托）；`BallPhysicsCore` / `BallStickHelper` 命中时传入 `this.getOwner()` / `owner`，球反弹击中发射者本人不再施加负面 debuff（物理自伤照旧）。

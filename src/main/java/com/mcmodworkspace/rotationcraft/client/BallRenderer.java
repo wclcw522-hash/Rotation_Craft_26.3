@@ -219,14 +219,15 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
         // 光照兜底：state.lightCoords 在某些时机是 0（比如刚生成、区块光照还没算好），
         // 传 0 进去整颗球会全黑。0 时退回全亮，宁可亮一点也不要点不着。
         int light = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
-                BlockStateModelPart core = Ball3DModels.innerCorePart(key);
+        BlockStateModelPart core = Ball3DModels.innerCorePart(key);
+        int coreLight = Ball3DModels.isCoreEmissive(key) ? LIGHT_FULL : light;
                 if (core != null) {
                     collector.submitBlockModel(
                             poseStack,
                             net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock(),
                             java.util.List.of(core),
                             new int[] { -1 },
-                            LIGHT_FULL,
+                            coreLight,
                             net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
                             0);
                 }

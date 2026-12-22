@@ -13,4 +13,6 @@ public interface LivingEntityAccessorMixin {
 
     @Accessor("lastHurt")
     float rotationcraft$getLastHurt();
+    @Accessor("lastHurt")
+    void rotationcraft$setLastHurt(float value);
 }

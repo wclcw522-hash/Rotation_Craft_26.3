@@ -213,6 +213,14 @@ public class RotationCraftJeiPlugin implements IModPlugin {
                 // JEI 版本差异导致口子对不上时安静跳过 —— 顶多是列表里多一个条目，不影响游戏
             }
         }
+        // 逆流球隐藏：JEI 物品列表里不显示，仅可通过 /give 指令获取
+        try {
+            runtime.getIngredientManager().removeIngredientsAtRuntime(
+                    mezz.jei.api.constants.VanillaTypes.ITEM_STACK,
+                    java.util.List.of(new ItemStack(ModItems.INVERT_BALL.get())));
+        } catch (Throwable ignored) {
+            // JEI 版本差异导致口子对不上时安静跳过
+        }
 
         // 把 runtime 交给「focus 转发器」—— 它要借 JEI 自己的查询接口去查内部球的配方
         ClusterFocusForwarder.bind(runtime);
@@ -423,6 +431,9 @@ public class RotationCraftJeiPlugin implements IModPlugin {
     private static List<ItemStack> flailBallProbes() {
         List<ItemStack> out = new ArrayList<>();
         for (net.minecraft.world.item.Item item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
+            if (item == ModItems.INVERT_BALL.get()) {
+                continue;
+            }
             ItemStack probe = new ItemStack(item);
             if (!probe.isEmpty() && FlailItem.canBecomeFlail(probe)) {
                 out.add(probe);

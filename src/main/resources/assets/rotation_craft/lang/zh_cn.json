@@ -263,9 +263,9 @@
   "tooltip.rotation_craft.pouch.pickup_title_off": "拾取优先入袋：关闭",
   "item.rotation_craft.invert_ball": "逆流球",
   "item.rotation_craft.invert_anchor": "时空锚",
-  "tooltip.rotation_craft.entry.invert": "【逆流】",
-  "tooltip.rotation_craft.desc.invert": "倒流时间",
-  "tooltip.rotation_craft.desc.invert.warning": "你只有%1$s秒时间",
+  "tooltip.rotation_craft.entry.invert": "【逆流】进入逆流时间",
+  "tooltip.rotation_craft.entry.invert.warning": "%1$s秒之后时空将会错乱",
+  
   "entity.rotation_craft.time_phantom": "时空虚影",
   "message.rotation_craft.lost": "你已迷失",
   "message.rotation_craft.lost_broadcast": "%s 迷失在时空里",

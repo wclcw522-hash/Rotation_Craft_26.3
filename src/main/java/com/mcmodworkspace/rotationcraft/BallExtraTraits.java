@@ -1049,23 +1049,39 @@ public final class BallExtraTraits {
             //    另：`EnderDragon.canBeAffected` 恒为 false，龙本来就免疫一切药水效果，
             //    落点那套 debuff 对龙自然无效，不需要额外处理（作者 2026-10-17 指出）。
             final Vec3 velocityBefore = dragon.getDeltaMovement();
-            for (net.neoforged.neoforge.entity.PartEntity<?> part : dragon.getParts()) {
-                if (part instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart dragonPart) {
-                    dragonPart.setInvulnerableTime(0);
-                    boolean hurt = dragonPart.hurtServer(level, source, amount);
-                    dragonPart.setInvulnerableTime(0);
-                    if (hurt) {
-                        dragon.setDeltaMovement(velocityBefore);   // 抹掉受伤自带的击退
-                        return;
+            boolean inPhantomChannel = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel();
+            int savedDragonInvul = dragon.getInvulnerableTime();
+            float savedDragonLastHurt = ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) dragon)
+                    .rotationcraft$getLastHurt();
+            try {
+                for (net.neoforged.neoforge.entity.PartEntity<?> part : dragon.getParts()) {
+                    if (part instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart dragonPart) {
+                        boolean hurt;
+                        dragonPart.setInvulnerableTime(0);                         hurt = dragonPart.hurtServer(level, source, amount);                         dragonPart.setInvulnerableTime(0);
+                        if (hurt) {
+                            dragon.setDeltaMovement(velocityBefore);   // 抹掉受伤自带的击退
+                            return;
+                        }
                     }
+                }
+            } finally {
+                if (inPhantomChannel) {
+                    dragon.setInvulnerableTime(savedDragonInvul);
+                    ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) dragon)
+                            .rotationcraft$setLastHurt(savedDragonLastHurt);
                 }
             }
             dragon.setDeltaMovement(velocityBefore);
             return;
         }
-        living.setInvulnerableTime(0);
-        living.hurtServer(level, source, amount);
-        living.setInvulnerableTime(0);
+        if (com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel()) {
+            com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                    .hurtWithContext(level, living, "shriek", source, amount);
+        } else {
+            living.setInvulnerableTime(0);
+            living.hurtServer(level, source, amount);
+            living.setInvulnerableTime(0);
+        }
     }
     private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level, boolean armorPiercing) {
         if (armorPiercing) {

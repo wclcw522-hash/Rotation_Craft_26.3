@@ -739,6 +739,7 @@ public class FlailHeadEntity extends BallProjectile {
      * @param velocityMultiplier 蓄力倍率（来自 {@code BallCharge.velocityMultiplier}）
      */
     public void launch(net.minecraft.world.entity.LivingEntity shooter, float velocityMultiplier) {
+        this.wisdomHitTargets.clear();
         this.setStage(Stage.FLYING);
         this.setNoGravity(false);
 

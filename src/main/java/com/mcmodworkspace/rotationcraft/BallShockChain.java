@@ -133,11 +133,17 @@ public final class BallShockChain {
             //    原版 hurtServer 会因为 invulnerableTime 还在而直接返回 false，
             //    表现出来就是「A→B→A 的第二次完全没伤害」。
             //    这里临时清零、失败时还原（与 DripstoneShard 同一套写法）。
-            int savedInvul = next.getInvulnerableTime();
-            next.setInvulnerableTime(0);
-            boolean didHurt = next.hurtServer(level, src, nextDamage);
-            if (!didHurt) {
-                next.setInvulnerableTime(savedInvul);
+            boolean didHurt;
+            if (com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel()) {
+                didHurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                        .hurtWithContext(level, next, "shock", src, nextDamage);
+            } else {
+                int savedInvul = next.getInvulnerableTime();
+                next.setInvulnerableTime(0);
+                didHurt = next.hurtServer(level, src, nextDamage);
+                if (!didHurt) {
+                    next.setInvulnerableTime(savedInvul);
+                }
             }
 
             hitIds.add(next.getUUID());

@@ -54,6 +54,9 @@ public final class ModCreativeTabs {
                                 .listElements()
                                 .filter(holder -> holder.is(ModTags.Items.BALLS))
                                 .forEach(holder -> {
+                                    if (holder.value() == ModItems.INVERT_BALL.get()) {
+                                        return;
+                                    }
                                     ItemStack flail = FlailItem.of(new ItemStack(holder.value()));
                                     if (!flail.isEmpty()) {
                                         output.accept(flail);
@@ -71,7 +74,8 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> parameters.holders()
                             .lookupOrThrow(Registries.ITEM)
                             .listElements()
-                            .filter(holder -> holder.is(ModTags.Items.BALLS))
+                            .filter(holder -> holder.is(ModTags.Items.BALLS)
+                                    && holder.value() != ModItems.INVERT_BALL.get())
                             .forEach(holder -> output.accept(holder.value())))
                     .build());
 
@@ -112,7 +116,8 @@ public final class ModCreativeTabs {
                         parameters.holders()
                                 .lookupOrThrow(Registries.ITEM)
                                 .listElements()
-                                .filter(holder -> holder.is(ModTags.Items.BALLS))
+                                .filter(holder -> holder.is(ModTags.Items.BALLS)
+                                        && holder.value() != ModItems.INVERT_BALL.get())
                                 .forEach(holder -> output.accept(holder.value()));
 
                         // 再把本模组其余物品补上（收纳袋、碎石……）。
@@ -124,7 +129,8 @@ public final class ModCreativeTabs {
                             }
                             if (item == ModItems.BALL_CLUSTER.get()
                                     || item == ModItems.BALL_HALF.get()
-                                    || item == ModItems.BALL_QUARTER.get()) {
+                                    || item == ModItems.BALL_QUARTER.get()
+                                    || item == ModItems.INVERT_BALL.get()) {
                                 return;
                             }
 

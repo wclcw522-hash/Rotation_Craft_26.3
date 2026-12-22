@@ -65,4 +65,36 @@ class BallTooltipTest {
         assertEquals("line2", multi.details().get(1).getString());
         assertFalse(multi.details().isEmpty());
     }
+    @Test
+    @DisplayName("Entry 常显附加行：extraLines 独立于 details，旧工厂默认空")
+    void entryExtraLines() {
+        Component text = Component.literal("【逆流】进入逆流时间");
+        Component warning = BallTooltip.rainbowText("7秒之后时空将会错乱", 0L);
+        BallTooltip.Entry e = BallTooltip.Entry.of(text, BallTooltip.Kind.TRAIT, List.of(warning), List.of());
+        assertEquals(1, e.extraLines().size());
+        assertTrue(e.details().isEmpty());
+        assertNull(e.detail());
+        assertEquals("7秒之后时空将会错乱", e.extraLines().get(0).getString());
+        BallTooltip.Entry legacy = BallTooltip.Entry.of(text, BallTooltip.Kind.TRAIT);
+        assertTrue(legacy.extraLines().isEmpty());
+        assertTrue(legacy.details().isEmpty());
+        // 径向菜单只取【逆流】名字段
+        assertEquals("【逆流】", BallTooltip.nameOf(text));
+    }
+    @Test
+    @DisplayName("renderLines：常显附加行不按 Shift 也输出，说明行仅 Shift 缩进输出")
+    void renderLinesOrder() {
+        Component text = Component.literal("【逆流】进入逆流时间");
+        Component extra = BallTooltip.rainbowText("7秒之后时空将会错乱", 0L);
+        Component detail = Component.literal("说明");
+        BallTooltip.Entry e = BallTooltip.Entry.of(text, BallTooltip.Kind.TRAIT,
+                List.of(extra), List.of(detail));
+        List<Component> noShift = BallTooltip.renderLines(e, false);
+        assertEquals(2, noShift.size());
+        assertEquals("【逆流】进入逆流时间", noShift.get(0).getString());
+        assertEquals("7秒之后时空将会错乱", noShift.get(1).getString());
+        List<Component> withShift = BallTooltip.renderLines(e, true);
+        assertEquals(3, withShift.size());
+        assertEquals("  说明", withShift.get(2).getString());
+    }
 }

@@ -512,9 +512,9 @@ public class TimePhantomEntity extends Entity {
         if (best == null) {
             return;
         }
-        best.setInvulnerableTime(0);
         Vec3 preVel = best.getDeltaMovement();
-        boolean hurt = best.hurtServer(level, src, dmg);
+        boolean hurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                .hurtWithIndependentIFrames(level, best, this.getUUID(), src, dmg);
         if (!hurt) {
             return;
         }
@@ -590,9 +590,9 @@ public class TimePhantomEntity extends Entity {
                 ? new DamageSource(a.damageTypeHolder, this, owner != null ? owner : this)
                 : level.damageSources().generic();
         float dmg = TimeInvertLogic.phantomMeleeDamage(a.damage, 1.0F);
-        target.setInvulnerableTime(0);
         Vec3 preVel = target.getDeltaMovement();
-        boolean hurt = target.hurtServer(level, src, dmg);
+        boolean hurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                .hurtWithIndependentIFrames(level, target, com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.deriveSubChannel(this.getUUID(), "indirect"), src, dmg);
         if (!hurt) {
             return;
         }
@@ -833,7 +833,6 @@ public class TimePhantomEntity extends Entity {
                                float dmg,
                                net.minecraft.core.Holder<net.minecraft.world.damagesource.DamageType> type,
                                ServerPlayer ownerPlayer, boolean backstab, Vec3 delta) {
-        target.setInvulnerableTime(0);
         Vec3 preVel = target.getDeltaMovement();
         int preHurt = target.hurtTime;
         DamageSource src;
@@ -842,7 +841,8 @@ public class TimePhantomEntity extends Entity {
         } else {
             src = level.damageSources().arrow(arrow, ownerPlayer != null ? ownerPlayer : arrow);
         }
-        target.hurtServer(level, src, dmg);
+        com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                .hurtWithIndependentIFrames(level, target, arrow.getUUID(), src, dmg);
         if (backstab && target.isAlive() && !target.isRemoved()
                 && (target.hurtTime > preHurt || !target.getDeltaMovement().equals(preVel))) {
             double sign = TimeInvertLogic.knockbackDirectionSign(true);
@@ -884,7 +884,7 @@ public class TimePhantomEntity extends Entity {
                     continue;
                 }
                 hitTargetsThisStep.add(target.getUUID());
-                applyGenericHit(level, target, h.damage, h.damageType, backstab, delta);
+                applyGenericHit(level, target, h.damage, h.damageType, backstab, delta, carrier.getUUID());
             }
         }
         if (tickImpacts != null) {
@@ -917,22 +917,22 @@ public class TimePhantomEntity extends Entity {
                     continue;
                 }
                 cd.put(target.getId(), carrier.tickCount + 10);
-                applyGenericHit(level, target, p.recordedMaxDamage, null, backstab, delta);
+                applyGenericHit(level, target, p.recordedMaxDamage, null, backstab, delta, carrier.getUUID());
             }
         }
     }
     private void applyGenericHit(ServerLevel level, LivingEntity target, float dmg,
-                                 net.minecraft.core.Holder<net.minecraft.world.damagesource.DamageType> type,
-                                 boolean backstab, Vec3 delta) {
+            net.minecraft.core.Holder<net.minecraft.world.damagesource.DamageType> type,
+            boolean backstab, Vec3 delta, java.util.UUID carrierId) {
         ServerPlayer ownerPlayer = this.ownerId == null ? null
                 : level.getServer().getPlayerList().getPlayer(this.ownerId);
         DamageSource src = type != null
                 ? new DamageSource(type, this, ownerPlayer != null ? ownerPlayer : this)
                 : level.damageSources().thrown(this, ownerPlayer != null ? ownerPlayer : this);
-        target.setInvulnerableTime(0);
         Vec3 preVel = target.getDeltaMovement();
         int preHurt = target.hurtTime;
-        target.hurtServer(level, src, TimeInvertLogic.phantomMeleeDamage(dmg, 1.0F));
+        com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                .hurtWithIndependentIFrames(level, target, carrierId, src, TimeInvertLogic.phantomMeleeDamage(dmg, 1.0F));
         if (backstab && target.isAlive() && !target.isRemoved()
                 && (target.hurtTime > preHurt || !target.getDeltaMovement().equals(preVel))) {
             double sign = TimeInvertLogic.knockbackDirectionSign(true);

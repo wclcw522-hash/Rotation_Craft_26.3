@@ -1,5 +1,7 @@
 package com.mcmodworkspace.rotationcraft.entity;
 
+import com.mcmodworkspace.rotationcraft.BallHostility;
+
 import com.mcmodworkspace.rotationcraft.BallIlluminate;
 import com.mcmodworkspace.rotationcraft.Config;
 import com.mcmodworkspace.rotationcraft.ModAdvancements;
@@ -37,6 +39,52 @@ public final class BallWisdomHelper {
     }
 
     /** 这颗球是否带【智慧】词条（供 {@code BallExtraTraits} 判断「尖啸至少要拐几段」） */
+
+    /**
+     * 统一候选目标优先级：未击中过 > 三档发光 tier > 距离更近 > 敌对生物优先。
+     */
+    /** 原版 LivingEntity.hurtServer 仅在 invulnerableTime > 10 时拦截伤害（20→11 为无敌帧，<=10 可正常受伤） */
+    public static final int INVULNERABLE_FRAME_THRESHOLD = 10;
+
+    /** 候选目标当前是否不处于原版无敌帧 */
+    public static boolean isNotInInvulnerableFrame(int invulnerableTime) {
+        return invulnerableTime <= INVULNERABLE_FRAME_THRESHOLD;
+    }
+
+    static boolean isNotInInvulnerableFrame(LivingEntity entity) {
+        return entity != null && isNotInInvulnerableFrame(entity.getInvulnerableTime());
+    }
+
+    /**
+     * 统一候选目标优先级：不处于无敌帧 > 未击中过 > 三档发光 tier > 距离更近 > 敌对生物优先。
+     */
+    public static boolean isBetterCandidate(
+            boolean candidateNotInIFrame, boolean candidateUnhit, int candidateTier, double candidateDistance, boolean candidateHostile,
+            boolean bestNotInIFrame, boolean bestUnhit, int bestTier, double bestDistance, boolean bestHostile) {
+        if (candidateNotInIFrame != bestNotInIFrame) {
+            return candidateNotInIFrame;
+        }
+        if (candidateUnhit != bestUnhit) {
+            return candidateUnhit;
+        }
+        if (candidateTier != bestTier) {
+            return candidateTier > bestTier;
+        }
+        if (candidateDistance != bestDistance) {
+            return candidateDistance < bestDistance;
+        }
+        return candidateHostile && !bestHostile;
+    }
+
+    /** 旧 8 参重载（向后兼容）：默认双方都不处于无敌帧 */
+    public static boolean isBetterCandidate(
+            boolean candidateUnhit, int candidateTier, double candidateDistance, boolean candidateHostile,
+            boolean bestUnhit, int bestTier, double bestDistance, boolean bestHostile) {
+        return isBetterCandidate(
+                true, candidateUnhit, candidateTier, candidateDistance, candidateHostile,
+                true, bestUnhit, bestTier, bestDistance, bestHostile);
+    }
+
     static boolean hasWisdom(BallPhysicsCore ball) {
         return ball.profile().wisdom() > 0;
     }
@@ -99,11 +147,9 @@ public final class BallWisdomHelper {
                 continue;
             }
             int tier = targetTier(candidate);
-            boolean better = tier > bestTier
-                    || (tier == bestTier && (distance < bestDistance
-                            || (distance == bestDistance
-                                    && candidate instanceof Enemy
-                                    && !(best instanceof Enemy))));
+            boolean better = best == null || isBetterCandidate(
+                    isNotInInvulnerableFrame(candidate), !ball.hasWisdomHit(candidate), tier, distance, BallHostility.isHostile(candidate),
+                    isNotInInvulnerableFrame(best), !ball.hasWisdomHit(best), bestTier, bestDistance, BallHostility.isHostile(best));
             if (better) {
                 bestTier = tier;
                 bestDistance = distance;
@@ -131,6 +177,48 @@ public final class BallWisdomHelper {
      * <p>锁定后<b>保留当前速度大小、只换方向</b> —— 球飞得快的还是快，
      * 不会因为锁定突然减速或加速。</p>
      */
+    /** 速度自适应重锁间隔：低速保持配置值；高速按 (半径*0.4)/速度 缩短并夹在 [1, 配置值] */
+    public static int effectiveRelockInterval(double speed, int configuredInterval, double wisdomRadius) {
+        int configured = Math.max(1, configuredInterval);
+        if (speed <= 0.6D || wisdomRadius <= 0.0D) {
+            return configured;
+        }
+        int scaled = (int) Math.floor((wisdomRadius * 0.4D) / speed);
+        if (scaled < 1) {
+            return 1;
+        }
+        return Math.min(scaled, configured);
+    }
+
+    /** 点 p 到线段 [segStart, segEnd] 的最短距离平方（两端点重合时退化为点距平方） */
+    public static double pointToSegmentDistanceSqr(Vec3 p, Vec3 segStart, Vec3 segEnd) {
+        if (p == null || segStart == null || segEnd == null) {
+            return Double.MAX_VALUE;
+        }
+        double abx = segEnd.x - segStart.x;
+        double aby = segEnd.y - segStart.y;
+        double abz = segEnd.z - segStart.z;
+        double denom = abx * abx + aby * aby + abz * abz;
+        if (denom < 1.0E-12D) {
+            return p.distanceToSqr(segStart);
+        }
+        double t = ((p.x - segStart.x) * abx + (p.y - segStart.y) * aby + (p.z - segStart.z) * abz) / denom;
+        t = Math.max(0.0D, Math.min(1.0D, t));
+        double cx = segStart.x + abx * t;
+        double cy = segStart.y + aby * t;
+        double cz = segStart.z + abz * t;
+        double dx = p.x - cx;
+        double dy = p.y - cy;
+        double dz = p.z - cz;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    /** 已锁定目标在高速飞行/反弹折返期间的追踪保持距离（受上限封顶） */
+    public static double effectiveChaseRange(double wisdomRadius, double speed) {
+        return Math.min(Math.max(64.0D, wisdomRadius * 2.0D),
+                Math.max(wisdomRadius * 1.5D, wisdomRadius + Math.max(0.0D, speed) * 3.0D));
+    }
+
     static void tryWisdomLock(BallPhysicsCore ball) {
         // 不再有「只在前 40 刻搜索」的硬窗口 —— 只靠上面的重锁间隔限流，
         // 否则球飞过 2 秒后就永远不再识别新目标。
@@ -165,10 +253,15 @@ public final class BallWisdomHelper {
         // `distance < bestDistance` 保证 —— bestDistance 的初值就是 WISDOM_RADIUS，
         // 所以超出半径的候选即使进了循环也选不中。这里保持原写法，
         // 只是把这条隐含约束写在注释里，免得以后有人以为它是立方体范围。
-        AABB box = ball.getBoundingBox().inflate(Config.wisdomRadius());
+        Vec3 segStart = ball.tickTickStartPos != null ? ball.tickTickStartPos : ball.position();
+        Vec3 segEnd = ball.position();
+        AABB box = new AABB(segStart, segEnd).inflate(Config.wisdomRadius());
         double wisdomRangeSqr = Config.wisdomRadius() * Config.wisdomRadius();
 
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
+            if (ball.isInEntityRehitCooldown(candidate)) {
+                continue;
+            }
                         if (candidate.level() != ball.level()
                     || !(ball.level() instanceof net.minecraft.server.level.ServerLevel guardLevel)
                     || !guardLevel.isLoaded(candidate.blockPosition())
@@ -186,7 +279,11 @@ public final class BallWisdomHelper {
                 continue;
             }
             // 显式判一次距离，和 bestDistance 那道门槛同义，读起来更直白
-            if (candidate.getBoundingBox().distanceToSqr(ball.position()) > wisdomRangeSqr) {
+            // 线段距离扫描：高速球单刻位移大，仅用终点距离会直接跨过目标附近
+            double segDistSqr = pointToSegmentDistanceSqr(
+                    candidate.getBoundingBox().getCenter(), segStart, segEnd);
+            if (segDistSqr > wisdomRangeSqr
+                    && candidate.getBoundingBox().distanceToSqr(ball.position()) > wisdomRangeSqr) {
                 continue;
             }
             if (!clearPathTo(ball, level, candidate)) {
@@ -195,11 +292,9 @@ public final class BallWisdomHelper {
             double distance = ball.position().distanceTo(candidate.position());
             // 档位严格优先；同档才比距离；同档同距时原生 Enemy 优先
             int tier = targetTier(candidate);
-            boolean better = tier > bestTier
-                    || (tier == bestTier && (distance < bestDistance
-                            || (distance == bestDistance
-                                    && candidate instanceof Enemy
-                                    && !(best instanceof Enemy))));
+            boolean better = best == null || isBetterCandidate(
+                    isNotInInvulnerableFrame(candidate), !ball.hasWisdomHit(candidate), tier, distance, BallHostility.isHostile(candidate),
+                    isNotInInvulnerableFrame(best), !ball.hasWisdomHit(best), bestTier, bestDistance, BallHostility.isHostile(best));
             if (better) {
                 bestTier = tier;
                 bestDistance = distance;
@@ -243,8 +338,27 @@ public final class BallWisdomHelper {
      * <p>⚠️ 注意这里与 {@link #canSeek} 的差别：这里问的是「<b>正在追踪中</b>」，
      * 而「未初始化（-1）」并不算在追踪（球刚出手、还没走过 tick），所以仍然要求 {@code > 0}。</p>
      */
+
+    /** 失重判定：锁定中(含最后一次)保持无重力；释放后 uses==0 立刻恢复重力 */
+    public static boolean shouldDisableGravity(
+            boolean hasActiveLock, boolean targetGlowing,
+            int usesLeft, int maxUses, boolean glowChasing,
+            int noTargetTicks, int giveUpTicks) {
+        boolean tracked = hasActiveLock || targetGlowing || usesLeft < maxUses;
+        boolean stillHunting = hasActiveLock || glowChasing || noTargetTicks < giveUpTicks;
+        return tracked && (usesLeft > 0 || hasActiveLock) && stillHunting;
+    }
+
+    /** 追踪速度保底：低速反弹后自动拉升至 [0.85, 1.25]，高速球不被压低 */
+    public static double effectiveTrackingSpeed(double currentSpeed, double basePhysicalVelocity) {
+        double minTrackSpeed = Math.max(0.85D,
+                Math.min(1.25D, Math.max(0.0D, basePhysicalVelocity) * 0.85D));
+        return Math.max(currentSpeed, minTrackSpeed);
+    }
+
     static boolean stillTracking(BallPhysicsCore ball) {
-        return ball.profile().wisdom() > 0 && ball.wisdomUsesLeft > 0;
+        return ball.profile().wisdom() > 0
+                && (ball.wisdomUsesLeft > 0 || ball.wisdomLockedTargetId != null);
     }
 
     /**
@@ -284,6 +398,9 @@ public final class BallWisdomHelper {
         // ===== 发光目标的两条特殊待遇（作者 2026-11-27）=====
         boolean glowing = isGlowing(target);
         ball.wisdomTargetGlowing = glowing;
+        ball.wisdomLockedTargetId = target.getUUID();
+        ball.wisdomLockedTicks = 0;
+        ball.wisdomLockedBlockedTicks = 0;
         if (glowing) {
             // ⚠️ 只在**换成另一个目标**时重置计时 —— 同一个目标反复重锁必须保持累计，
             //    否则 400 刻的硬上限永远触发不到（那就是「咬住不放」）。
@@ -325,8 +442,124 @@ public final class BallWisdomHelper {
         //    作者 2026-10-09 明确：智慧就该是「反弹之后保留速度、无视重力、让球自己飞」——
         //    球在追踪期间本来就不吃重力（见 tick 里的三段式），它会自然保持高度飞过去。
         //    我之前加的上抬分量反而是「直接往天上飞」的元凶，已删除。
-        double speed = Math.max(0.6, ball.getDeltaMovement().length());
+        double speed = effectiveTrackingSpeed(ball.getDeltaMovement().length(), ball.profile().physicalVelocity());
         ball.setDeltaMovement(direction.normalize().scale(speed));
+        ball.needsSync = true;
+    }
+
+    /** 每刻对已锁定目标的持续制导（绝不重复扣 wisdomUsesLeft） */
+    static void steerLockedTarget(BallPhysicsCore ball, ServerLevel level) {
+        java.util.UUID lockedId = ball.wisdomLockedTargetId;
+        if (lockedId == null) {
+            return;
+        }
+        Entity e = level.getEntity(lockedId);
+        if (!(e instanceof LivingEntity target)) {
+            releaseLock(ball);
+            return;
+        }
+        if (!target.isAlive() || target.isSpectator() || target.level() != ball.level()
+                || !level.isLoaded(target.blockPosition())
+                || ball.isInEntityRehitCooldown(target) || !isTarget(ball, target)) {
+            releaseLock(ball);
+            return;
+        }
+        ball.wisdomLockedTicks++;
+        double speed = effectiveTrackingSpeed(ball.getDeltaMovement().length(), ball.profile().physicalVelocity());
+        double dist = target.position().distanceTo(ball.position());
+        if (isGlowing(target) || ball.wisdomTargetGlowing) {
+            if (ball.wisdomGlowChaseTicks > Config.wisdomGlowChaseMaxTicks()) {
+                releaseLock(ball);
+                return;
+            }
+        } else {
+            if (ball.wisdomLockedTicks > 60
+                    || dist > effectiveChaseRange(Config.wisdomRadius(), speed)) {
+                releaseLock(ball);
+                return;
+            }
+        }
+        if (!clearPathTo(ball, level, target)) {
+            if (++ball.wisdomLockedBlockedTicks > 4) {
+                releaseLock(ball);
+                return;
+            }
+        } else {
+            ball.wisdomLockedBlockedTicks = 0;
+        }
+        double leadFactor = Math.min(1.0D, (dist / Math.max(0.6D, speed)) * 0.35D);
+        Vec3 aim = target.position().add(0.0D, target.getBbHeight() * 0.8D, 0.0D)
+                .add(target.getDeltaMovement().scale(leadFactor));
+        Vec3 direction = aim.subtract(ball.position());
+        if (direction.lengthSqr() > 1.0E-6D) {
+            ball.setDeltaMovement(direction.normalize().scale(speed));
+            ball.needsSync = true;
+        }
+        ball.wisdomNoTargetTicks = 0;
+        // 普通目标：按自适应间隔检查是否有更高档发光目标抢占
+        if (targetTier(target) == 0) {
+            int interval = effectiveRelockInterval(speed, Config.wisdomRelockInterval(), Config.wisdomRadius());
+            if (ball.wisdomLockedTicks % interval == 0) {
+                LivingEntity better = findHigherTierTarget(ball, level);
+            if (better != null && isBetterCandidate(
+                    isNotInInvulnerableFrame(better), !ball.hasWisdomHit(better), targetTier(better),
+                    ball.position().distanceTo(better.position()), BallHostility.isHostile(better),
+                    isNotInInvulnerableFrame(target), !ball.hasWisdomHit(target), targetTier(target),
+                    dist, BallHostility.isHostile(target))) {
+                lockOnto(ball, better);
+            }
+            }
+        }
+    }
+
+    private static void releaseLock(BallPhysicsCore ball) {
+        ball.wisdomLockedTargetId = null;
+        ball.wisdomLockedTicks = 0;
+        ball.wisdomLockedBlockedTicks = 0;
+    }
+
+    /** 是否存在 tier>0 的发光目标可供抢占 */
+    private static LivingEntity findHigherTierTarget(BallPhysicsCore ball, ServerLevel level) {
+        Vec3 start = ball.tickTickStartPos != null ? ball.tickTickStartPos : ball.position();
+        Vec3 end = ball.position();
+        AABB box = new AABB(start, end).inflate(Config.wisdomRadius());
+        double rangeSqr = Config.wisdomRadius() * Config.wisdomRadius();
+        LivingEntity best = null;
+        int bestTier = 0;
+        double bestDist = Double.MAX_VALUE;
+        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
+            if (candidate == ball.getOwner() || candidate == ball.getVehicle()
+                    || !candidate.isAlive() || candidate.isSpectator()
+                    || ball.isInEntityRehitCooldown(candidate) || !isTarget(ball, candidate)) {
+                continue;
+            }
+            int tier = targetTier(candidate);
+            if (tier <= 0) {
+                continue;
+            }
+            if (candidate.level() != ball.level()
+                    || !level.isLoaded(candidate.blockPosition())) {
+                continue;
+            }
+            double d = pointToSegmentDistanceSqr(candidate.getBoundingBox().getCenter(), start, end);
+            if (d > rangeSqr
+                    && candidate.getBoundingBox().distanceToSqr(ball.position()) > rangeSqr) {
+                continue;
+            }
+            if (!clearPathTo(ball, level, candidate)) {
+                continue;
+            }
+            double dist = ball.position().distanceTo(candidate.position());
+            boolean better = best == null || isBetterCandidate(
+                    isNotInInvulnerableFrame(candidate), !ball.hasWisdomHit(candidate), tier, dist, BallHostility.isHostile(candidate),
+                    isNotInInvulnerableFrame(best), !ball.hasWisdomHit(best), bestTier, bestDist, BallHostility.isHostile(best));
+            if (better) {
+                bestTier = tier;
+                bestDist = dist;
+                best = candidate;
+            }
+        }
+        return best;
     }
 
     /**
@@ -343,8 +576,8 @@ public final class BallWisdomHelper {
      * <p>没有发射者时按「玩家阵营」算 —— 无主之球不该误伤村民与动物。</p>
      */
     public static boolean isSameSide(Entity owner, LivingEntity target) {
-        boolean ownerHostile = owner instanceof Enemy;
-        boolean targetHostile = target instanceof Enemy;
+        boolean ownerHostile = BallHostility.isHostile(owner);
+        boolean targetHostile = BallHostility.isHostile(target);
         return ownerHostile == targetHostile;
     }
 
@@ -372,7 +605,7 @@ public final class BallWisdomHelper {
         if (entity instanceof net.minecraft.world.entity.animal.golem.CopperGolem) {
             return false;
         }
-        if (entity instanceof Enemy) {
+        if (BallHostility.isHostile(entity)) {
             return true;
         }
         if (entity instanceof Player) {

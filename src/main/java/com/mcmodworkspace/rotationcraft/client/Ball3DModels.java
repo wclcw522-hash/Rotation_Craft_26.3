@@ -82,8 +82,10 @@ public final class Ball3DModels {
      */
     private static final Map<String, StandaloneModelKey<BlockStateModelPart>> QUADRANT_MODELS = new HashMap<>();
 
-    private static final StandaloneModelKey<BlockStateModelPart> INVERT_CORE =
-            new StandaloneModelKey<>(() -> "rotation_craft:ball3d_invert_core");
+    private static final Set<String> CORE_KEYS = Set.of("invert", "preserve", "tidal", "echo", "talisman");
+    private static final Set<String> TRANSLUCENT_KEYS = Set.of("invert", "preserve", "tidal");
+    private static final Set<String> EMISSIVE_CORE_KEYS = Set.of("invert", "tidal", "echo");
+    private static final Map<String, StandaloneModelKey<BlockStateModelPart>> CORE_MODELS = new HashMap<>();
     private static final Map<String, StandaloneModelKey<BlockStateModelPart>> MODELS = new HashMap<>();
     private static final Map<String, Identifier> TEXTURES = new HashMap<>();
 
@@ -94,6 +96,9 @@ public final class Ball3DModels {
             // standalone 模型用 simpleModelWrapper 烘焙时绑的是方块图集，
             // 引用 item 图集里的贴图会被直接拒收（日志：Rejecting block model ... outside of supported atlas）。
             TEXTURES.put(k, Identifier.fromNamespaceAndPath("rotation_craft", "block/ball3d/" + k));
+        }
+        for (String k : CORE_KEYS) {
+            CORE_MODELS.put(k, new StandaloneModelKey<>(() -> "rotation_craft:ball3d_" + k + "_core"));
         }
         // 象限模型：ball3d_<key>_q<1..4>，几何由脚本从整球裁出来
         for (String k : KEYS) {
@@ -122,8 +127,10 @@ public final class Ball3DModels {
             event.register(MODELS.get(k), SimpleUnbakedStandaloneModel.simpleModelWrapper(
                     Identifier.fromNamespaceAndPath("rotation_craft", "item/ball3d_" + k)));
         }
-        event.register(INVERT_CORE, SimpleUnbakedStandaloneModel.simpleModelWrapper(
-                Identifier.fromNamespaceAndPath("rotation_craft", "item/ball3d_invert_core")));
+        for (String k : CORE_KEYS) {
+            event.register(CORE_MODELS.get(k), SimpleUnbakedStandaloneModel.simpleModelWrapper(
+                    Identifier.fromNamespaceAndPath("rotation_craft", "item/ball3d_" + k + "_core")));
+        }
         // 象限模型（组合球用）：ball3d_<key>_q<1..4>
         for (String k : KEYS) {
             for (int q = 1; q <= 4; q++) {
@@ -164,17 +171,23 @@ public final class Ball3DModels {
                 : net.minecraft.client.renderer.rendertype.RenderTypes.cutoutMovingBlock();
     }
 
-    /** 逆流球的中心立体沙漏内芯模型；非逆流 key 返回 null */
+    /** 该球的内芯 3D 模型（invert / preserve / tidal / echo / talisman）；其余 key 返回 null */
     public static BlockStateModelPart innerCorePart(String key) {
-        if ("invert".equals(key)) {
-            return Minecraft.getInstance().getModelManager().getStandaloneModel(INVERT_CORE);
+        StandaloneModelKey<BlockStateModelPart> k = CORE_MODELS.get(key);
+        if (k == null) {
+            return null;
         }
-        return null;
+        return Minecraft.getInstance().getModelManager().getStandaloneModel(k);
     }
 
     /** 是否半透明外壳模型（决定 RenderType 与组合球两趟提交顺序） */
     public static boolean isTranslucentKey(String key) {
-        return "invert".equals(key);
+        return TRANSLUCENT_KEYS.contains(key);
+    }
+
+    /** 内芯是否走全亮（invert / tidal / echo）；preserve / talisman 跟随环境光 */
+    public static boolean isCoreEmissive(String key) {
+        return EMISSIVE_CORE_KEYS.contains(key);
     }
 
 
