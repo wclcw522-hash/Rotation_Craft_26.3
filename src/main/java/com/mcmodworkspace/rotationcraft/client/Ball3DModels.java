@@ -58,8 +58,7 @@ public final class Ball3DModels {
             "copper", "hollow_copper", "redstone", "diamond", "lapis", "tidal",
             "emerald", "dripstone", "preserve", "talisman", "echo", "ice",
             // 原版球（作者 2026-12-06）：粘液球与末影珍珠也有 3D 模型了
-            "slime", "ender_pearl", "invert"
-    };
+            "slime", "ender_pearl", "invert", "hellfire", "magic_quartz", "netherite", "basalt", "glowstone"};
 
     /** 这三个用的是单独生成的「填满版」贴图（在 textures/item/ball3d/ 下），不是原版球图标 */
     private static final Set<String> SPECIAL_TEX = Set.of("tidal", "preserve", "talisman");

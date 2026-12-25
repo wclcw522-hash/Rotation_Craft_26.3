@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "minecraft:basalt"
+  },
+  "pattern": [
+    " B ",
+    "BBB",
+    " B "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotation_craft:basalt_ball"
+  },
+  "show_notification": false
+}

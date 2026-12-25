@@ -44,7 +44,12 @@ public class BallItem extends Item {
     }
 
     @Override
-    public int getMaxStackSize(ItemStack stack) {
+public boolean isFoil(ItemStack stack) {
+    return BallEvocation.isEnchantedBookMode(stack) || super.isFoil(stack);
+}
+
+@Override
+public int getMaxStackSize(ItemStack stack) {
         if (BallBehavior.profileFor(stack).hasFlag(BallBehavior.BallProfile.FLAG_INVERT)) {
             return 1;
         }
@@ -197,8 +202,12 @@ public class BallItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
                                 Consumer<Component> tooltip, TooltipFlag flag) {
-        appendBallTooltip(stack, tooltip);
+    if (BallEvocation.isEnchantedBookMode(stack)) {
+        BallEvocation.appendBookTooltip(stack, tooltip);
+        return;
     }
+    appendBallTooltip(stack, tooltip);
+}
 
     /**
      * <b>把球的词条写进 tooltip</b> —— 抽成 {@code public static} 是为了让
@@ -221,7 +230,11 @@ public class BallItem extends Item {
      * @param tooltip 接收 tooltip 行的消费者
      */
     public static void appendBallTooltip(ItemStack stack, Consumer<Component> tooltip) {
-        boolean shift = isShiftDown();
+    if (BallEvocation.isEnchantedBookMode(stack)) {
+        BallEvocation.appendBookTooltip(stack, tooltip);
+        return;
+    }
+    boolean shift = isShiftDown();
 
         // 词条本身在 BallTooltip 里生成 —— 径向菜单读的是同一份，两处不会说法不一致
         for (BallTooltip.Entry entry : BallTooltip.entries(stack, shift)) {

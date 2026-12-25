@@ -96,4 +96,15 @@ public final class BallDamageTypes {
         }
         return direct != null ? new DamageSource(type, direct) : new DamageSource(type);
     }
+
+/** 【远古】处决专属真伤（无护甲/无敌/抗性/效果/附魔） */
+public static final ResourceKey<DamageType> ANCIENT_EXECUTION = ResourceKey.create(
+Registries.DAMAGE_TYPE,
+Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "ancient_execution"));
+
+public static DamageSource ancientExecution(Level level, Entity killer) {
+var types = level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE);
+var type = types.getOrThrow(ANCIENT_EXECUTION);
+return killer != null ? new DamageSource(type, killer) : new DamageSource(type);
+}
 }

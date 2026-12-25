@@ -5,6 +5,388 @@
 > 26.2 线已冻结，只在必要时同步。
 > 26.2 线的历史见 `[26.2旋转工艺]_Rotation_Craft\CHANGELOG.md`。
 
+## 2.0.0.49 —— 修复部分球投掷 0 消耗耐久并增加每趟保底扣 1 点护栏（2026-12-25）
+
+- `ProjectileDamageLogic` 新增 `shouldApplyMinimumThrowCost`：仅有限坚固、本趟未扣过、未空爆沉默、非虚影、非锤头时要求保底扣 1 点。
+- `BallPhysicsCore` 新增并同步 NBT 字段 `durabilityConsumedThisThrow`；两处 `consumeDurability`、拦截即时结算与 `triggerAirburst` 扣耐久后均置位。
+- 修补显性漏扣：`shriekLand` 弹性 0/无面时清零速度后补 `consumeDurability("尖啸")`；`bounceOffEntity` 末尾补 `consumeDurability("反弹")`。
+- 新增 `ensureMinimumThrowDurabilityCost()`，并在 `enterSettledState`、`giveTo`、`hurtServer` 隐藏血量归零掉落前调用；`BallReturnHelper.deliverToOwner` 交付前同样调用，碎裂则直接 return 不再交付/掉落完整球。
+- `ActiveDefenseSystem` 非 `BallPhysicsCore` 弹药回退构造 `BallProjectile` 时补齐 damage/weight/toughness/bounce。
+- 新增 `BallThrowDurabilityCostTest`；离线全量测试通过；部署 `2.0.0.49.jar` 并移除 `2.0.0.48.jar`。
+
+## 2.0.0.48 —— 支持球堆装填主动防御球筒（2026-12-25）
+
+- `ActiveDefenseTubeContents` 新增 `ballCountInSlot`：球堆按内部球列长度计数，普通球按堆叠数计数；`ammoPairs` 按实际球数计算；`consumeOnePair` 识别球堆并逐颗取出最低耐久的一颗，剩余球重新封装为球堆（空则清空），普通球保持原逻辑，同时扣 1 个火药。
+- `ActiveDefenseTubeMenu` 新增 `computeClusterInsertCount` 与 `tryInsertFromClusterIntoSlot`：上行球槽允许放入不超过每格上限的球堆，右键拆入 1 颗、左键/Shift 批量拆入至上限，按空槽/已有球堆/普通球三种情形合并或转普通堆叠，并从来源球堆扣减；重写 `clicked` 拦截球堆点击，升级 `quickMoveStack` 支持球堆批量分流，阻止大球堆被原版点击硬塞。
+- 新增拆入数量全分支与源码契约单测；离线全量测试通过；部署 `2.0.0.48.jar` 并移除 `2.0.0.47.jar`。
+
+## 2.0.0.47 —— 拦截碰撞即时扣除耐久、不坚固球即时碎裂与完整命中效果（2026-12-25）
+
+- `ProjectileDamageLogic` 新增 `InterceptDurabilityResult` 与 `computeInterceptDurability`：永久坚固 `-1` 不扣不碎，不坚固 `<=0` 碰撞即碎，有限坚固扣除 `1 + max(0, extraCost)`，归零即碎。
+- `BallPhysicsCore` 新增 `tryTriggerHellfireOnceAt(level, hitPos)`，原 `tryTriggerHellfireOnce` 委托到球当前位置；重写 `handleActiveDefenseIntercept`：先补掷骰并同步位置，补全【狱火】【脉冲】【尖刺】【尖啸】【引雷】【粘附】、本球材质命中音与拦截音；按上述判定即时扣除耐久/碎裂，碎裂时发送 `ParticleTypes.ITEM` 粒子并调用 `burst()`，未碎裂的【头皮屑】启动标准 5 秒喷烟，移除旧的 `tryAnchorStickSmoke` 与 `consumeDurability` 调用。
+- 即时拦截与其它弹射物偏转现在同时设置 `hasImpulse`（26.3 以反射兼容字段，实际以 `setDeltaMovement` + `needsSync` 为保证）、`needsSync`，并对被拦敌方【智慧】球清零 `wisdomLockedTargetId` / `wisdomLockedTicks`。
+- 新增拦截耐久全分支与源码契约单测；离线全量测试通过；部署 `2.0.0.47.jar` 并移除 `2.0.0.46.jar`。
+
+## 2.0.0.46 —— 修复主动防御球筒计数显示与解析预判即时拦截（2026-12-25）
+
+- **计数显示/同步**：`ActiveDefenseTubeDecorator.DECORATION_HEIGHT` 由 24 改为 18，新增 `isWithinViewport`，快捷栏槽位恢复显示；颜色显式 `0xFFFFFFFF` / `0xFFAAAAAA`。`ActiveDefenseTubeContents` 紧凑构造对非空 ItemStack 做 `.copy()`，并按槽位长度与 `ItemStack.isSameItemSameComponents` + count 重写 `equals/hashCode`。`ActiveDefenseTubeMenu` 容器维护 `liveSlots` 镜像，get/remove/set/setChanged/clear 全部即时 `syncToStack()` 并 `playerInventory.setChanged()`，修复 Shift 合并堆叠时不写回组件的问题。
+- **拦截重构**：`ActiveDefenseSystem` 新增解析预判 `solveIntercept` 与 `InterceptSolution`，移除 `scale(2.0D)` 硬编码；单弹射物按 UUID 永久只尝试一次（200 刻清理超过 1200 刻旧记录）；完整过滤静止箭、已落定/空爆/拦截球、钓鱼钩、经验瓶、友方弹射物与受保护的玩家弹射物；原版弹药回退 `new BallProjectile`；计算交汇点，`timeTicks <= 1.25` 时撒 5 颗 CLOUD 轨迹粒子并立即结算偏转/词条/额外 50 点耐久，否则交给无节流连续扫掠；同一刻允许多个目标逐一拦截。
+- **碰撞扫掠**：`BallPhysicsCore` 新增 `resolveImmediateActiveDefenseIntercept`，在交汇点即刻令拦截球与目标弹射物偏转并触发拦截结算；`tick` 对未结算主防拦截球或速度平方 > 4 的球解除 4 刻碰撞节流；球与其它弹射物查询框改为 `new AABB(from, this.position()).inflate(contact + 1.0D)` 整段胶囊，主防拦截球接触半径放宽至 0.9D 并跳过球间 id 顺序限制。
+- **测试**：新增 `isWithinViewport`、内容值相等/防御性拷贝、`solveIntercept` 迎面/侧飞/静态靶以及源码契约断言；离线全量测试通过；部署 `2.0.0.46.jar` 并移除 `2.0.0.45.jar`。
+
+## 2.0.0.45 —— 修复主动防御球筒 UI 错位与原版空槽轮廓（2026-12-24）
+
+- 修复 `ActiveDefenseTubeScreen` 直接整张 `generic_54.png` 顶部拼接导致的玩家背包框错位：改为标题栏+2 行箱子（0..53）与原版玩家背包（v=126、高 96）两段拼接，GUI 高度 150。
+- 修正 `ActiveDefenseTubeMenu` 四个 Y 常量（18 / 36 / 67 / 125），新增 `slotLeftX(int barrels)` 按原版整格公式水平居中（9 联→8 … 1 联→80），并用它替换旧的 `left` 计算。
+- 联装数不足 9 时先用原版灰底抹掉多余凹槽，再逐格贴回居中有效的 18×18 原版单槽贴图；空槽轮廓按 `slot.x, slot.y` 原位绘制（不再减 1）；删除重写的 `extractLabels`，消除标题重影。
+- 空槽轮廓图已由猫猫替换为 MC 26.3 原版雪球/火药单色轮廓，本版未修改这两张图。
+- 新增 `activeDefenseTubeLayout` 布局单测（4 个 Y 常量、5 个槽位 X、源码契约）。
+
+## 2.0.0.44 —— 狱火修复 + 尖啸 PVP + 球/弹射物碰撞 + 主动防御球筒（2026-12-24）
+
+- **狱火修复**：`ProjectileDamageLogic` 新增 `effectiveVolleyAge`；`BallPhysicsCore` 新增 `airburstReleaseTick`/`airburstVolleyId` 并同步 NBT，空爆子球同批免撞改用释放龄与批次 ID；命中实体与方块时把精确撞击点传给狱火溅射。`BallHeatHelper` 新增 4 参重载，方块加热前只对中心位置做一次 `ServerProtectionGuard.canPlaceOrModifyBlock` 检查，批量写热量后统一 `markDirty()`；`ProspectingHeatData` 条目上限扩容至 16384 并新增不标脏的 `addHeatRaw`。
+- **尖啸 PVP**：`BallExtraTraits.shouldSkipShriekTargetByPvp` 接入 `shriekSegment`、`shriekImpactOnly`、`shriekPathOnly` 三处生物循环，玩家目标受 PVP 保护拦截。
+- **球 ↔ 弹射物碰撞**：`ProjectileDamageLogic` 新增 `computeProjectileDeflection` 沿法线一维弹性解算并保证被保护方向翻转外推；`BallPhysicsCore.collideWithNearbyBalls` 统一同批免撞与主防拦截球旁路，新增与非 `BallProjectile` 的其它 `Projectile` 连续线段碰撞、速度偏转与穿透防护；主动防御拦截成功时结算狱火/脉冲/尖刺/尖啸/头皮屑并按配置扣除 50 点耐久。
+- **主动防御球筒**：新增 `ActiveDefenseTubeContents`（Cod​​ec/StreamCodec 注册为 `ModComponents.ACTIVE_DEFENSE_TUBE_CONTENTS`）、`ActiveDefenseBallTubeItem`、`ActiveDefenseTubeMenu`、`ActiveDefenseTubeScreen`、`ActiveDefenseTubeDecorator`、`ActiveDefenseCurioAccess`、`ActiveDefenseSystem`；注册 1/3/5/7/9 联装物品与创造栏、模型/语言/Curios 三槽标签；新增主防配方（7139 铁锭 + 46 活塞 + 2 侦测器）与 4 张联装升级配方；`BallTubeUpgradeRecipe` 合并内容与 500 基础耐久；界面空槽绘制猫猫新绘 7 张贴图中的两张槽位轮廓，右下角装饰器显示弹药组数并做 16×24 越界保护。
+- **配置**：新增 `activeDefenseRadius=5.0`、`activeDefenseSpeedMultiplier=10.0`、`activeDefenseInterceptToughnessCost=50`、`activeDefenseMaxSlotStack=2`。
+- **测试与部署**：新增 `BallAirburstHellfireBlockHeatTest`、`ActiveDefenseAndDeflectionTest`；离线全量测试构建通过；部署 `2.0.0.44.jar` 并移除 `2.0.0.43.jar`（未修改猫猫已落盘 7 张贴图）。
+
+## 2.0.0.43 —— 【照明】与【荧光】区域融合批量扫描及动态光源网格优化（2026-12-24）
+
+- **【照明】区域融合**：`BallIlluminate.tick` 改为 O(1) 登记进按维度缓冲 `PENDING_BY_DIM`，新增 `LevelTickEvent.Post` 统一处理；同刻按 `(体素键, owner UUID)` 去重并用 `groundCache` 缓存 48 格地面射线；新增 `sampleVoxelKey`、`clusterIntersectingBounds`、`unionBounds` 纯逻辑，按 4 格 pad 将相交区域融合为连通簇，每簇仅 1 次大 AABB 实体查询，`illuminatedThisTick` 去重后每只生物仅施加一次发光效果/刷新到期/变色同步/2 颗阵营粒子。
+- **【荧光】动态光源网格融合**：`BallLightManager` 新增 `LIGHT_CELL_SIZE=3`、`LIGHT_HOLD_TICKS=4`、`MAX_LIGHT_UPDATES_PER_TICK=24`、`lightCellKey`、`shouldExpireLightCell`；`tickFluorescence` 改为按维度缓冲登记；`LevelTickEvent.Post` 按 3×3×3 粗网格共享 15 级光源，已有光源仅刷新活跃刻，失覆盖滞留 4 刻后回收，单维度单刻最多 24 次放置/拆除，所有 `setBlock` 使用 flag 2；发光扫描每 5 刻按区域聚类并去重，同批生物仅施加一次。
+- **缓存与拖尾限频**：`BallIlluminate`/`BallLightManager` 提供 `clearRuntimeCaches` 并接入 `BallPhysicsCore.clearRuntimeCaches`；`redstoneTrailTick` 对 `isMultishotSide` 子球拖尾间隔由 2 刻降为 6 刻（主球仍为 2 刻）。
+- **测试与部署**：新增 `BallLightClusterOptimizationTest` 覆盖聚类/并集、粗网格负坐标与过期判定、全部源码契约；离线全量 285 例通过；部署 `2.0.0.43.jar` 并移除 `2.0.0.42.jar`。
+
+## 2.0.0.42 —— 球筒贴图方向调整（2026-12-24）
+
+- 所有球筒、联装球筒与空爆球筒贴图已逆时针旋转 90°，炮口统一朝向物品栏左上（仅资源贴图调整，未改动 Java 源码）。
+
+## 2.0.0.41 —— 词条联动与 MC 26.3 `damageCooldownTime` 全面修复（2026-12-24）
+
+- **【尖啸】全面联动**：`BallPhysicsCore` 新增 `tryTriggerHellfireOnce(ServerLevel)` 跨包入口；`BallExtraTraits` 新增 `shouldTriggerAncientOnShriekHurt`、`shouldAvoidSameSideByKindness`、`isProtectedByKindness` 与 `shriekHurtWithTraits`，让尖啸路径/落点伤害接入【远古 N】【狱火 X】【唤魔】【电击 N】【熔融】【魔法】【敛财】【封印】【金光闪闪】【招蜂引蝶 N】【尖刺】；路径/落点每次仅首个触发实体允许生成类词条（`pathSpawnUsed/impactSpawnUsed`），粘附冲击波与虚影路径不额外生成实体，并在唤魔移除球后立即中止；尖啸三条生物循环补【善良】同阵营避友。
+- **MC 26.3 无敌帧统一**：`shriekHurt` 改为返回 `boolean`，普通与末影龙部件分支在结算前后清零 `damageCooldownTime` 与 `invulnerableTime`（虚影通道同步保存/恢复龙冷却，普通虚影通道走 `hurtWithContext` 返回值）；`BallShockChain` 保存/清零/失败还原 `damageCooldownTime`；`AncientExecutionTracker` 补处决前清零并新增 `onAncientHit(level, ancientThreshold, killer, victim)` 重载；`MobBallSpecials` 改用 `BallWisdomHelper.isInInvulnerableFrame(victim)` 并在 `onDamagePost` 补接【远古 N】。
+- **范围词条【善良】避友**：`BallThunder` 的 `release` 范围/单体伤害与 `collect` 候选过滤均跳过同阵营目标；`BallHeatHelper.triggerHellfireSplash` 对同阵营生物跳过热量注入。
+- **【滚雪球】合并补齐**：`BallSnowballHelper` 新增 `hasMergeableSpecialTraits`、`mergeHellfire`、`mergeAncientThreshold`；`mergedProfile` 早退改用新判断（覆盖引雷/熔融/狱火/远古等），并合并狱火与远古阈值。
+- **【粘附】三缺口修复**：`BallStickHelper` 命中支持 `EnderDragonPart`（原子龙部件清零冷却后还原速度并继续词条）、普通/虚影通道统一走各自无敌帧处理；【封印】补玩家安全门，【敛财】兼容无 LivingEntity 主人的发射器来源。
+- **测试与部署**：新建 `BallTraitSynergyRegressionTest` 覆盖纯逻辑全分支与全部源码契约；离线全量 282 例通过；部署 `2.0.0.41.jar` 并移除 `2.0.0.40.jar`。
+
+## 2.0.0.40 —— 修复【智慧】卡在怪碰撞箱内 0 伤害抽搐（2026-12-24）
+
+- **统一可命中门控**：`BallPhysicsCore` 新增 `isPiercingIgnored(Entity)` 与 `canWisdomHitTarget(Entity)`（目标为 null、已在 `piercingIgnoreEntityIds` 或 `canHitEntity` 返回 false 时一律拒绝），并将 `markEntityHitCooldown` 改为包内可见；新增 `wisdomOverlapTicks` 并在 `clearWisdomOrbitState()`、`onHitEntity()` 清锁处归零。
+- **全链路接入**：`BallWisdomHelper` 的 `tryWisdomLock`（怪物主人目标分支与主扫描）、`findHigherTierTarget`、`tickOrbit` 的 `switchTarget` 扫描、`steerLockedTarget` 开头有效性检查全部接入 `!ball.canWisdomHitTarget(...)`，避免锁定穿透免疫/不可命中的目标导致每刻 180° 抽搐且 0 伤害。
+- **重叠脱离兜底**：`BallWisdomHelper` 新增 `WISDOM_OVERLAP_STALL_LIMIT=3`、`canWisdomLockCandidate`、`shouldReleaseOverlapStall`；`steerLockedTarget` 在制导转向前检测球与目标碰撞箱 `inflate(0.1)` 重叠，连续 3 刻仍重叠则释放锁、`markEntityHitCooldown(target)`、沿远离目标方向以不低于 0.6 的速度弹开并同步；离开重叠则重置计数；`releaseLock`、`lockOnto`、`launchOrbitStrike` 均清零重叠计数。
+- **测试与部署**：`BallWisdomIFrameHoverTest` 新增 `canWisdomLockCandidate` 全分支、`shouldReleaseOverlapStall` 阈值与源码契约断言；离线全量 278 例通过；部署 `2.0.0.40.jar` 并移除旧 `2.0.0.39.jar`。
+
+## 2.0.0.39 —— 【智慧】重锁再武装【尖啸】+ 空爆防钻方块 + 粒子清晰度优化（2026-12-24）
+
+- **尖啸重武装**：`BallWisdomHelper` 新增 `WISDOM_SHRIEK_REARM_COOLDOWN_TICKS=4` 与纯函数 `canRearmShriekOnWisdomLock`；`lockOnto` 末尾及 `launchOrbitStrike` 的 free 分支末尾调用 `ball.tryRearmShriekFromWisdom`。`BallPhysicsCore` 新增 `wisdomShriekRearmCount`、`lastShriekTriggerTick` 与 `tryRearmShriekFromWisdom(ServerLevel)`：首次尖啸空放后记录触发刻并清除普通追踪锁，之后被【智慧】重新锁定/转向时在冷却与总次数（封顶 `profile().wisdom()`、含尖啸/非沉默/非展开/非粘附/非喷烟/非回归门禁）校验通过后重置 `shriekFired/shriekDone` 重新武装，避免一次放空永久退化。
+- **空爆防钻方块**：`BallTubeLogic` 新增 `AIRBURST_WALL_MARGIN=0.35`、`AIRBURST_MIN_EXPAND_RADIUS=0.25` 与 `clampedAirburstRadius`；`triggerAirburst` 对每个子球方向用 `ClipContext` 探测到方块距离，按墙面安全余量钳制正十二面体展开半径（极近墙保底 0.25 格）；`tick()` 的 `RELEASE` 分支落位前加入 `noCollision` 自由空气兜底（沿 `-releaseDir` 最多退 4 步、每步 0.35 格，仍碰撞回退 `airburstStageOrigin`），防止解除沉默瞬间卡入方块导致尖啸 0 格截断。
+- **粒子与测距**：`BallExtraTraits.shriekSegment` 的 `multishotSide` 短段音波粒子密度改为 `Math.max(3, (int) (from.distanceTo(end) / 1.5D))`；`BallWisdomHelper.findShriekWisdomTarget` 统一使用 `candidate.getBoundingBox().getCenter()` 作为测距中心（`isShriekCandidateInRange(point, candCenter, wisdomRadius)` 与距离排序一致）。
+- **测试与部署**：`BallShriekWisdomRefractTest` 新增 `canRearmShriekOnWisdomLock` 全分支及源码契约；`BallTubeTest` 新增 `clampedAirburstRadius` 无墙/靠墙/极近保底断言与源码契约；离线全量 276 例通过；部署 `2.0.0.39.jar` 并移除 `2.0.0.38.jar`。
+
+## 2.0.0.38 —— 空爆子球三阶段改造：沉默展开正十二面体 → 顶点停顿 → 原速齐射（2026-12-24）
+
+- **正十二面体几何与阶段纯逻辑**：`BallTubeLogic` 新增 `dodecahedronCircumradius(edgeLength)`（R = a·√3·φ/2，a=2 时约 2.8025 格，20 个顶点恰好 30 条棱长 2.0）、`AirburstStagePhase{EXPANDING,PAUSING,RELEASE}`、`AirburstStageStep` 与 `computeAirburstStageStep`（匀速直线到顶点 → 顶点精确停顿 → RELEASE）。
+- **配置**：`Config.ball_tube` 新增 `airburstDodecahedronEdgeLength=2.0`（0.5..16.0）、`airburstExpandTicks=8`（1..100）、`airburstPauseTicks=6`（0..100）及 getter。
+- **核心状态机**：`BallPhysicsCore` 新增同步字段 `DATA_AIRBURST_STAGING` 与 `isAirburstStaging/setAirburstStaging`、服务端阶段字段（origin/dir/speed/radius/ticks/expand/pause）与 `startAirburstStaging`；`triggerAirburst` 改为让每颗子球从母球位置沿分配方向启动沉默展开（保留 `multishotSide`、初始耐久及全部属性继承）。
+- **tick 三阶段**：紧接 replay 检查后先驱动空爆阶段——客户端按同步速度推进位置并保持无重力/无碰撞；服务端逐刻按 `computeAirburstStageStep` 展开、顶点停顿，RELEASE 时解除沉默/恢复物理重力、清空阶段字段并调用 `shoot` 原速齐射，本刻穿透执行常规 tick 让【尖啸】/【智慧】等词条正常爆发。
+- **全链路沉默防护**：`canHitEntity`（自身与对方）、`hitTargetOrDeflectSelf`、`onHit`、`onHitEntity`、`collideWithNearbyBalls`、`canEnterSettledState`、`getAirDrag` 均对 staging 状态生效；实体 NBT 持久化 `rc_airburst_staging` 及 origin/dir/speed/radius/ticks/expand/pause，读档缺 origin/dir 时安全解除沉默。
+- **测试与部署**：`BallTubeTest` 新增正十二面体顶点/30 棱几何验证、三阶段步进（8 刻展开 + 6 刻停顿 + RELEASE）与源码契约断言；离线全量 273 例通过；部署 `2.0.0.38.jar` 并移除旧 `2.0.0.37.jar`。
+
+## 2.0.0.37 —— 【尖啸】未被阻挡时射程上限调整为 64 格（2026-12-24）
+
+- `Config.shriek.maxRange` 默认值由 `256.0` 改为 `64.0`（保持可配置范围 `8.0..4096.0`）；`BallExtraTraits.SHRIEK_MAX_RANGE` 常量及注释同步为 `64.0D`，并更新 `FlailHeadEntity` 相关说明，明确未被方块阻挡时沿射线最多 64 格收尾，撞墙仍按实际碰撞点结算与反射。
+- 同步测试客户端旧配置 `rotation_craft-startup.toml` 的 `maxRange = 256.0 → 64.0`，避免 NeoForge 保留旧值覆盖新默认值。
+- `BallShriekWisdomRefractTest` 增加默认 64 格断言；离线全量 270 例通过。
+
+## 2.0.0.36 —— 修复【尖啸】+【智慧】追踪与折射失效（2026-12-24）
+
+- **远距候选与视线**：`BallWisdomHelper` 新增纯函数 `isShriekCandidateInRange`（严格以当前射线点 `point` 为圆心判断智慧半径）与 `findShriekWisdomTarget`，移除原 `steerToward` 的 64 格发射点距离门，补上从当前射线点到候选包围盒中心的方块视线 `ClipContext` 检测（仅 MISS 可选），保留排除集与 `isBetterCandidate` 优先级排序；`steerToward` 直接委托 `findShriekWisdomTarget` 并返回指向目标胸口中心的单位向量。
+- **统一接口**：`BallPhysicsCore` 新增 `public int getWisdomRemainingForShriek()`（未初始化 -1 按 profile 智慧次数计算，最低 0），供尖啸读取本趟智慧折射额度。
+- **撞墙反射顺序**：`BallExtraTraits` 新增 `computeShriekPostBounceDir(incomingDir, faceNormal, steeredDir)` 与 `projectOntoSegment`；撞墙时先按入射方向做镜面反射得到离墙起点，再以 `steerPathWithExclude` 判断追踪方向，只有追踪方向确实朝向墙外（dot > 0.05）才采用，否则回退镜面反射，修复先转向后反射导致射回地下/墙内的问题。
+- **空中追踪与连锁折射**：重构 `shriek()` 射线循环，维护 `shriekVisited`、`wisdomRefractLeft`、`wisdomRefractTotal = max(SHRIEK_WISDOM_MIN_SEGMENTS, getWisdomRemainingForShriek())`、`maxSteps = maxBounces + total*2 + 2`，每步先检索智慧：
+  - 分支 A：当前射线点半径内有未访问目标则直接朝目标胸口夹取并折跃命中、记入 visited、扣折射额度；未撞墙且仍有射程与穿透额度时消耗穿透并推进到目标中心继续连锁下一只；
+  - 分支 B：沿当前段胶囊扫描中途进入智慧半径的目标（`projectOntoSegment` 取最小 t、垂直距离 ≤ wisdomRadius、拐点到目标无遮挡），段截断到拐点并以 `triggerImpact=false` 只铺音波路径与路径伤害，下一轮由分支 A 折向贯穿，实现怪群间连锁折射。
+- **空中不误爆**：`shriekSegment` 新增 `triggerImpact` 参数，仅 true 时结算落点 10 格范围伤害、debuff、`WARDEN_SONIC_BOOM` 音效与 `shriekBurst` 球壳粒子；空中折射拐点传 false。
+- **测试与部署**：新建 `BallShriekWisdomRefractTest` 覆盖反射方向优先级、投影、远距候选范围与源码契约；离线全量 270 例通过；部署 `2.0.0.36.jar` 并移除 `2.0.0.35.jar`。
+
+## 2.0.0.35 —— 粘附、尖刺与逆流虚影独立无敌帧同步适配 MC 26.3 `damageCooldownTime`（2026-12-24）
+
+- **全仓补齐**：同步修复 4 处仍仅操作旧 `Entity#invulnerableTime` 的无敌帧逻辑，全面兼容 MC 26.3 `LivingEntity#damageCooldownTime`：
+  - `BallStickHelper.stickStrikeInner`：伤害前同步清零 `living.damageCooldownTime = 0`。
+  - `BallStickDamageGuard.onIncomingDamage`：伤害前同步清零 `event.getEntity().damageCooldownTime = 0`。
+  - `DripstoneShard`：判断 `living.damageCooldownTime > 0 || living.getInvulnerableTime() > 0`，并保存/清零/失败恢复 `damageCooldownTime`。
+  - `PhantomIFrameTracker.hurtWithIndependentIFrames`：在 `try/finally` 前后同步保存/清零/恢复 `target.damageCooldownTime`。
+- **测试**：`BallWisdomIFrameHoverTest` 新增 `mc263DamageCooldownContracts` 覆盖上述 4 处源码契约。
+
+## 2.0.0.34 —— 修复 MC 26.3 无敌帧字段迁移导致【智慧】球壳环绕第 0 刻退出的致命问题（2026-12-24）
+
+- **根因定位**：反编译 MC 26.3 `LivingEntity` 字节码确认，原版受伤无敌帧已从 `Entity#invulnerableTime` 迁移至 `LivingEntity#damageCooldownTime`（受伤时置 `20`，`> 10` 拦截伤害）；`Entity#getInvulnerableTime()` 受伤后恒为 `0`，导致 `BallWisdomHelper.tickOrbit` 在进入环绕的第 0 刻就误判无敌帧已结束、立刻退出环绕重击，`BallPhysicsCore.onHitEntity` 的 `targetWasInIFrame` 也恒为 `false`。
+- **修复**：`BallWisdomHelper` 新增 `effectiveInvulnerableTicks(damageCooldownTime, entityInvulnerableTime)`、`invulnerableTicksOf(LivingEntity)` 与 `isInInvulnerableFrame(LivingEntity)`，统一取 `Math.max(entity.damageCooldownTime, entity.getInvulnerableTime())`；`BallPhysicsCore.onHitEntity` 改调 `BallWisdomHelper.isInInvulnerableFrame(iFrameCheck)`。
+- **测试**：`BallWisdomIFrameHoverTest` 补充 `effectiveInvulnerableTicks` 与 `damageCooldownTime` 源码契约断言。
+
+## 2.0.0.33 —— 【智慧】球壳环绕 3D 散开、丝滑步进与防擦地精修（2026-12-24）
+
+- **平射叉积散开修复**：`BallWisdomHelper.computeOrbitAxis(rel, bounce, seed)` 在叉积退化或接近纯水平（`|cross.normalize().y| < 0.15`）时统一启用 `seed`（黄金角方位角 + 6.3°~18° 倾角 + 奇偶正反旋向）散开，并把最大轨道倾角从 25° 收紧到 18°（`MIN_ORBIT_AXIS_Y=cos(18°)`），彻底避免多球平射时挤在同一条擦地平面。
+- **丝滑角步进与防擦地钳位**：新增 `ORBIT_MAX_THETA_PER_TICK=0.135π`（约 24.3°/刻）、`ORBIT_MIN_THETA_PER_TICK=0.18`（约 10.3°/刻），`computeOrbitNextPos` 新增 6 参重载支持 `minY` 底部安全高度钳位（保持 3D 球壳半径严格等于 2.0）；`tickOrbit` 传入 `target.getY() + 0.35D`，并在目标失效/死亡/卸载时同步清理 `clearOrbitStrikeReservation`。
+- **环绕免除空气阻力**：`BallPhysicsCore.getAirDrag()` 对 `this.isWisdomOrbiting()` 返回 `1.0F`，消除原版 `applyInertia()` 的 `0.99` 减速导致的客户端/服务端位置偏移与微抖。
+- **测试**：更新 `BallWisdomIFrameHoverTest`（18° 倾角、6 个不同 `seed` 的平射轴互不相同、丝滑角速度区间、`minY` 钳位恒定 2.0 半径、近距平滑扩张与新源码契约）。
+
+## 2.0.0.32 —— 【智慧】多球环绕随机轮流突袭 + 3D 散开 + 防互撞（2026-12-24）
+
+- **单目标随机轮流突袭**：`BallWisdomHelper` 新增 `ORBIT_STRIKE_RESERVATION_TICKS=10`、`WISDOM_ORBIT_MAX_TICKS=240`、`selectRandomOrbitStrikerIndex`、`isOrbitStrikerReservationActive` 与按维度隔离的 `ORBIT_STRIKE_RESERVATIONS`（WeakHashMap）预约表；`tickOrbit` 保留 2 格内其他目标转火为最优先，在目标无敌帧结束时从当前环绕该目标的候选球中随机仅派 1 颗 `launchOrbitStrike` 俯冲，其余继续留在 2 格球壳等待下一轮，突袭预约 10 刻内防止重复派球。
+- **3D 立体散开**：`computeOrbitAxis` 新增 `seed` 三参重载（两参兼容委托 seed 0），共线退化时按实体 ID 生成倾角约 6°~25°、正反旋向交替的分散轴；`enterOrbit` 使用 `ball.getId()` 计算轴，避免多球同向齐射叠成一颗。
+- **禁止环绕球互撞**：`BallPhysicsCore.canHitEntity` 对 `BallPhysicsCore` 分支增加 `this.isWisdomOrbiting() || otherBall.isWisdomOrbiting()` 直接屏蔽；`ballTickPost` 在环绕时跳过 `collideBallsTick()`；`collideWithNearbyBalls` 遍历其他球时跳过任一方处于环绕态的碰撞。
+- **命中清理预约**：`onHitEntity` 在 `hurt == true` 且命中 `LivingEntity victim` 时调用 `BallWisdomHelper.clearOrbitStrikeReservation(serverLevel, victim.getUUID())`，让后续目标未被命中时不再被残留预约阻塞。
+- **测试**：`BallWisdomIFrameHoverTest` 新增随机索引边界、预约有效期、三参轴分散/正反旋向与源码契约断言；全量 265 例通过。
+
+## 2.0.0.31 —— 修复【智慧】半径 2 格球壳环绕未生效（2026-12-24）
+
+- **智慧次数懒初始化**：`BallPhysicsCore` 新增 `ensureWisdomUsesInitialized()`，在 `rollTraitsOnce()`、`onHitEntity()` 伤害/环绕判定前及 `ballTickPost()` 初始化位置调用；修复首次直击时 `wisdomUsesLeft == -1` 导致 `shouldEnterOrbitAfterHit` 的“仍可追踪”判定恒为 false、无法进入环绕及影响发光倍率的问题。
+- **环绕轴倾角钳制**：`BallWisdomHelper.computeOrbitAxis` 在叉积退化时直接返回竖直轴 `(0,1,0)`；并对一般轴把 `|y|` 钳制到 `MIN_ORBIT_AXIS_Y=cos(25°)` 以上，确保轨道平面相对水平面倾角 ≤25°、半径 2 格最低点仅低于目标中心约 0.845 格，杜绝钻地。
+- **球壳步进平滑**：`computeOrbitNextPos` 增加径向平滑扩张（`curDist + max(speed, 0.85)` 渐进到半径，最多 1~2 步）并把单刻角步进钳制到 `0.12..0.24π`，保留原始弹开速度存储于 `wisdomOrbitSpeed`，修复无敌帧窗口内大折线/径向瞬移。
+- **环绕方块保护与客户端同步**：新增同步字段 `DATA_WISDOM_ORBIT_TARGET_ID`（默认 -1）及 `get/setWisdomOrbitTargetEntityId`、`isWisdomOrbiting`，在 `clearWisdomOrbitState`/`enterOrbit`/`clearOrbit` 维护双端 ID；`shouldIgnoreOrbitCenterCollision` 同时匹配服务端 UUID 与客户端同步 ID；`onHit` BLOCK 分支在 `isSettled()` 之后保护环绕态（翻转环绕轴、安全退墙、清速后 `return`，不触发 bounceOff/扣耐久）；`canEnterSettledState()` 对环绕态返回 false；`ModEntities.BALL` 的 `updateInterval(10)` 改为 `2`。
+- **测试**：更新 `BallWisdomIFrameHoverTest`（轴倾角 ≤25°、球壳 2.0 多步稳定、高速单步 ≤0.25π、近距 0.4 格 1~2 步扩张、源码契约）；全量 261 例通过。
+
+## 2.0.0.30 —— 【智慧】升级为「半径 2 格 3D 球壳轨道环绕」机制（2026-12-24）
+
+- **Config.wisdom**：新增 `orbitRadius`（默认 `2.0`，范围 0.5..8.0）与 `orbitSwitchRadius`（默认 `2.0`，范围 0.5..10.0）及 getter `wisdomOrbitRadius()` / `wisdomOrbitSwitchRadius()`。
+- **BallPhysicsCore**：新增球壳环绕状态字段 `wisdomOrbitTargetId / wisdomOrbitSpeed / wisdomOrbitAxis / wisdomOrbitTicks / wisdomOrbitFreeReattack / pendingWisdomOrbitTarget / pendingWisdomOrbitFreeReattack`，在 `setSettled(true)` 与 `resetThrowTraitFlags()` 清零；新增 `clearEntityRehitCooldown(Entity)`；三处碰撞门由 2.0.0.29 的无敌帧拦截改为 `shouldIgnoreOrbitCenterCollision`（仅环绕态屏蔽环绕中心，非环绕态正常撞击原版无敌帧高伤叠加）。
+- **命中结算**：`onHitEntity` 记录 `targetWasInIFrame`，发光目标倍率延后清零（仅 `hurt == true` 才清 `wisdomUsesLeft/wisdomTargetGlowing`，否则恢复 `wisdomHitMultiplier=1`），命中后按 `shouldEnterOrbitAfterHit` 登记环绕目标（`hurt` 且仍可追踪，或 `!hurt && iFrame` 免费再攻）；反弹路径在 `bounceBack()` 取得真实速度后调用 `enterOrbit`，`friendlyBounced` / 穿透继续 / 破碎分支清空 pending。
+- **BallWisdomHelper**：撤除 2.0.0.29 在 `lockOnto` / `steerLockedTarget` 的无敌帧提前 return；新增 `shouldEnterOrbitAfterHit`、`shouldIgnoreOrbitCenterCollision`、`computeOrbitAxis`、`computeOrbitNextPos`、`enterOrbit`、`tickOrbit`、`clearOrbit`；环绕半径 2 格、保留弹开速度且无重力，2 格内近距转火（排除中心/主人/载具/无敌帧/冷却并检查遮挡），无敌帧结束退出环绕并清防粘连冷却后以不低于原速再次锁定攻击（免费再攻分支不额外扣次数）；`stillTracking` 纳入环绕目标。
+- **测试与配置**：`BallWisdomIFrameHoverTest` 更新为 2.0.0.30（纯函数分支、球壳半径与步进、源码契约）；全量 261 例通过。测试客户端 TOML 本版无新增配置项需同步。
+
+## 2.0.0.29 —— 优化【智慧】：锁定目标处于无敌帧时保持无重力惯性漂浮、免碰撞伤害（2026-12-24）
+
+- `BallWisdomHelper` 新增纯函数 `isInInvulnerableFrame(int)`（`invulnerableTime > 10`）与 `shouldBlockHitOnLockedIFrame(hasWisdom, isLockedTarget, targetInIFrame, isPhantomReplay)`，以及实体判定 `shouldIgnoreLockedIFrameCollision(ball, target)`（仅带【智慧】、锁定同一目标、目标处于无敌帧且非虚影回放时生效）。
+- `BallPhysicsCore` 在 `canHitEntity`、`onHit`（实体碰撞）、`onHitEntity` 三处碰撞入口接入该护栏：无敌帧期间碰撞零伤害、不反弹、不扣耐久、不消耗发光倍率、不解除锁定。
+- `lockOnto`：完成锁定记录与成就后，若目标处于无敌帧且非虚影回放，仅开启并保持 `setNoGravity(true)` 后直接 return，不清零/不改速度；`steerLockedTarget`：通过全部存活/加载/视线/超时校验后、转向计算前插入同样的无敌帧分支，仅 `setNoGravity(true)`、`wisdomNoTargetTicks=0`、`wisdomHitGrace=max(...,2)` 后 return，保持无重力惯性漂浮；无敌帧结束后恢复原有制导。转向时若球心与目标胸口 `aim` 几乎重合（`direction.lengthSqr() <= 1e-6`），用兜底单位方向 `(0,-1,0) * speed` 并 `needsSync=true` 确保立刻恢复命中。
+- 新建 `BallWisdomIFrameHoverTest`：覆盖无敌帧阈值 11..20/0..10、`shouldBlockHitOnLockedIFrame` 全分支，以及三处碰撞入口、`lockOnto`/`steerLockedTarget` 无敌帧分支无 `Vec3.ZERO` 的源码契约；全量 258 例通过。
+
+## 2.0.0.28 —— 修复联装/空爆球筒发射回响球丢失本体 + 空爆与尖啸协同 + 退墙 bug 修复（2026-12-24）
+
+- **强加载票据与配额**：`BallPhysicsCore` 强加载票据申请改为 `this.returnToOwner && !this.multishotSide`，禁止多重射击/空爆的侧翼分身抢占玩家配额；`Config` 默认 `maxForcedChunksPerPlayer=12`、`maxForcedChunksPerLevel=64`。
+- **尖啸射线模拟距离护栏**：`BallExtraTraits.clipToLoadedOnly` 沿途优先要求 `level.isPositionEntityTicking(p)`，起始 16 格内退回 `level.isLoaded(p)` 防误截，避免回响球尖啸把本体送入边缘休眠区块导致丢失。
+- **空爆与【尖啸】/【忠诚】协同**：常规空气爆检测增加 `!homingBack && !shriekDone` 防回归途中误爆；`ballTickPre` 尖啸门禁增加 `!airburstSilenced`；尖啸算完 `shriekDone=true` 后若仍处于 `airburstArmed` 且未沉默/未移除/未粘附则立即在落点调用 `triggerAirburst`；`triggerAirburst` 非销毁分支清理 `homingBack=false`、`noPhysics=false`、`setNoGravity(false)`，保留扣除 20 耐久后的剩余耐久供【忠诚】/【空气动力球】沉默本体正常回收。
+- **分身回响球粒子降载**：`shriekSegment` 对 `isMultishotSide` 球将 SONIC_BOOM 粒子间隔放宽为每约 2.5 格一颗；`shriekBurst` 新增 `lightweight` 重载，分身球 `points=8`、普通球保持 24；伤害/击飞/效果逻辑不变。
+- **退墙修复**：`resolveSafeContactPos` 去掉 `noCollision` 的错误取反，改为返回第一个真正无碰撞的安全候选点。
+- **测试与配置**：`BallTubeTest` 新增 2.0.0.28 源码防线断言；全量 255 例通过；同步更新测试客户端 `rotation_craft-startup.toml` 的 `maxForcedChunksPerPlayer=12`、`maxForcedChunksPerLevel=64`。
+
+## 2.0.0.27 —— 空爆延时改为 1 秒 + 同步测试客户端旧配置（2026-12-24）
+
+- `Config.ball_tube.airburstFuseTicks` 默认值由 `80`（4 秒）改为 `20`（1 秒）；`BallTubeTest` 增加默认值 20 的源码断言，并确认 `spreadDegrees` 默认 `10.0D`。
+- 同步测试客户端旧配置 `D:\Minecraft\.minecraft\versions\26.3-NeoForge测试\config\rotation_craft-startup.toml`：`spreadDegrees = 15.0 → 10.0`、`airburstFuseTicks = 80 → 20`，防止 NeoForge 保留旧值覆盖新默认值。
+- 全量 254 例测试通过。
+
+## 2.0.0.26 —— 空爆子球初速调整为 1 倍基础初速（2026-12-24）
+
+- `Config.ball_tube` 新增 `airburstChildVelocityMultiplier`（double，默认 `1.0`，范围 `0.1..20.0`，注释「空爆子球相对球基础物理初速的倍率」）及 getter `airburstChildVelocityMultiplier()`。
+- `BallTubeItem`：母球出膛速度保持 `物理初速 × ballTubeVelocityMultiplier(3.0) × 极速倍率`；空爆子球 `armAirburst` 的重发射初速改为独立按 `profile.physicalVelocity() × airburstChildVelocityMultiplier(1.0) × swiftnessMul` 计算，不再沿用母球的 3 倍初速。
+- `BallTubeTest` 补充断言：Config 存在该配置项且默认 `1.0D`；`BallTubeItem` 使用 `Config.airburstChildVelocityMultiplier()` 传入 `armAirburst(ball.getToughness(), airburstChildSpeed)` 且母球仍用 `Config.ballTubeVelocityMultiplier()`；全量 254 例通过。
+
+## 2.0.0.25 —— 移除十一联装、偏转角改回 10°、修复联装配方拴绳漏判 + 新增「空爆球筒」系列（1/3/5/7/9 联装）（2026-12-24）
+
+- **部分 A**：移除 `ball_tube_11` 的物品注册、物品/模型/配方 JSON、附魔标签、创造页与中英文本地化（对应 png 已由美术侧删除）；`Config.ball_tube.spreadDegrees` 默认改回 `10.0`；`BallTubeUpgradeRecipe` 修复 3×2 中 5 号拴绳格 `ry==0&&rx==1` 被误判为空导致联装无法匹配的 bug，并新增 `side` 字段（Codec/StreamCodec）复用同一序列化器支持普通/空爆两套联装配方；现有 4 份普通联装 JSON 补 `"side":"rotation_craft:ball_tube"`；JEI 扩展改为按 `side()/center()/result()` 动态渲染。
+- **空爆球筒**：新增 5 件物品 `airburst_ball_tube / _3 / _5 / _7 / _9`（`new BallTubeItem(props..., barrels, true)`，不可堆叠、800 耐久、铁锭修复、UseEffects 免减速），`BATTLE` 创造页按 1/3/5/7/9 展示；`Config.ball_tube` 新增 `airburstChargeCapMultiplier=4`、`airburstChargeCostMultiplier=20`、`airburstFuseTicks=80`、`airburstProximityRadius=3.0`、`airburstToughnessCost=20`。
+- **空爆逻辑**：`BallTubeItem` 扩展 `airburst` 字段/三参构造/isAirburst；装药上限 `base*4`（1/3/5/7/9 默认 4096/12288/20480/28672/36864）、单球消耗 `×20` 且仍吃【轻盈】；Tooltip 保持单行装药；空爆球筒生成 `BallPhysicsCore`（含多重射击侧翼球）时调用 `armAirburst(ball.getToughness(), baseSpeed)`（baseSpeed = 物理初速×3×极速），普通球筒不调用。`BallTubeLogic` 新增正二十面体 20 面心单位方向（8 立方顶点 + 12 矩形方向、中心对称）、`AirburstPlan`、`computeAirburstPlan`、`pickAirburstDirections`、`maxCharge`/4 参 `ballWeightCost`。
+- **母球空爆机制（BallPhysicsCore）**：持久化字段 `rc_airburst_{armed,silenced,ticks,init_tough,speed}`；`armAirburst`；服务端 tick 引信计数（80 刻）与 3 格近炸扫描（排除主人/旁观/死亡）触发 `triggerAirburst`：按计划生成 1~20 颗 `BallProjectile` 分身子球（`setMultishotSide(true)`、不二次空爆、耐久≤初始、继承伤害/重量/弹性/强弩倍率/穿透/弩源、沿 20 面心方向以 3 倍初速 `shoot` 并加入世界），播放 `BALL_AIRBURST` 音效；永久坚固母球不扣耐久，普通母球扣 20 点（余 0 则 `discard()` 静默销毁，否则清速准备下落进入静止）；`airburstSilenced` 母球在 `canHitEntity`/`onHitEntity`/`onHit`/`consumeDurability`/`burst` 全线拦截（方块碰撞归零速度、不结算伤害/词条/掉落）。
+- **资源**：`ModSounds.BALL_AIRBURST` + sounds.json `ball_airburst`（4 条 explode 音量 0.2）；空爆单管 shaped 配方（`I I / ICI / IDI`，C=iron_chain、D=dispenser）与 4 份 airburst 联装升级配方（side=airburst_ball_tube）；3 份附魔标签覆盖普通5件+空爆5件并清除 11 联装；20 份物品/模型 JSON；zh_cn/en_us 增加 5 个空爆名称与 `ball_airburst` 字幕；未改动任何 PNG。
+- **测试**：`BallTubeTest` 更新为 10° 角度期望、断言 `ball_tube_11` 彻底清除、验证 `side/center/result` 配方与 5 号拴绳槽修复、空爆 4× 上限/20× 消耗（含轻盈）、正二十面体 20 方向、`computeAirburstPlan` 全分支、`pickAirburstDirections` 无放回，以及 10 贴图/20 模型/10 配方/音效/标签/本地化资源完整性；全量 254 例通过。
+
+## 2.0.0.24 —— 头皮屑收尾清理 + 新武器系列「球筒」与「x 联装球筒（3/5/7/9/11）」（2026-12-24）
+
+- **部分 A 头皮屑收尾**：`BallPhysicsCore.canHitEntity` 对球目标同时跳过 `isDandruffSpraying() || isStickActive()`；彻底移除死字段 `dandruffStickEndTick` 与全部引用，`tryAnchorStickSmoke` 仅保留 `shouldLaunchStickSmoke(dandruffStickStacks, isDandruffSpraying, isPhantomReplay)` 主路径（不满足直接 false）；`BallExtraTraits.shriek` 路径扫描同时过滤正在喷烟/正在粘附的球；`BallStickHelper.stickStrikeInner` 唤魔窃取成功时按 `FLAG_DANDRUFF` 释放攒层并 `startStickSpray` 一次性喷烟；`BasaltSmokeManager` 删除已无调用的 `onStick`、`shouldAnchorStickSmoke`、`syncEmitterPos`，`sprayCountForBurst` 注释修正为最多 120；基础烟幕半径 7~11 保持正常随机。
+- **部分 B 球筒系列**：`ModComponents` 新增 `ball_tube_charge`（Codec.INT + VAR_INT）；`ModItems` 注册 `ball_tube / _3 / _5 / _7 / _9 / _11`（均 `stacksTo(1).durability(800).enchantable(1).repairable(IRON_INGOT)`，显式 `UseEffects(true,true,1.0)` 免拉弓减速）；`ModCreativeTabs.BATTLE` 按 1/3/5/7/9/11 展示；`Config` 新增 `ball_tube` 节（chargePerGunpowder=64、maxChargePerBarrel=1024、velocityMultiplier=3.0、cooldownTicks=10、spreadDegrees=15）。
+- **BallTubeLogic**（纯逻辑）：火药一次灌满（缺口向上取整）、轻盈重量消耗、15° 中心优先/偶数右偏/多重射击最外侧±不重叠角度表、绕 up 右手旋转 3D 方向（正交化保证任意俯仰精确夹角）、CD 乘算下限 1、联装加权平均耐久。
+- **BallTubeItem**：背包火药右键一次灌满 + `BUNDLE_INSERT` 音效（满药拦截）；单行装药 tooltip；右键即射（无上膛）：生存逐颗按重量校验装药，从副手球/球堆与收纳袋选中弹药补齐（不足即停、不白扣弹），写回装药、扣 1 耐久（走 `hurtAndBreak` 吃耐久附魔）、播放 `ModSounds.BALL_TUBE_FIRE`、施加乘算冷却与统计；创造不耗球/药/耐久齐射 `barrels` 颗；出膛位置前推 0.15，多重射击追加最外侧 2 颗 `isMultishotSide=true` 分身球（以第 1 颗真球副本为模板，发成就/不回收/落定碎/正常词条）；初速 = 球物理初速 × 3 × 极速，多发射击分身正确的强弩倍率不重复乘；【诸葛连弩】时 `startUsingItem` + `onUseTick` 冷却结束自动连发，弹药/火药耗尽 stopUsingItem。
+- **联动**：`BallAmmo` 新增 5 参 `createProjectile(..., forceMultishotSide)`（4 参委托 `claimSideProjectile()` 零破坏）；`BallAmmoAutoLoader` 新增 `isBallLauncher` 放行球筒自动供弹与切走回收（`CrossbowItem.isCharged` 仅弩判定，LivingGetProjectileEvent 仅弩）；`BallPouchHud` 识别球筒显示弹药 HUD。
+- **资源**：`ModSounds.BALL_TUBE_FIRE` + sounds.json 4 条 explode 音量 0.2；单管 shaped 配方 + 5 份 `BallTubeUpgradeRecipe` 自定义升级配方（3×2 摆法、耐久加权均值、装药求和封顶、复制中心附魔/修理成本）+ JEI `ICraftingCategoryExtension` 展示；`enchantable/crossbow`（新建）、`durability`、`vanishing` 全 6 件；12 份物品/模型 JSON；zh_cn/en_us 全部名称、tooltip、字幕；未改动任何 PNG。
+- **测试**：新建 `BallTubeTest` 覆盖灌装/重量/角度/3D旋转/CD/耐久/资源标签完整性；`NetherSmokeAndGlowTest` 清理旧断言并加 2.0.0.24 部分 A 防线校验；全量 251 例通过。
+
+## 2.0.0.23 —— 根治 super.tick() 触发 beginStick 后同刻掉进 ballTickPost() 误判落定截胡【粘附】（2026-12-24）
+
+- **P0 根因修复**：`BallPhysicsCore.tick()` 在 `super.tick()` 后立即检查 `BasaltSmokeManager.shouldSkipPostTick(stickActive, isDandruffSpraying, isRemoved)`，任一为真即 return，不再让同刻刚 `beginStick()` 清零速度的球被 `ballTickPost()` 误判落定截胡；尖啸 `shriekExtraSteps` 多步循环同样在循环头与每次 `super.tick()` 后加拦截；`ballTickPost()` 入口再双保险拦截。
+- **同类防线补齐**：`enterSettledState` 顶部 `if (this.stickActive) return;`；`tickNoGravityStall` 的 `hovering` 补 `&& !this.stickActive && !this.isDandruffSpraying()`；`collideWithNearbyBalls` 入口跳过 `stickActive`、遍历跳过 `other.isStickActive()`（与既有喷烟保护并列）；`BallExtraTraits.shriek` 路径实体扫描过滤正在喷烟球与同射手 5 刻内齐射球（`sameVolleyGraceBlocksHit`），防尖啸+粘附多重射击出膛即粘兄弟球。
+- **BasaltSmokeManager**：新增纯函数 `shouldSkipPostTick`；`startStickSpray` 重排为先用 `SmokeCloud` + 循环 `applyStickBoost` 算出最终增强半径/强度，再播音效、执行云团上限淘汰、以最终大半径 `deflectCloud` 推旧云并发 `BasaltSmokePushPayload`，最后加入列表。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `skipPostTickAndP0Defenses`（8 种组合真值表、三处 shouldSkipPostTick 防线、enterSettled/悬空/碰撞/尖啸扫描源码校验、startStickSpray 顺序校验）；全量 243 例通过。
+
+## 2.0.0.22 —— 修复多重射击齐射内讧导致烟幕大小不一 + 彻底拆清【粘附】→【头皮屑】两段式（2026-12-24）
+
+- **齐射保护**：`ProjectileDamageLogic` 新增 `SAME_VOLLEY_GRACE_TICKS=5` 与 `sameVolleyGraceBlocksHit(selfTickCount, otherTickCount, sameOwner)`；同射手刚出膛齐射球前 5 刻互免碰撞/粘附，异射手/超时正常运行；`BallPhysicsCore.canHitEntity` 与 `collideWithNearbyBalls` 均接入该保护，并禁止命中/碰撞正在 `isDandruffSpraying()` 的球（自身喷射时 `collideWithNearbyBalls` 直接返回）。
+- **两段式拆分**：`BallStickHelper.stickStrikeInner` 的【头皮屑】分支改为纯攒层 `ball.dandruffTriggered=true; ball.dandruffStickStacks++;`（不再提前 `onStick` 开喷）；`BallPhysicsCore` 新增 `dandruffStickStacks` 字段并在重置/喷射结束清零；`tryAnchorStickSmoke` 优先检查 `BasaltSmokeManager.shouldLaunchStickSmoke`，粘附彻底结束后以攒层数调用 `startStickSpray` 一次性从锚点喷满 5 秒，再置喷射态/锚点/结束刻并按需 pendingBurst；保留外部 `dandruffStickEndTick` 兜底兼容。
+- **BasaltSmokeManager**：新增 `shouldLaunchStickSmoke(stickStacks, alreadySpraying, phantomReplay)` 与 `startStickSpray(level, anchorPos, owner, sourceBallId, stacks)`（按 stacks 循环 `applyStickBoost`）；`onStick` 等既有签名保留。
+- **onHit 兜底**：`onHit` 顶部喷射早退后立即 `rollTraitsOnce()`（服务端），确保贴脸或第 0 刻碰撞时 `stickTriggered`/`FIRED_TRAITS` 已就绪。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `sameVolleyGraceAndStickStacks`（齐射 5 刻边界、异射手、shouldLaunchStickSmoke 各分支、源码接线）并更新旧 onStick 断言；全量 242 例通过。
+
+## 2.0.0.21 —— 统一【粘附】+【头皮屑】触发顺序（方案 A）（2026-12-23）
+
+- **方案 A 顺序**：首次碰撞先进入【粘附】（0.5 秒等待 → 逐刻判定并叠加烟幕），记录云团权威 `sprayEndTick` 到 `dandruffStickEndTick`；粘附结束（次数用完/目标消失/耐久耗尽）时若本趟叠过烟且未到期，球就地锚定（零速度、无重力、不可拾取、同步云团原点）把剩余烟幕喷完；喷完若需破碎（耐久耗尽/多重射击子球/`shatterOnSettle`）再真正 `burst()`，否则粘附沉默球轻弹恢复重力落地；0.5 秒等待内目标消失则 `stickSilenced=true`，此后 `enterSettledState`/`burst` 的普通【头皮屑】4 参判定恒 false 不再复活触发。
+- **BasaltSmokeManager**：`shouldStartDandruffSpray` 保留 3 参并委托新增 4 参（含 `stickSilenced`）；新增 `shouldAnchorStickSmoke`、`shouldDetachAfterSpray`、`syncEmitterPos`；`onStick` 改为返回 `SmokeCloud`。
+- **BallStickHelper**：从 `detachFromStick` 抽出 `finishStickForSmokeAnchor` 与 `applyStickDetachImpulse`；`detachFromStick` 顶部优先 `tryAnchorStickSmoke`；`stickTick` 扣耐久后增加 `ball.isDandruffSpraying()` 早退；`stickStrikeInner` 头皮屑分支记录 `max(dandruffStickEndTick, cloud.sprayEndTick)`；保留荧光/透镜/养育/尖啸/熔融等其余粘附词条。
+- **BallPhysicsCore**：新增 `dandruffStickEndTick` 字段与复位；新增 `tryAnchorStickSmoke(level, forceBurst)`（含 `pendingBurst = forceBurst || multishotSide || shatterOnSettle`、同步发射原点）；喷射到期分支按 `shouldDetachAfterSpray` 轻弹或进入静止；`enterSettledState` 与 `burst` 改用 4 参并加粘附锚定拦截。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `stickSmokeOrderingAndSilenceGate`（4 参沉默拦截、3 参委托、锚定/脱离纯逻辑、源码接线校验）；全量 241 例通过。
+
+## 2.0.0.20 —— 根治【头皮屑】粒子上限失效、原版 12288 拒收幽灵泄漏与多球并发哑火（2026-12-23）
+
+- **三层根因**：MC 26.3 `ParticleGroup` 在 SINGLE_QUADS 队列 12288 起按平方概率静默拒收新粒子且不调用 `remove()`；被拒收/被 `clearParticles()` 清掉的粒子永久滞留 `ACTIVE_PARTICLES` 形成幽灵泄漏并反顶活粒子；2.0.0.19 放行多重射击后 3~9 球并发叠加原版粒子更易冲破 12288。
+- **服务端层（BasaltSmokeManager）**：新增 `MAX_BURST_PARTICLES_PER_TICK=240`、`MIN_BURST_PARTICLES_PER_CLOUD=12`；`sprayCountForBurst` 精简为 `clamp(round(radius*5.0*intensityScale),32,120)`（半径 9/强度 1 每 2 刻 45 颗，50 波 2250 颗）；新增纯函数 `scaleBurstCounts(demands,tickBudget,minPerCloud)`；`onServerTick` 先收集本刻满足 `now <= sprayEndTick && (now-sprayStartTick)%2==0` 的云团与需求，统一预算公平分配后发送 S2C 包，保证多球并发每团有烟且单刻总量受控；新增 `isStaleClientParticle` 心跳判定。
+- **客户端层（BasaltAshParticle）**：`MAX_ACTIVE_PARTICLES=6000`（距原版 12288 保留 6288+ 余量）、`MAX_SPAWN_PER_CLIENT_TICK=360`；新增 `spawnClientTick/lastTickClientTick/tickedOnce` 心跳字段与 `pruneStaleParticles`（2 刻未 tick 判拒收幽灵、3 刻停滞判残留，暂停 nowTick 不增不误杀，回收时置 `removed=true` 并移出集合）；`spawnBurst` 先清理幽灵、按客户端刻限流 360，逐粒子 FIFO 淘汰最老粒子；保持 0.28~0.44 尺寸、4 帧贴图、随机旋转、lifetime 2400、虚空清理、末 20 刻淡出与推开逻辑不变。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `burstBudgetScaleAndStaleHeartbeat`（scaleBurstCounts 空/负/单球/3球零削减/9球比例/32球保底与总量、isStaleClientParticle 各分支含暂停、常量源码校验）并同步旧数值断言；全量 240 例通过。
+
+## 2.0.0.19 —— 修复多重射击子球无法触发【头皮屑】与【唤魔】（2026-12-23）
+
+- **【头皮屑】放行多重射击子球**：`BallPhysicsCore.burst()` 破碎前拦截条件移除 `&& !this.multishotSide`（保留 `&& !this.isPhantomReplay()`），多重射击射出的玄武岩/含头皮屑组合子球同样先锚定原地喷满 5 秒烟幕再碎裂；喷射期不可拾取、破碎时 `!this.multishotSide` 仍阻止掉材料与变形，零刷球漏洞。
+- **【唤魔】放行多重射击子球**：`BallPhysicsCore` 命中窃取附魔条件与 `BallStickHelper` 粘附判定均移除 `multishotSide` 限制（保留 phantom 拦截）；新增纯逻辑 `BallEvocation.canAttemptEvocation(hasEvocation, multishotSide, phantomReplay)` 并接入两处调用，多项测试可验证。
+- **其余下界新球**：狱火、下界合金【远古】、荧石【照明】+【荧光】本就不拦截 multishotSide，核查确认保持现状。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `multishotAllowsDandruffAndEvocation`（多发射击放行/虚影回放拦截的纯逻辑与源码条件校验）；全量 239 例通过。
+
+## 2.0.0.18 —— 【头皮屑】精简单球喷烟量 + FIFO 淘汰防新球哑火（2026-12-23）
+
+- **精简单波喷射量**：`BasaltSmokeManager` 新增纯函数 `sprayCountForBurst(radius, intensityScale) = clamp(round(max(0,radius)*7.5*max(0,intensityScale)), 48, 180)`；`onServerTick` 改为每 2 刻发 1 波（`(now - cloud.sprayStartTick) % 2 == 0`），普通半径 7~11 每波 52~82 颗，粘附增幅后视觉更猛且单波封顶 180，避免单球瞬间占满粒子池导致新球哑火。
+- **FIFO 淘汰**：`BasaltAshParticle.ACTIVE_PARTICLES` 由 IdentityHashMap 集合改为 `LinkedHashSet`（严格插入顺序、add/remove/队头淘汰 O(1)）；`MAX_ACTIVE_PARTICLES` 设为 10000；`spawnBurst` 达上限时 `while (size >= MAX) ACTIVE_PARTICLES.iterator().next().remove()` 淘汰最老粒子，保证新球 100% 流畅喷烟；尺寸微调为 `0.28F + random*0.16F`（0.28~0.44 格）。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `sprayCountPerWaveSimplifiedAndFifo`（半径9/强度1→68 在 60~75 且 50 波远低于 10000、增幅更高且封顶 180、下限 48、LinkedHashSet/FIFO/0.28 尺寸/每 2 刻发包源码校验）并更新旧断言；全量 238 例通过。
+
+## 2.0.0.17 —— 【头皮屑】修复粒子半空消失（落地再消 + 防原版队列驱逐）（2026-12-23）
+
+- **粒子寿命与淡出**：`BasaltAshParticle` 寿命由 300 刻提升至 2400 刻（2 分钟安全兜底），任何高度（含粘附 32 格大烟幕）都能完整落到地面；阶段二增加虚空防泄漏 `if (y < level.getMinY() - 8) remove()`；移除半空 `progress > 0.85F` 淡出，改为仅寿命最后 20 刻（`age > lifetime - 20`）线性淡出。
+- **防粒子池驱逐**：`MAX_ACTIVE_PARTICLES` 提升为 12000；`spawnBurst` 达上限改为硬拦截 `break`，不再概率降采样，避免冲破 MC 原版 16384 粒子池把半空老粒子挤掉。
+- **服务端烟幕尾时长**：`BasaltSmokeManager` 新增纯函数 `tailTicksForRadius(radius) = min(2400, max(400, ceil(radius*2/FALL_PER_TICK)+60))`；`SmokeCloud` 构造、`applyStickBoost`、`deflectCloud`（半径增大时）统一使用 `sprayEndTick + tailTicksForRadius(radius)` 更新 `expireTick`，遮挡轮廓陪伴最上方粒子降落到底。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `tailTicksForRadiusMatchesRadius`（11 半径≥660、32 半径在 1920~2400、0/-5→400、超大→2400，粒子寿命/上限/虚空/末 20 刻淡出/硬拦截源码校验）并更新旧断言；全量 237 例通过。
+
+## 2.0.0.16 —— 修复【粘附】对【头皮屑】增幅未生效 + 粒子尺寸回调（2026-12-23）
+
+- **粘附增幅修复**：`BasaltSmokeManager.MAX_CLOUD_RADIUS` 放宽至 `32.0D`，新增 `STICK_RADIUS_STEP=2.5D`、`STICK_INTENSITY_STEP=0.30D`、`MAX_INTENSITY_SCALE=2.5D`；`SmokeCloud` 新增 `intensityScale=1.0D`，`emitterPos` 去掉 final（仅 `onStick` 跟随粘附球位置更新，`deflectCloud` 新烟推旧烟仍严禁修改）；新增 `applyStickBoost(cloud, ballPos, now, sprayTicks)`，同步扩半径/强度并更新 emitterPos/cloudCenter/sprayEndTick/topY/expireTick/lastTick；`onStick` 已有同源活跃云团直接增幅，首次粘附 `startSpray` 后紧接再 `applyStickBoost` 一次；喷射计数改为 `clamp(round(radius*26*intensityScale), 180, 520)`，使增幅可见。
+- **粒子尺寸回调**：`BasaltAshParticle` 尺寸从 `0.48~0.84` 回调为 `0.26F + random*0.16F`（0.26~0.42 格），保留 4 帧不规则贴图、随机初始旋转、Y 极轴等面积均匀采样与 1.5 秒/格缓降。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `stickBoostAccumulatesToCap`（首次粘附 +2.5 半径/+0.30 强度并同步发射原点、连续 50 次累加至 32/2.5 封顶、`deflectCloud` 不改 emitterPos/sprayEndTick/topY）；全量 236 例通过。
+
+## 2.0.0.15 —— 【头皮屑】4 帧不规则火山灰烟雾贴图 + 消除水平过密带（2026-12-23）
+
+- **4 帧贴图切换**：`particles/basalt_ash.json` 改为 `rotation_craft:basalt_ash_0..3`（设计侧新绘 4 张 16×16 不规则烟絮，旧 basalt_ash.png 已删）；生成粒子随机 `sprites.get(random.nextInt(4), 3)`；构造时赋予随机初始旋转 `roll = oRoll = random*2π`，消除视觉重复规律。
+- **消除水平过密带**：阶段一撞到地面或实心方块立即终止喷射（`spraying=false` 且速度全部归零），随后进入阶段二缓降/落地消失，不再贴地水平滑行堆积；`spawnBurst` 改以 Y 为极轴的标准等面积三维球面采样（`dy ∈ [-1,1]`、`horiz=sqrt(1-dy²)`、`dx=horiz cosθ`、`dz=horiz sinθ`），`targetDist=radius*random^0.42`，上/下/侧面/内部均匀饱满。
+- **密度微调**：`BasaltSmokeManager` 每刻计数改为 `Mth.clamp(round(radius*26), 180, 300)`。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `fourFrameTextureAndUniformSphere`（4 帧全部存在且无 generic_0/big_smoke、Y 极轴采样 20 万样本上下半球/赤道带/高纬带比例均衡、源码旋转/采样/撞地终止/密度断言）并更新旧断言；全量 235 例通过。
+
+## 2.0.0.14 —— 【头皮屑】粒子边长×3 + 恢复完整球体喷射 + 消除推开球壳感（2026-12-23）
+
+- **粒子边长×3**：`BasaltAshParticle` 尺寸改为 `0.48F + random*0.36F`（0.48~0.84 格），仍用纯 `minecraft:generic_0` 与原版银灰白雪配色。
+- **恢复完整 3D 球体喷射**：`spawnBurst` 移除贴地 `dy<0` 折返逻辑/`nearGround` 检测；阶段一向下粒子碰到地面或竖直受阻时仅 `yd=0` 保留水平速度贴地扩散（水平受阻分量归零），不再提前切阶段二，直至速度衰减完毕或喷满 18 刻后转入 1.5 秒/格缓降。
+- **消除推开球壳感**：`BasaltSmokeManager.onServerTick` 删除前 20 刻每 5 刻重复发送 `BasaltSmokePushPayload`，仅保留 `startSpray` 新建烟幕时 1 次推开包；新增纯函数 `softPushShift(dist, affectRadius, baseRand01)`（近处 1.5~3.7 格、远处 0.3~1.0 格、半径外 0，falloff 下限 0.15）；`BasaltAshParticle.pushParticles` 对 `age>=6` 旧粒子按 `shift` 用 `sprayInitialSpeed(shift, DRAG)` 赋初速并切入阶段一，方向在径向归一化基础上叠加 3D ±0.28 随机湍流后重新归一化，不瞬移/不重置寿命。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `softPushShiftNoShell`（近多远少、半径外 0、随机钳制、非递增、内圈最小推力>外圈最大推力、源码无 nearGround/sinceStart 校验）并更新旧断言；全量 234 例通过。
+
+## 2.0.0.13 —— 【头皮屑】纯放大火山灰粒子填满区域 + 下降速度改 1.5 秒/格（2026-12-23）
+
+- **粒子贴图回归纯单帧**：`particles/basalt_ash.json` 仅保留 `"minecraft:generic_0"`（移除 big_smoke_0/3/6/9）。
+- **纯放大火山灰粒子**：`BasaltAshParticle` 100% 使用 `sprites.first()`；尺寸 `0.16F + random*0.12F`（0.16~0.28 格）；颜色恢复原版玄武岩三角洲银灰雪系（80% `0xB8B0C0~0xDCD7E2`、20% `0x8A8490~0xA29BA8`）；`baseAlpha=0.88~1.0`；保留贴地折返、球心高速喷射、O(1) 活粒子集合、9500 软上限与新球风源放射推开旧粒子逻辑。
+- **下降速度双端 1.5 秒/格**：`BasaltSmokeManager.FALL_PER_TICK` 改为 `public static final double = 1.0D / 30.0D`；`BasaltAshParticle` 阶段二 `yd = -1.0D/30.0D`，撞地检测阈值改为 `Math.abs(y-y0) < 1.0D/60.0D`。
+- **喷射量**：`BasaltSmokeManager` 每刻喷射计数改为 `Mth.clamp(round(radius*22), 160, 260)`。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `smokePureAshAndFallSpeed`（json 仅 generic_0 且不含 big_smoke、FALL_PER_TICK 精确 1/30、粒子源码尺寸/颜色/速度校验）并更新旧 big_smoke 断言；全量 233 例通过。
+
+## 2.0.0.12 —— 【头皮屑】浓烟幕视觉升级 + 彻底解耦喷射原点与空气粒子推开（2026-12-23）
+
+- **烟幕状态解耦**：`SmokeCloud` 拆分固定 `emitterPos`（喷射原点，绝不被新球移动/重置/打断）、`cloudCenter`（遮挡判定中心）、`sprayStartTick`；`startSpray` 对新旧重叠旧烟仅调用 `deflectCloud` 轻推 `cloudCenter` 并小幅扩大 `radius`（上限 24），绝不改 `emitterPos`/`sprayEndTick`/`topY`；`DeflectCloud` 为纯逻辑供单测。
+- **风源与脉冲**：推开包改为 `BasaltSmokePushPayload(freshPos, 0,0,0, fresh.radius+4)` 以新球喷射点为风源；新球喷射前 20 刻内每 5 刻额外发轻推脉冲；喷射包一律从 `emitterPos` 发射，密度提升为 `clamp(round(radius*18),130,220)`。
+- **浓烟幕双层粒子**：`basalt_ash.json` 改为 5 帧组合（`generic_0` + `big_smoke_0/3/6/9`）；`BasaltAshParticle` 65% 浓密柔雾团（`big_smoke_*`，0.48~0.82 格，`0x9C95A6~0xC6BECF`，baseAlpha 0.56~0.78）、35% 细腻火山灰雪花（`generic_0`，0.08~0.14 格，`0xD0C8D8~0xECE6F2`，baseAlpha 0.90~1.0）；阶段二严格 `yd=-1/60` 摇曳缓降、落地即消、寿命 300、末 15% 基于 baseAlpha 淡出；`spawnBurst` 贴地检测（下方 0.6 格非空气时把向下 dy 折返压平重归一化）。
+- **性能与推开**：`ACTIVE_PARTICLES` 改 `Collections.newSetFromMap(new IdentityHashMap<>())`；活粒子软上限 `9500`（超限按比例跳过）；`pushParticles` 以新球风源为原点、跳过 `age<6` 粒子、对半径内旧粒子沿径向施加约 3~5.5 格漂移的脉冲并短暂回阶段一（不瞬移/不重置寿命）。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `smokeDeflectPreservesEmitter`（emitterPos/sprayEndTick/topY 不变、仅 cloudCenter/radius 变化、贴图 generic_0+big_smoke、粒子性能护栏源码校验）；全量 232 例通过。
+
+## 2.0.0.11 —— 【头皮屑】火山灰烟幕粒子与喷射动力学全面重做（2026-12-23）
+
+- **贴图改原版火山灰**：`particles/basalt_ash.json` 改为 `"minecraft:generic_0"`（与原版 white_ash/ash 一致），不再使用旧 mod 贴图（本次未改任何 png）。
+- **轻量 S2C 网络包**：新增 `network/BasaltSmokeSprayPayload`（x,y,z,radius,count）与 `network/BasaltSmokePushPayload`（旧中心→推动向量+affectRadius），在 `ModNetwork` 注册 `playToClient`；客户端处理经 `client/BasaltSmokeClientBridge`（`@OnlyIn(Dist.CLIENT)`）隔离，专用服务端零客户端类加载。
+- **粒子外观与动力学重做**：`BasaltAshParticle` 尺寸 `0.055~0.10`；颜色 80% 柔和银灰白雪 `0xB8B0C0~0xDCD7E2`、20% 柔和浅灰 `0x8A8490~0xA29BA8`；生成于球心 0.2 格微球内、等面积球面方向、`targetDist=radius*cbrt(rand)`；阶段一初速 `sprayInitialSpeed(targetDist,0.84)`、每刻阻尼 0.84、`hasPhysics=true`、速度²<0.015² 或满 18 刻或碰撞切阶段二；阶段二严格 `yd=-1/60`（3 秒/格）+ `xd/zd` 摇曳 0.008、落地/受阻移除、寿命 300 刻末 15% 淡出；维护 `ACTIVE_PARTICLES`，`remove()`/切换维度清理；`pushParticles` 对旧烟幕范围内活粒子施加向外脉冲并短暂切回喷射态；提供 `spawnBurst` 静态入口并缓存 SpriteSet。
+- **服务端烟幕升级**：`BasaltSmokeManager.sprayInitialSpeed` 纯逻辑；喷射期间每刻用 `PacketDistributor.sendToPlayersNear(...,64,...)` 发送喷射包（`count=clamp(round(radius*8),50,110)`）替代旧 `sendParticles`；喷射开始及每 10 刻播放 `FIRE_EXTINGUISH`（音量 0.12F、音调 1.6F）；新烟推开旧烟时发送 `BasaltSmokePushPayload`。
+- **测试**：`NetherSmokeAndGlowTest` 新增 `smokeSpraySpeedAndTexture`（drag=0.84 等比级数总行程=targetDist 误差<1e-4、`minecraft:generic_0`、payload 注册与客户端桥接校验）；全量 231 例通过。
+
+## 2.0.0.10 —— 修复 hasTrait 漏映射【头皮屑】【荧光】+ 同步喷射状态 + 荧石球明黄色拖尾（2026-12-23）
+
+- **根因修复**：`BallPhysicsCore.hasTrait(...)` 补全 `TRAIT_DANDRUFF → FLAG_DANDRUFF`、`TRAIT_FLUORESCENCE → FLAG_FLUORESCENCE`，并将映射逻辑抽到纯逻辑类 `BallTraitMapping`（`BallPhysicsCore.hasTrait` 改为 `public static` 委托），`ownedTraits()`/`traitFired` 不再永远扫不到这两条，【头皮屑】破碎/静止前拦截与【荧光】正常激活。
+- **喷射状态同步**：`BallPhysicsCore` 新增同步数据 `DANDRUFF_SPRAYING`（`defineSynchedData` 默认 false），提供 `isDandruffSpraying()/setDandruffSpraying(boolean)`，所有启动/结束喷射处改为同步写入；客户端喷射期间使用同步状态冻结、不走客户端 `onHit`/拾取判断。
+- **荧石球拖尾**：`redstoneTrailTick()` 增加静止即停发（`if (this.isSettled()) return;`）；新增 `illuminateTrailColor(boolean hasFluorescence, int tint)` 纯逻辑（Core 保留 public static 委托至 `BallIlluminate`）：带【荧光】的球/组合球为明黄色系 `0xFFEE22/0xFFF244/0xFFE010`，其余红石保持红色系 `0xFF2020/0xFF4020/0xE01010`。
+- **防漏测试**：`NetherSmokeAndGlowTest` 新增 `hasTraitMapping`（【头皮屑】【荧光】与既有 LOOSE/EVOCATION/ILLUMINATE/MONEY 映射回归 + Core public static 委托校验）与 `illuminateTrailColors`（明黄/红两套颜色与越界 tint），并修正 2.0.0.9 状态机测试的同步字段名；全量 230 例通过。
+
+## 2.0.0.9 —— 【头皮屑】喷射烟幕统一设在静止与破碎前（状态机改造）（2026-12-23）
+
+- **状态字段**：`BallPhysicsCore` 新增 `dandruffPendingBurst`（false=喷完静止 / true=喷完真正破碎）与 `dandruffAnchorPos`（喷射锚定位置），`resetThrowTraitFlags` 同步重置。
+- **破碎前拦截**：`burst()` 顶部（尖刺/音效/掉落/discard 之前）：喷射中且未到结束刻直接 return；首次触发 `FLAG_DANDRUFF && TRAIT_DANDRUFF && !isPhantomReplay && !multishotSide` 时置 `dandruffTriggered/dandruffSpraying/dandruffPendingBurst=true`、记录锚点与 `sprayEndTick`、清零速度/滚动、`setNoGravity(true)`、启动烟幕并 return 暂缓破碎。
+- **静止前拦截**：`enterSettledState` 对称启动喷射（`dandruffPendingBurst=false`、记录锚点、`setNoGravity(true)`），暂缓 `setSettled(true)`。
+- **喷射期间锚定物理**：`tick()` 顶部（`super.tick()` 前）以 `BasaltSmokeManager.sprayAction` 纯状态机驱动：喷射中持续 `setPos(anchor)`、速度归零、`tickCount++`、维持荧光光源并直接 return（不执行常规物理/碰撞）；到期后清空喷射/锚点、恢复重力，`pendingBurst` 为真则立即 `burst()`，否则 `enterSettledState(null)` 正式静止。
+- **防重复碰撞与拾取**：`onHit` 顶部、`interact` 右键捡起与 `playerTouch` 在 `dandruffSpraying` 期间直接返回，喷射破碎前 5 秒无法被碰撞触发或白嫖拾取。
+- **纯逻辑与测试**：`BasaltSmokeManager` 新增 `SprayAction`（NONE/HOLD/SETTLE/BURST）、`sprayAction(...)` 与 `shouldStartDandruffSpray(...)`；`NetherSmokeAndGlowTest` 新增 `dandruffStateMachine` 验证静止前/破碎前拦截、喷满 5 秒转移与单趟仅触发一次；全量 228 例通过。
+
+## 2.0.0.8 —— 补齐玄武岩球与荧石球的球标签 + 防漏单测护栏（2026-12-23）
+
+- **标签补齐**：`data/rotation_craft/tags/item/balls.json` 与 `balls/solid.json` 末尾追加 `rotation_craft:basalt_ball`、`rotation_craft:glowstone_ball`（2.0.0.7 实际漏写），被 `cuttable.json` 引用后切石机与 JEI 自动识别。
+- **测试护栏**：`NetherSmokeAndGlowTest` 新增 `ballTagsCoverNewBalls`，直接读取两份标签并断言 `hellfire_ball`、`magic_quartz_ball`、`netherite_ball`、`basalt_ball`、`glowstone_ball` 全部同时存在。
+- **结果**：全量 227 例通过，构建部署 2.0.0.8。
+
+## 2.0.0.7 —— 魔法石英附魔去重 + 数值调整 + 照明静止失效 + 玄武岩球【头皮屑】& 荧石球【荧光】（2026-12-23）
+
+- **附魔书 Tooltip 去重**：`BallEvocation.appendBookTooltip` 删除手动遍历 `STORED_ENCHANTMENTS` 的循环，仅保留 `evocation.book_hint` 提示行（原版 `ItemStack.addDetailsToTooltip` 已自动渲染储存附魔）；组合球继承 `BallItem` 同享去重。
+- **数值与狱火球**：圆石5 / 铁6 / 钻石8 / 下界合金11 / 铜6 / 滴水石4 / 回响25；狱火球移除 `FLAG_LOOSE`（去【松散】）。
+- **照明静止失效与染色到期**：`BallPhysicsCore` 主 tick 的【照明】条件增加 `&& !this.isSettled()`；新增 `ModAttachments.ILLUMINATE_EXPIRE_TICK`（long，服务端内部），`BallIlluminate.tick` 每刻在区域内记录 `gameTime + illuminateGlowTicks()`；`onEntityTickPost` 通过纯函数 `shouldClearIlluminateColor` 在未发光或到期（即使 `GLOWING` 仍存在）时把 `ILLUMINATE_COLOR` 归零；效果移除/到期也清到期刻。
+- **新球与特性**：`ModItems` 新增 `BASALT_BALL` / `GLOWSTONE_BALL`；`BallBehavior` 新增 `FLAG_DANDRUFF = 1<<16`、`FLAG_FLUORESCENCE = 1<<17` 及 `hasDandruff()/hasFluorescence()`，玄武岩球（伤害4/重量6/弹性3/蓄力5/稀有14/无坚固【头皮屑】/BASALT 音）、荧石球（伤害1/坚固20/重量5/弹性3/蓄力3/稀有10/【照明】【荧光】/GLASS 音）；`BallChanceTrait` 新增 `DANDRUFF`/`FLUORESCENCE`（1<<24/25）并纳入 `PER_THROW`；`BallPhysicsCore` 新增 `TRAIT_DANDRUFF`/`TRAIT_FLUORESCENCE` 映射；切球索引追加 24 玄武岩 / 25 荧石，`BallFragments` 与 `Ball3DModels.KEYS` 同步；`BallTooltip` 头皮屑三参（带 desc.dandruff）、荧光两参（无 Shift 描述）。
+- **全链路资源**：新增两颗球的配方（十字 `45682`：玄武岩/荧石粉各 4 边+1 中心）、`balls` 与 `balls/solid` 标签、物品/模型/3D(q1-q4)/弩/流星锤/半球/四分片/组合分片 `24..25` 全部 JSON；`ball_half/ball_quarter/combo_ball`（8 处分发）追加 24/25，`flail.json` 与 `crossbow.json` 追加 basalt/glowstone；中英语言新增 4 个名称键 + 头皮屑/荧光词条键（无 desc.fluorescence）。所有贴图沿用设计侧已落盘 png，未改动任何 png。
+- **【头皮屑】火山灰烟幕**：新增 `ModParticles.BASALT_ASH` + `particles/basalt_ash.json` + 客户端 `BasaltAshParticle`（3 秒/格匀速下降 `-1/60`、无重力、水平快速阻尼、实体碰撞立即移除、寿命300、末20%淡出）；`RotationCraftClientModBus` 注册 provider；新增 `BasaltSmokeManager`：烟幕半径 7~11 随机、喷射 100 刻、顶部遮挡面喷射后按 1/60 下降、重叠推开/扩半径（上限 24、单维上限 32 团）、每刻 24~40 颗粒子、纯几何 `isBlockedByCloud`；监听 `LivingChangeTargetEvent` 阻断被烟幕挡住的仇恨变更，每 5 刻扫描烟幕内/视线被挡的 `Mob` 清除 `getTarget`/`ATTACK_TARGET`/`NeutralMob` 愤怒；`BallPhysicsCore` 在 `enterSettledState` 首次触发原地喷射并悬停至喷射结束才静止，`burst()` 未触发时原地起独立烟幕；`BallStickHelper` 每次粘附叠加喷射/半径/延时。
+- **【荧光】动态光源 + 持续普通发光**：新增 `BallLightManager`：仅替换空气或静态水源为 15 级 `Blocks.LIGHT`（绝不覆盖实体方块），球移动/破碎/拾取/移除/维度卸载立即还原旧状态，每 10 刻兜底清理；`BallPhysicsCore.tick()` 在 `!isTough()` 早退前调用，每 5 刻对半径 `fluorescenceGlowRadius=5` 内活体（排除 owner）施加 `GLOWING`（`fluorescenceGlowTicks=100`），不触碰 `ILLUMINATE_COLOR`；`BallStickHelper` 粘附时同样刷新光源与发光。
+- **配置**：`Config` 新增 `basaltSmokeMinRadius=7.0`、`basaltSmokeMaxRadius=11.0`、`basaltSmokeSprayTicks=100`、`fluorescenceGlowRadius=5.0`、`fluorescenceGlowTicks=100`。
+- **测试**：新增 `NetherSmokeAndGlowTest`（烟幕几何遮挡/7 球伤害与新球属性/特性与 Tooltip/照明到期/接入与配置校验）并适配旧索引测试，全量 226 例通过。
+
+## 2.0.0.6 —— 【融化】上限单独放行 + 方块火焰粒子修复 + 重写【远古】斩杀消散粒子（2026-12-23）
+
+- **【融化】上限放行**：`BallHeatHelper.ballMaxHeat/clampBallHeat` 新增 4 参 meltThreshold 重载（旧 3 参委托 meltThreshold=0）：带【狱火X】仍优先锁死 X；其他球基础上限 `heatLivingMax`，带【融化】阈值（如冰球【融化500】）单独放行至 `max(实体上限, meltThreshold)`；`BallPhysicsCore.maxHeat()` 传入 `p.meltThreshold()`。
+- **方块火焰粒子修复**：粒子调度与传导步长 dt 解耦（每 5 刻独立执行）；预算改为 48 包；轮转起点 `(gameTime/5) % total`；火焰优先两趟环形扫描（先 `heat >= heatScalding` 火焰，再用 `5.0F <= heat < heatScalding` 烟雾补位），仅真正发送时计预算、跳过地下/低温不占额度；上方遮挡判定改为 `!isSolidRender()`（草/花/雪片/铁轨下方可正常冒火）。
+- **【远古】斩杀消散粒子重写**：新增双端安全 `ModParticles` 注册 `ANCIENT_PIXEL`（`SimpleParticleType(false)`）并在 `RotationCraft` 构造注册；新增 `assets/rotation_craft/particles/ancient_pixel.json` 与客户端 `AncientPixelParticle`（SingleQuadParticle，1 像素 0.032 / 2 像素 0.058 锐利方块、真实取色、hasPhysics=false、gravity=0、向上加速 0.014 上限 0.42、水平阻尼 0.96、寿命 14~26、前 60% 不透明后 40% 淡出缩小、低亮下限）；`RotationCraftClientModBus` 通过 `RegisterParticleProvidersEvent.registerSpriteSet` 注册 provider。
+- **`AncientExecutionClientFx` 重写**：移除 DustParticleOptions；全图遍历贴图（alpha<=128 过滤，ARGB.red/green/blue 取色）缓存 `PALETTE_CACHE`，读不到资源时回退 `DynamicTexture.getPixels()`；资源包重载在 `RotationCraftClient` 清空色板缓存；每刻按碰撞箱体积生成 10~28（普通人型约 14）个彩色像素粒子；维护上一刻处决实体快照，死亡/移除时额外爆发 60~90 个冲天消散粒子。
+- **测试**：`HeatConductionTest` 新增融化上限用例（冰球 500 可累积到 500、普通球 200、狱火+冰球锁 50、负值归零、兼容重载），全量 221 例通过。
+
+## 2.0.0.5 —— 球热量上限锁定（狱火球锁 X / 其他球与实体同上限）（2026-12-23）
+
+- **纯逻辑上限**：`BallHeatHelper.ballMaxHeat(hasHellfire, hellfireValue, entityMaxHeat)` 与 `clampBallHeat(...)` —— 带【狱火X】的球上限锁死 X（完整狱火球【狱火50】=50.0F），其他球上限 = `Config.heatLivingMax()`（默认 200.0F），负值钳制回 0。
+- **全部写入口封顶**：`BallPhysicsCore` 新增 `maxHeat()`；`setHeatValue` 用 `min(heat, maxHeat())` 并保持 ≥0；`addHeat`/`addConductedHeat` 用 `Math.min(maxHeat(), heat + amount)`；`resetThrowTraitFlags`、`setItem`、`readAdditionalSaveData`（含旧存档 `rc_heat`）在保底 `hellfireInitialHeat` 后同样经 `maxHeat()` 封顶，狱火球精准锁死在 X，普通球无法突破 200。
+- **测试**：`HeatConductionTest` 新增上限锁定用例（狱火50、组合【狱火25】、普通200、负值归零、叠加不超限），全量 220 例通过。
+
+## 2.0.0.4 —— 热量传导系统性能优化 + 狱火球长期恒温热源（2026-12-23）
+
+- **方块热循环零实体查询**：`BallHeatHandler.onServerTick` 改为纯方块 6 邻居传导快路径（预创建 `MutableBlockPos`、`Long2FloatOpenHashMap` blockDeltas、6 元素原始数组、`level.isRaining()` 不下雨短路、5 参 `heatMediumOf` 重载、`clearCache` 同步清 `CONDUCT_MEDIUM_CACHE`）；删除 `scaldPlayersStandingOnHotBlocks` 全热方块实体查询，烫脚与方块→实体导热反转到 `onEntityTick`/`conductBallHeat` 的实体侧，按 `isNearHotChunk` O(1) 索引决定是否进入。
+- **热区块索引与防雪崩**：`ProspectingHeatData` 维护 `Long2IntOpenHashMap chunkCounts`（新增/移除/反序列化重建，`isNearHotChunk` 查 3×3 区块），`MAX_ENTRIES` 降至 2048；`setHeatAndClean`/`addConductedHeat`/`applyConductedDeltaRaw` 满表拒绝新建，仅 `addHeat` 允许直接遍历 `entries` 淘汰最旧（移除全表 HashMap 拷贝）；`BallHeatConduction` 新增 `MIN_LIVE_HEAT=0.5`、`MIN_SPREAD_SOURCE_HEAT=2.0`、`MIN_SPREAD_DIFF=1.0`、低热归零、向 0 热冷邻居扩散门槛、封闭同温石头兜底冷却、`blockStepTicks`（≤256→2、≤1024→4、否则 10）与 `computeBlockSixFaceStep` 零分配快路径。
+- **弹性步长**：方块按活跃数自适应 dt（仅 `gameTime % dt == 0` 步进、速率按 dt 放大）；实体与球固定 dt=4（`tickCount % 4 == 0`），每秒散热速率与 dt=1 一致；实体邻居紧贴查询合并为单次 `getEntities(self, bb.inflate(SHELL), ...)` 并按中心相对位置归面。
+- **粒子预算**：方块粒子仅 `heat >= 5.0`、仅上方一格为空气时发射、每 5 刻、`MAX_BLOCK_PARTICLES_PER_BURST=32` 按步长抽样硬上限。
+- **狱火球恒温热源**：`BallPhysicsCore.setItem`/`resetThrowTraitFlags` 按 `hellfireInitialHeat` 保底为 `hellfireThreshold`（完整狱火球 50.0F、组合球【狱火X】为 X），`addAdditionalSaveData`/`readAdditionalSaveData` 持久化 `rc_heat`（读取后同样保底）；`BallHeatConduction` 新增 5 参 `computeSixFaceStep(..., preserveSelfHeat, faces)`（环境散失全 0、自身热量不因导热减少但照常向更冷目标输热）；`conductBallHeat` 对 `hasHellfire()` 启用 preserveSelfHeat，仅非恒温球写回扣减自身热量；外部 `setHeatValue`/`tryClearHeat` 仍可用。
+- **测试**：`HeatConductionTest` 新增 6 例（dt=1/2/4/10 每秒同速率与守恒收敛、MIN 常量与防雪崩门槛、地下封闭冷却、blockStepTicks 分档、preserveSelfHeat 恒温 50 与目标单调收敛不反超、初始热量 50/X），全量 219 例通过。
+
+## 2.0.0.3 —— 狱火球合并 + 热量传导系统重写（2026-12-23）
+
+- **狱火球合并**：移除 `netherrack_ball` / `magma_ball`，新增 `hellfire_ball`（伤害5/坚固20/重量6/弹性2/蓄力3/稀有16/【松散】/【狱火50】/SoundType.STONE）；配方改为 `["MNM","NMN","MNM"]`（岩浆块 M + 下界岩 N，产出 1）；切球索引前移至 24 颗（21 狱火 / 22 魔法石英 / 23 下界合金），`BallFragments.sources/SHORT_NAME/SHORT_ID`、`Ball3DModels.KEYS` 同步，删除 24 号切片/组合分片与全部 netherrack/magma JSON，重建 hellfire 整套物品/模型/3D/弩/流星锤/分片/组合分发与语言；移除 `FLAG_HIGH_HEAT`、`hasHighHeat`、`BallChanceTrait.HIGH_HEAT`、`TRAIT_HIGH_HEAT` 及全部高热分支与旧配置 `highHeatTransferAmount`。
+- **【狱火X】数值类词条**：`Fragment.scaled` 均分、`plus` 相加、`floor` 向下取整、`withThresholds` 保留 out.hellfire、`combineQuad` 份数≥1 取 floor 和、`comboProfileRaw` 写回；命中实体/方块每趟一次 `shouldTriggerHellfireOnHit` → 置 `hellfireIgnited = true` 后 `triggerHellfireSplash(level, ball, X)` 向半径 5 格球形内全实体与非空气方块注入 X 热量（球/生物/其它实体与方块保护检查齐全）+ 熔岩泼洒粒子（LAVA/FALLING_LAVA/FLAME）与 BLAZE_SHOOT；删除旧“热量满阈值/静止满阈值”触发与 `igniteHellfire`；`Config` 删除 `hellfireHeatTransferAmount` 只留 `hellfireIgniteRadius=5.0`；【狱火】不再阻止外部导热/引雷清零（`tryClearHeat` 去拦截），仅在球自身 `canNaturalDecay=false` 时禁止空气/水/雨自然散失。
+- **热量系统重写**：新增纯逻辑 `BallHeatConduction`（介质倍率 AIR1/RAIN5/WATER20/DIRT5/STONE10/METAL50/OTHER2；实体导热 5+5×金属甲件数；热量只能从高到低；能量守恒；加热钳制；多步单调收敛；0 热量不开启散热）；`ProspectingHeatData` 新增 `isEmpty/snapshot/addConductedHeat/setHeatAndClean/contains/lastHeatedTickAt/heaterAt`；`BallProspecting` 新增 `countMetalArmorOnly/heatMediumOf`（独立缓存）；`BallHeatHandler` 重写为每刻六面薄壳（0.05 格）传导：玩家/生物/非生物实体、球实体（`ballHeatTick` 经 `conductBallHeat`）、世界方块（双缓冲写回、方块上限、矿石爆破、粒子与烫脚保留），移除旧 1 秒宽限后 0.2 衰减与 5 刻 settle 逻辑；`BallPhysicsCore` 新增 `lastHeatedTick`、`addConductedHeat`（不刷新宽限期），`addHeat` 刷新，`setHeatValue` 钳制>=0并复位引雷边沿，`tryClearHeat` 直接清零复位边沿；`BallHeatHelper.checkExternalHeatThresholds` 供传导/爆发即时结算融化/引雷（不触旧静止狱火）。
+- **测试**：更新 `NetherBallsLogicTest`、新增 `HeatConductionTest`（7 例覆盖空气/雨/介质/实体倍率/高到低/守恒收敛/狱火不自然散失/0 热量），全量 213 例通过。
+
+## 2.0.0.2 —— 【狱火100】热量爆发改版 + 5 条下界词条粘附适配与非生物/球实体粘附修复（2026-12-23）
+
+- **【狱火】爆发改版**：狱岩球 `.withHellfire(100)`（Tooltip 自动显示【狱火100】）；保留「热量永不降低」守卫（`canApplyHeatChange` / `tryClearHeat`）与单次触发逻辑。`Config` 移除 `hellfireIgniteTicks`，新增 `hellfireHeatTransferAmount`（默认 150.0，0~1000），`hellfireIgniteRadius` 保持 5.0 并更新注释。`BallHeatHelper.igniteHellfire` 重写：半径 5 格球形范围内所有实体（球实体 `addHeat(150)` + 立即 `checkExternalHeatThresholds`、生物遵守 PVP 保护、其它非生物实体同样加 `PROSPECTING_HEAT`/`LAST_HEATED_TICK`/点燃）与非空气方块（球形筛选 + 区块加载 + 保护检查后 `ProspectingHeatData.addHeat(..., 150, ...)`）注入 150 热量，保留 FLAME/LAVA 粒子与火焰音效；所有调用点先置 `hellfireIgnited = true` 防多球链式递归。
+- **粘附修复**：`BallStickHelper.stickTick` 允许非生物实体/球实体目标存活时持续贴附（仅判 `target == null || !isAlive || isRemoved`）。
+- **5 条下界词条粘附适配**：`stickStrikeInner` 生物分支新增【远古N】（伤害命中后 `AncientExecutionTracker.onAncientHit`）、【高热】（无视落地条件加 50 热 + 点燃）、【唤魔】（`BallEvocation.tryStealEnchantment` 成功即 return）；非生物/球实体目标新增【高热】传热（球走 `addHeat` + 阈值结算，其它加附件热量）；方块粘附新增【高热】方块加热（保护检查 + `ProspectingHeatData`）；C 段新增【狱火】每刻强制 `igniteHellfire`（先置位防递归）；【耐热】被动生效注释标注。
+- **测试**：`NetherBallsLogicTest` 新增 2.0.0.2 断言（狱火100/旧50清理/配置150/守卫保留/链式先置位/粘附存活判定/5 词条适配），全量 211 例通过。
+
+## 2.0.0.1 —— Tooltip 精简与【远古】局部染红、【高热】全实体传热、组合球分片模型补齐（2026-12-23）
+
+- **Tooltip 清理**：【狱火】【高热】【唤魔】不再显示多余 Shift 说明（仅保留常显词条行）；【耐热】保留 `真（合）金不怕火炼` Shift 描述；【远古】改为单行文本，仅 `远古（0:15）` 由 `effectWithDuration` 局部染红，删除拆行 warningLine、整行 RED 与额外 detailLine；中英语言删除 5 个不再使用的键并改写 `entry.ancient` 为 `%1$s / %2$s` 单行格式。
+- **【高热】全实体传热**：`BallHeatHelper.checkExternalHeatThresholds` 供外部热源加热球后立刻结算融化/引雷/狱火阈值（静止球亦可触发）；`BallPhysicsCore.onHitEntity` 在 hurtServer 之前对任意实体传热 —— 命中球实体走 `addHeat` + 立即阈值结算，命中生物保留 PVP 保护，命中非生物实体（矿车/船/盔甲架等）同样写入 PROSPECTING_HEAT + LAST_HEATED_TICK 并超过点燃阈值续燃。
+- **组合球切片模型**：新增 16 个 `combo_piece_21..24_{1..4}.json`（分别映射 netherrack/magma/magic_quartz/netherite 的 quarter 贴图）；`items/combo_ball.json` 的 gui 与 fallback 共 8 处 combo_slot select 全部补齐 when 21..24 分发。
+- **测试**：`NetherBallsLogicTest` 新增外部热源阈值结算（含耐热免疫融化/狱火单次引雷）；`BallTooltipTest` 新增 Tooltip 规则/语言键与组合球分片模型/8 处下发覆盖测试；全量 210 例通过。
+
+## 2.0.0.0 —— 下界维度篇：4 颗新球、5 条新词条、【远古】药水与处决、【引雷】边沿单次触发（2026-12-23）
+
+- **新球（4 颗）**：狱岩球【松散】【狱火50】、熔岩球【松散】【高热】、魔法石英球【魔法】【唤魔】、下界合金球（fireResistant）【穿甲】【耐热】【远古50】；物品注册、配方、切球来源（下标 21..24）、短名/半成品/弩/流星锤/3D 模型、标签与双语语言全部接入；创造栏与 JEI 自动展示。
+- **词条模型**：BallProfile 新增 `FLAG_HIGH_HEAT / FLAG_EVOCATION / FLAG_HEAT_RESISTANT` 与 `hellfireThreshold / ancientThreshold` 字段及 helper；BallFragments 全链路透传（阈值切开不缩放、组合取最高；耐热通过 flags 组合 100% 生效且不进 PER_THROW）；BallChanceTrait 新增 HIGH_HEAT / EVOCATION；BallTooltip 补齐 5 条新词条常显与 Shift 描述。
+- **【狱火】+【引雷】改造**：BallPhysicsCore 统一 addHeat/tryClearHeat/setHeatValue，带【狱火】拒绝任何降热（含引雷清零）；引雷改为 `shouldTriggerThunder` 满热边沿单次触发，无狱火清零后可再劈、有狱火整趟只劈一次；【狱火】满热冒火焰粒子，命中实体/方块或静止时单次点燃半径 5 格（豁免投掷者、遵守 PVP 保护）。
+- **【高热】**：未落地命中实体/方块直接传递 50 热量（实体受 heatLivingMax 封顶，方块经 ProspectingHeatData 加热）；触地那一刻（dir==UP / onGround / settled）仍先加温再置 hasTouchedGround；熔岩粒子持续散发。
+- **【唤魔】**：新增 BallEvocation —— 附魔书态判定、`BallAmmo.isBall` 首行拦截（不可手扔/弩/球堆/切石机/流星锤/发射器），BallItem.isFoil 与附魔书 tooltip，命中概率窃取 1 条附魔并生成附魔书态掉落物；BallAnvilHandler 新增附魔书态按原版规则合并（canEnchant、互斥、同级未满 +1）。
+- **【耐热】+【远古】**：火/岩浆伤害免疫（球实体 fireImmune + hurtServer、BallHeatHelper 跳过融化、ItemEntity 掉落物经 EntityInvulnerabilityCheckEvent 防火）；ModEffects 注册 AncientEffect（负面，伤害最终 +level%），新增自定义伤害类型 ancient_execution 及其 bypass 标签与中英死亡文本；AncientExecutionTracker 命中赋予/升级【远古】，达到阈值触发永久每秒流失 10% 初始最大生命值处决（附件持久化 + 唯一属性修饰符 + 最后一滴血真伤斩杀/兜底死亡，死亡与重生清理）；客户端 AncientExecutionClientFx 生成纹理取样消散尘埃粒子。
+- **配置**：hellfireIgniteRadius=5.0 / hellfireIgniteTicks=100 / highHeatTransferAmount=50.0 / evocationStealChance=0.02 / ancientDurationTicks=300 / ancientDrainPercentPerSec=0.10。
+- **测试**：新增 NetherBallsLogicTest（狱火/引雷/高热/唤魔/耐热/远古/碎片透传），全量 207 例通过。
+
 ## 1.2.3.84 —— 【逆流】描述改为常显双行（含彩虹色第二行）（2026-12-20）
 
 - `BallTooltip.Entry` 新增常显附加行字段：`Entry(Component text, Kind kind, List<Component> extraLines, List<Component> details)`；保留旧工厂与新增四参工厂；`detail()` 兼容不变。

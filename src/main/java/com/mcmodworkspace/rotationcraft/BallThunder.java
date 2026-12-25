@@ -195,6 +195,7 @@ public final class BallThunder {
             per = Config.thunderMinPerBranch();   // 防御性兜底：别掉进原版「小于 1 直接忽略」的区间
         }
         Entity owner = source.getOwner();
+        boolean avoidSameSide = owner != null                 && source.traitFired(BallPhysicsCore.TRAIT_KINDNESS)                 && source.profile().kindness();
 
         // 本批范围伤害半径（作者 2026-12-08）：<= 0 时退化为「只打直接选中的那个」
         double radius = Config.thunderDamageRadius();
@@ -253,6 +254,9 @@ public final class BallThunder {
             if (radius > 0.0D) {
                 AABB area = new AABB(strikePos, strikePos).inflate(radius);
                 for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, area)) {
+                    if (avoidSameSide && com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.isSameSide(owner, living)) {
+                        continue;
+                    }
                     if (!living.isAlive() || living.isRemoved() || living.isSpectator()) {
                         continue;
                     }
@@ -264,7 +268,8 @@ public final class BallThunder {
                 }
             } else if (target != null && target.entity() instanceof LivingEntity living) {
                 // 半径为 0：退化回「只有被直接选中的那个吃伤害」
-                if (living.isAlive() && !living.isRemoved() && !living.isSpectator()) {
+                if (living.isAlive() && !living.isRemoved() && !living.isSpectator()
+                        && !(avoidSameSide && com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.isSameSide(owner, living))) {
                     recordPending(level, living, per, truePhysical, owner);
                 }
             }
@@ -355,6 +360,7 @@ public final class BallThunder {
         List<Candidate> out = new ArrayList<>();
         AABB box = source.getBoundingBox().inflate(Config.thunderRadius());
         Entity owner = source.getOwner();
+        boolean avoidSameSide = owner != null                 && source.traitFired(BallPhysicsCore.TRAIT_KINDNESS)                 && source.profile().kindness();
 
         // ① 所有实体 —— 作者指定「只中一次」的粒度是**所有实体**，
         //    所以候选池也得涵盖非生物实体（箭 / 船 / 矿车 / 别的投射物……），
@@ -363,6 +369,10 @@ public final class BallThunder {
         //    ⚠️ **掉落物除外**（作者指定）：闪电不去追地上的物品，
         //    否则一场雷会把周围的掉落物全当靶子。
                 for (Entity entity : level.getEntitiesOfClass(Entity.class, box)) {
+                    if (avoidSameSide && entity instanceof LivingEntity living
+                            && com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.isSameSide(owner, living)) {
+                        continue;
+                    }
             if (!level.isLoaded(entity.blockPosition())) {
                 continue;
             }

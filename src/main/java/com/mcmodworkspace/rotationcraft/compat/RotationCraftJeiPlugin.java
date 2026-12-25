@@ -1,6 +1,7 @@
 package com.mcmodworkspace.rotationcraft.compat;
 
 import com.mcmodworkspace.rotationcraft.BallComboRecipe;
+import com.mcmodworkspace.rotationcraft.BallTubeUpgradeRecipe;
 import net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
 import mezz.jei.api.recipe.IFocusGroup;
@@ -355,6 +356,8 @@ public class RotationCraftJeiPlugin implements IModPlugin {
         //    （证据：JEI 30.x 有 IExtendableCraftingRecipeCategory + ICraftingCategoryExtension，
         //     组合球那两条也正是靠这里才显示出来的。）
         registration.getCraftingCategory().addExtension(FlailRecipe.class, flailExtension());
+        // 球筒联装升级配方（3×2）
+        registration.getCraftingCategory().addExtension(BallTubeUpgradeRecipe.class, ballTubeUpgradeExtension());
 
         // 四合一：2×2 四格，都是示例四分之一球
         registration.getCraftingCategory().addExtension(
@@ -491,6 +494,47 @@ public class RotationCraftJeiPlugin implements IModPlugin {
         return new SlotDisplay.ItemStackSlotDisplay(
                 new net.minecraft.world.item.ItemStackTemplate(net.minecraft.world.item.Items.IRON_CHAIN));
     }
+    private static ICraftingCategoryExtension<BallTubeUpgradeRecipe> ballTubeUpgradeExtension() {
+        return new ICraftingCategoryExtension<>() {
+            @Override
+            public List<SlotDisplay> getIngredients(RecipeHolder<BallTubeUpgradeRecipe> holder) {
+                ItemStack single = new ItemStack(holder.value().side().value());
+                ItemStack center = new ItemStack(holder.value().center().value());
+                return List.of(
+                        tubeDisplay(single),
+                        tubeDisplay(new ItemStack(net.minecraft.world.item.Items.LEAD)),
+                        tubeDisplay(single),
+                        SlotDisplay.Empty.INSTANCE,
+                        tubeDisplay(center),
+                        SlotDisplay.Empty.INSTANCE);
+            }
+
+            @Override
+            public int getWidth(RecipeHolder<BallTubeUpgradeRecipe> holder) {
+                return 3;
+            }
+
+            @Override
+            public int getHeight(RecipeHolder<BallTubeUpgradeRecipe> holder) {
+                return 2;
+            }
+
+            @Override
+            public void setRecipe(RecipeHolder<BallTubeUpgradeRecipe> holder, IRecipeLayoutBuilder builder,
+                                  ICraftingGridHelper gridHelper, IFocusGroup focuses) {
+                gridHelper.createAndSetIngredientsFromDisplays(
+                        builder, getIngredients(holder), 3, 2);
+                gridHelper.createAndSetOutputs(builder,
+                        tubeDisplay(new ItemStack(holder.value().result().value())));
+            }
+        };
+    }
+
+    private static SlotDisplay tubeDisplay(ItemStack stack) {
+        return new SlotDisplay.ItemStackSlotDisplay(
+                net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(stack));
+    }
+
     private static <R extends CraftingRecipe> ICraftingCategoryExtension<R> comboExtension(
             int width, int height, SlotDisplay ingredient) {
         return new ICraftingCategoryExtension<>() {

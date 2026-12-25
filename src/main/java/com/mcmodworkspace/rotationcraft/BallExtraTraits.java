@@ -3,6 +3,7 @@ package com.mcmodworkspace.rotationcraft;
 import org.jetbrains.annotations.Nullable;
 
 import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
+import com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper;
 import com.mcmodworkspace.rotationcraft.entity.DripstoneShard;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -237,16 +238,16 @@ public final class BallExtraTraits {
     public static final double SHRIEK_IMPACT_RADIUS = 10.0D;
 
     /**
-     * 【尖啸】：射线的<b>距离上限</b> —— <b>256 格</b>（作者 2026-10-16 指定）。
+     * 【尖啸】：射线的<b>距离上限</b> —— <b>64 格</b>（受 Config.shriekMaxRange 控制，默认 64）。
      *
-     * <p>一路没撞到方块时，就把「起点沿速度方向 256 格」那一点当成终点：
+     * <p>一路没撞到方块时，就把「起点沿速度方向 64 格」那一点当成终点：
      * 在那里触发落点判定（落点效果、音波、球停下），而不是继续往前飞。</p>
      *
      * <p>⚠️ 这条是为<b>末地</b>准备的 —— 末地有大量没有方块的虚空，
      * 射线会一路 MISS。若不设上限，球会被直接放到极远处（甚至飞出世界边界），
      * 那就是作者要防的 bug。</p>
      */
-    private static final double SHRIEK_MAX_RANGE = 256.0D;
+    private static final double SHRIEK_MAX_RANGE = 64.0D;
 
     /** 【尖啸】：路径伤害（作者指定 5） */
     public static final float SHRIEK_PATH_DAMAGE = 10.0F;   // 作者 2026-10-18：5 -> 10
@@ -309,7 +310,33 @@ public final class BallExtraTraits {
      *
      * @return 落点扩散动画还需要走几帧（0 表示不播）
      */
-    public static int shriek(BallPhysicsCore ball, ServerLevel level, boolean armorPiercing) {
+    public static Vec3 computeShriekPostBounceDir(
+        Vec3 incomingDir, Vec3 faceNormal, @Nullable Vec3 steeredDir) {
+    Vec3 n = faceNormal.lengthSqr() > 1.0E-9D ? faceNormal.normalize() : new Vec3(0.0D, 1.0D, 0.0D);
+    double dot = incomingDir.dot(n);
+    Vec3 reflected = incomingDir.subtract(n.scale(2.0D * dot));
+    if (reflected.lengthSqr() < 1.0E-9D) {
+        return Vec3.ZERO;
+    }
+    Vec3 reflectedUnit = reflected.normalize();
+    if (steeredDir != null && steeredDir.lengthSqr() > 1.0E-9D) {
+        Vec3 steeredUnit = steeredDir.normalize();
+        if (steeredUnit.dot(n) > 0.05D) {
+            return steeredUnit;
+        }
+    }
+    return reflectedUnit;
+}
+
+public static double projectOntoSegment(Vec3 point, Vec3 segStart, Vec3 segDir, double segLen) {
+    if (segLen <= 0.0D || segDir.lengthSqr() < 1.0E-9D) {
+        return 0.0D;
+    }
+    double t = point.subtract(segStart).dot(segDir.normalize());
+    return Math.max(0.0D, Math.min(segLen, t));
+}
+
+public static int shriek(BallPhysicsCore ball, ServerLevel level, boolean armorPiercing) {
         Vec3 velocity = ball.getDeltaMovement();
         if (velocity.lengthSqr() < 1.0E-6D) {
             return 0;   // 没速度就不知道该往哪飞
@@ -355,13 +382,13 @@ public final class BallExtraTraits {
         Vec3 cursor = from;
         Vec3 dir = velocity.normalize();
 
-        // ===== 【尖啸】射程上限：球 256 格，**有绳长约束的锤头到线长就收尾** =====
+        // ===== 【尖啸】射程上限：默认 64 格（Config.shriekMaxRange），**有绳长约束的锤头到线长就收尾** =====
         //
         // ⚠️⚠️ 作者 2026-11-18 报「打空气时回归会慢」。
         //
-        //   根因：`SHRIEK_MAX_RANGE` 是 256 格。一路没撞到方块时，终点就取 256 格外的那个点，
+        //   根因：射程上限原为 256 格。一路没撞到方块时，终点就取射程末端那个点，
         //   而循环末尾的 `shriekLand(lastPoint, null)` 会把锤头**直接钉在那儿**。
-        //   锤头是被绳子拴着的 —— 被扔到 256 格外之后线长判定必然被越过，
+        //   锤头是被绳子拴着的 —— 被扔到射程末端之后线长判定必然被越过，
         //   接下来全靠绳子把它一路拽回 30 格球面，那一段就是玩家感觉到的「回归非常慢」。
         //   撞到方块时没这个问题：射线先撞墙，落点本来就在 30 格内。
         //
@@ -371,7 +398,7 @@ public final class BallExtraTraits {
         //   不需要往世界里生成任何实体，也就没有「撞完要清掉」的收尾问题。
         //
         //   **球本体（没有绳子）完全不受影响** —— 它没有「线长」这回事，
-        //   下面这个 instanceof 不进，`range` 仍是 256。
+        //   下面这个 instanceof 不进，`range` 仍是 Config.shriekMaxRange()（默认 64）。
         double range = Config.shriekMaxRange();
         if (ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity ropeHead) {
             // 屏障立在「以主人为圆心、半径 = 线长」的那个球面上 —— 所以量的是**剩余绳长**：
@@ -384,118 +411,206 @@ public final class BallExtraTraits {
             range = Math.max(0.0D, Math.min(range, rope - used));
         }
 
-        // ★ **出手即判定一次轨迹修正**（作者 2026-10-17 要求）
-        //
-        //   原来只在「每段算完之后」才跑修正链 —— 于是第一段永远是原始方向，
-        //   表现就是「出手那一下是直线，要等飞完一段（或撞墙）之后才开始拐」。
-        //   这里在**出手那一刻**先用当前点（球的位置）跑一遍，于是第一段就已经朝目标，
-        //   轨迹从一开始就能弯，而不是白白先飞一段直线。
-        //
-        //   注意用的是 `from`（球此刻的位置）而不是段的终点：这一步问的就是
-        //   「站在出手点上，有没有词条想改我的初始航向」。
-        dir = steerPath(ball, from, dir);
+        // ★ 每步开头检查【智慧】追踪/折射；撞墙后先反射再考虑转向
         Vec3 lastPoint = from;
         ball.recordShriekPathPoint(from);
         Vec3 lastRecorded = from;
         double remainingRange = range;
         @Nullable Direction lastFace = null;
         Vec3 lastDir = dir;
+        java.util.Set<java.util.UUID> shriekVisited = new java.util.HashSet<>();
+        int wisdomRefractTotal = ball.hasWisdom()
+                ? Math.max(SHRIEK_WISDOM_MIN_SEGMENTS, ball.getWisdomRemainingForShriek()) : 0;
+        int wisdomRefractLeft = wisdomRefractTotal;
+        int maxSteps = maxBounces + wisdomRefractTotal * 2 + 2;
+        int wallBounceUsed = 0;
 
-        for (int bounce = 0; bounce <= maxBounces && remainingRange > 1.0E-3D; bounce++) {
-            // ① 从当前点朝当前方向射到剩余射程上限
-            Vec3 to = cursor.add(dir.scale(remainingRange));
-        to = clipToLoadedOnly(level, cursor, to);
-            BlockHitResult hit = level.clip(new ClipContext(cursor, to,
+        for (int step = 0; step < maxSteps && remainingRange > 1.0E-3D; step++) {
+            Vec3 naturalTo = clipToLoadedOnly(level, cursor, cursor.add(dir.scale(remainingRange)));
+            BlockHitResult naturalHit = level.clip(new ClipContext(cursor, naturalTo,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
-            boolean miss = hit.getType() == HitResult.Type.MISS;
-            Vec3 end = miss ? to : hit.getLocation();
-
-
-            // ===== 路径生物检测（作者 2026-12-06）=====
-            //
-            // ⚠️ 原来这里**只测方块**（level.clip），完全无视路径上的生物 ——
-            //    于是带【粘附】的回响-粘液球会直接穿怪飞走、永远粘不到怪身上。
-            //    现在按【穿透】额度决定：有额度就消耗 1 点穿过去，没额度就当场截断。
+            boolean miss = naturalHit.getType() == HitResult.Type.MISS;
+            BlockHitResult hit = naturalHit;
+            Vec3 end = miss ? naturalTo : naturalHit.getLocation();
             Entity blockedEntity = null;
-            Vec3 segEnd = end;
-            {
-                final Vec3 segStart = cursor;   // lambda 要 final 副本（cursor 在循环里会被重新赋值）
-                net.minecraft.world.phys.AABB sweep = new net.minecraft.world.phys.AABB(segStart, end).inflate(0.3D);
-                final Vec3 segEndRef = end;
-                List<net.minecraft.world.phys.EntityHitResult> entityHits = new ArrayList<>();
-                for (Entity candidate : level.getEntities(ball, sweep,
-                        e -> e.isAlive() && !e.isRemoved() && e.isPickable() && e != owner)) {
-                    java.util.Optional<Vec3> clip = candidate.getBoundingBox().inflate(0.3D).clip(segStart, segEndRef);
-                    clip.ifPresent(point -> entityHits.add(new net.minecraft.world.phys.EntityHitResult(candidate, point)));
+            boolean directSegmentDone = false;
+            boolean chainContinued = false;
+
+            if (wisdomRefractLeft > 0 && !ball.isStickReadyForAttach()) {
+                LivingEntity directTarget = BallWisdomHelper.findShriekWisdomTarget(ball, level, cursor, shriekVisited);
+                if (directTarget != null) {
+                    Vec3 targetCenter = directTarget.getBoundingBox().getCenter();
+                    Vec3 toTarget = targetCenter.subtract(cursor);
+                    if (toTarget.lengthSqr() > 1.0E-9D) {
+                        dir = toTarget.normalize();
+                    }
+                    BlockHitResult targetHit = level.clip(new ClipContext(cursor, targetCenter,
+                            ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+                    boolean targetMiss = targetHit.getType() == HitResult.Type.MISS;
+                    Vec3 targetEnd = targetMiss ? targetCenter : targetHit.getLocation();
+                    double targetLen = cursor.distanceTo(targetEnd);
+                    boolean canChain = targetMiss && remainingRange - targetLen > 1.0E-3D && pierceBudget > 0;
+                    boolean hitWallOrFinal = !targetMiss || !canChain;
+                    shriekSegment(ball, level, cursor, targetEnd, armorPiercing, owner, targetMiss, hitWallOrFinal);
+                    ball.recordShriekPathPoint(targetEnd);
+                    lastRecorded = targetEnd;
+                    shriekVisited.add(directTarget.getUUID());
+                    wisdomRefractLeft--;
+                    if (canChain) {
+                        pierceBudget--;
+                        remainingRange -= targetLen;
+                        cursor = targetEnd;
+                        lastPoint = targetEnd;
+                        lastFace = null;
+                        lastDir = dir;
+                        chainContinued = true;
+                    } else {
+                        directSegmentDone = true;
+                        end = targetEnd;
+                        hit = targetHit;
+                        miss = targetMiss;
+                        blockedEntity = targetMiss ? directTarget : null;
+                    }
                 }
-                // 按离 cursor 的距离从近到远
-                entityHits.sort(java.util.Comparator.comparingDouble(h -> segStart.distanceToSqr(h.getLocation())));
-                for (net.minecraft.world.phys.EntityHitResult eh : entityHits) {
-                    if (pierceBudget > 0) {
-                        pierceBudget--;   // 消耗 1 点额度，继续穿过去
+                if (chainContinued) {
+                    continue;
+                }
+                if (!directSegmentDone) {
+                    double wisdomRadius = Config.wisdomRadius();
+                    LivingEntity midTarget = null;
+                    double bestT = Double.MAX_VALUE;
+                    Vec3 bestTurn = null;
+                    double naturalLen = cursor.distanceTo(end);
+                    if (naturalLen > 0.35D) {
+                        AABB capsule = new AABB(cursor, end).inflate(wisdomRadius);
+                        for (LivingEntity cand : level.getEntitiesOfClass(LivingEntity.class, capsule)) {
+                            Vec3 candCenter = cand.getBoundingBox().getCenter();
+                            double t = projectOntoSegment(candCenter, cursor, dir, naturalLen);
+                            if (t <= 0.25D || t >= naturalLen - 0.1D) {
+                                continue;
+                            }
+                            Vec3 turnPoint = cursor.add(dir.scale(t));
+                            if (candCenter.distanceTo(turnPoint) > wisdomRadius) {
+                                continue;
+                            }
+                            if (!BallWisdomHelper.isShriekWisdomCandidate(ball, level, cand, turnPoint, shriekVisited)) {
+                                continue;
+                            }
+                            if (BallWisdomHelper.isBetterShriekCandidate(ball, cand, t, midTarget, bestT)) {
+                                midTarget = cand;
+                                bestT = t;
+                                bestTurn = turnPoint;
+                            }
+                        }
+                    }
+                    if (midTarget != null && bestTurn != null) {
+                        shriekSegment(ball, level, cursor, bestTurn, armorPiercing, owner, true, false);
+                        ball.recordShriekPathPoint(bestTurn);
+                        lastRecorded = bestTurn;
+                        remainingRange -= bestT;
+                        cursor = bestTurn;
+                        lastPoint = bestTurn;
+                        lastFace = null;
+                        lastDir = dir;
                         continue;
                     }
-                    // 没额度了 —— 射线在这一只身上被挡住
-                    blockedEntity = eh.getEntity();
-                    segEnd = eh.getLocation();
+                }
+            }
+
+            if (!directSegmentDone) {
+                Vec3 segEnd = end;
+                {
+                    final Vec3 segStart = cursor;
+                    net.minecraft.world.phys.AABB sweep = new net.minecraft.world.phys.AABB(segStart, end).inflate(0.3D);
+                    final Vec3 segEndRef = end;
+                    List<net.minecraft.world.phys.EntityHitResult> entityHits = new ArrayList<>();
+                    for (Entity candidate : level.getEntities(ball, sweep,
+                            e -> e.isAlive() && !e.isRemoved() && e.isPickable() && e != owner
+                            && (!(e instanceof BallPhysicsCore otherBall)
+                            || (!otherBall.isDandruffSpraying() && !otherBall.isStickActive()
+                            && !ProjectileDamageLogic.sameVolleyGraceBlocksHit(ball.tickCount, otherBall.tickCount,
+                            owner != null && owner == otherBall.getOwner()))))) {
+                        java.util.Optional<Vec3> clip = candidate.getBoundingBox().inflate(0.3D).clip(segStart, segEndRef);
+                        clip.ifPresent(point -> entityHits.add(new net.minecraft.world.phys.EntityHitResult(candidate, point)));
+                    }
+                    entityHits.sort(java.util.Comparator.comparingDouble(h -> segStart.distanceToSqr(h.getLocation())));
+                    for (net.minecraft.world.phys.EntityHitResult eh : entityHits) {
+                        if (pierceBudget > 0) {
+                            pierceBudget--;
+                            continue;
+                        }
+                        blockedEntity = eh.getEntity();
+                        segEnd = eh.getLocation();
+                        break;
+                    }
+                }
+                shriekSegment(ball, level, cursor, segEnd, armorPiercing, owner, miss && blockedEntity == null, true);
+                ball.recordShriekPathPoint(segEnd);
+                lastRecorded = segEnd;
+                if (ball.isStickReadyForAttach() && (blockedEntity != null || !miss)) {
+                    Vec3 attachPoint = blockedEntity != null ? segEnd : end;
+                    if (ball.tryStickAt(level, attachPoint, blockedEntity, blockedEntity != null ? null : hit)) {
+                        return 1;
+                    }
+                }
+                if (blockedEntity != null) {
+                    lastFace = null;
+                    lastDir = dir;
+                    lastPoint = segEnd;
+                    remainingRange = 0.0D;
+                    break;
+                }
+            } else {
+                if (ball.isStickReadyForAttach() && (blockedEntity != null || !miss)) {
+                    BlockHitResult stickHit = blockedEntity != null ? null : hit;
+                    if (ball.tryStickAt(level, end, blockedEntity, stickHit)) {
+                        return 1;
+                    }
+                }
+                if (blockedEntity != null) {
+                    lastFace = null;
+                    lastDir = dir;
+                    lastPoint = end;
+                    remainingRange = 0.0D;
                     break;
                 }
             }
-            // ② 这一段：路径特效 + 路径判定 + 落点那一整套（音效 / 音爆 / 范围伤害 / 效果）
-            shriekSegment(ball, level, cursor, segEnd, armorPiercing, owner, miss && blockedEntity == null);
-        ball.recordShriekPathPoint(segEnd);
-        lastRecorded = segEnd;
-            // ===== 与【粘附】协同（作者 2026-12-06）=====
-            //
-            // 本趟粘附已掷中 + 这一段被实体/方块挡住 ⇒ 直接粘上去，结束整条尖啸。
-            // ⚠️ 不再调 shriekLand —— 那会把球挪到落点，一挪就脱离吸附了。
-            if (ball.isStickReadyForAttach() && (blockedEntity != null || !miss)) {
-                Vec3 attachPoint = blockedEntity != null ? segEnd : end;
-                // 生物传 null 方块命中；方块则原样传射线给出的精确 BlockHitResult（保住真实 blockPos/法线）
-                if (ball.tryStickAt(level, attachPoint, blockedEntity, blockedEntity != null ? null : hit)) {
-                    return 1;
-                }
-            }
-            if (blockedEntity != null) {
-                // 粘附没掷中 / 已经在吸附：被挡住就在这个点收尾，不再往后穿
-                lastFace = null;
-                lastDir = dir;
-                lastPoint = segEnd;
-                remainingRange = 0.0D;
-                break;
-            }
             lastPoint = end;
-            remainingRange -= cursor.distanceTo(end);
-
-            // ②' **轨迹修正链**
-            dir = steerPath(ball, end, dir);
+            double segLength = cursor.distanceTo(end);
+            remainingRange -= segLength;
 
             if (miss) {
                 lastFace = null;
                 lastDir = dir;
-                if (bounce >= maxBounces || remainingRange <= 1.0E-3D) {
-                    break;   // 段数或总射程用完了
+                if (segLength <= 1.0E-6D || remainingRange <= 1.0E-3D) {
+                    break;
                 }
                 cursor = end;
                 continue;
             }
 
-            // ③ 撞墙 ⇒ 按面法线镜面反射后继续飞（方向保持单位向量）
             lastFace = hit.getDirection();
             lastDir = dir;
             double nx = hit.getDirection().getStepX();
             double ny = hit.getDirection().getStepY();
             double nz = hit.getDirection().getStepZ();
-            double dot = dir.x * nx + dir.y * ny + dir.z * nz;
-            Vec3 reflected = new Vec3(dir.x - 2.0D * dot * nx,
-                    dir.y - 2.0D * dot * ny, dir.z - 2.0D * dot * nz);
-            if (reflected.lengthSqr() < 1.0E-9D) {
-                break;   // 正好垂直撞进去，反射不出方向
+            Vec3 faceNormal = new Vec3(nx, ny, nz);
+            Vec3 nextCursor = end.add(nx * 0.05D, ny * 0.05D, nz * 0.05D);
+            Vec3 steered = null;
+            if (wisdomRefractLeft > 0) {
+                steered = steerPathWithExclude(ball, level, nextCursor, shriekVisited);
             }
-            dir = reflected.normalize();
-            cursor = end.add(nx * 0.01D, ny * 0.01D, nz * 0.01D);
+            Vec3 bouncedDir = computeShriekPostBounceDir(dir, faceNormal, steered);
+            if (bouncedDir.lengthSqr() < 1.0E-9D) {
+                break;
+            }
+            if (wallBounceUsed >= maxBounces) {
+                break;
+            }
+            wallBounceUsed++;
+            dir = bouncedDir;
+            cursor = nextCursor;
         }
-
         // ④ 整条轨迹已算完 ⇒ 球停在最后落点
         if (lastPoint.distanceToSqr(lastRecorded) > 1.0E-4D) {
             ball.recordShriekPathPoint(lastPoint);
@@ -508,7 +623,7 @@ public final class BallExtraTraits {
      * 【尖啸】一 tick 内多跑的步数。
      *
      * <p>⚠️ 与 {@link #SHRIEK_SPEED_FOR_TRAITS} 相乘 = 这一趟飞出的距离：
-     * <b>32 × 8 = 256 格</b>，正好等于 {@link #SHRIEK_MAX_RANGE}。
+     * 32 × 8 是词条增益的基准位移，实际射程由 {@link Config#shriekMaxRange()} 控制（默认 64）。
      * 步数不能再小（一步会跨过薄墙），速度也不能再大（会越过射程）。</p>
      */
     private static final int SHRIEK_SUBSTEPS = 8;
@@ -597,6 +712,17 @@ public final class BallExtraTraits {
      * <p>这就是作者要的「直线飞出一段 → 空中索敌转向 → 延伸一段后拐回」。</p>
      */
     @Nullable
+    private static Vec3 steerPathWithExclude(BallPhysicsCore ball, ServerLevel level, Vec3 point,
+            java.util.Set<java.util.UUID> excludeIds) {
+        LivingEntity target = BallWisdomHelper.findShriekWisdomTarget(ball, level, point, excludeIds);
+        if (target == null) {
+            return null;
+        }
+        Vec3 to = target.getBoundingBox().getCenter().subtract(point);
+        return to.lengthSqr() < 1.0E-6D ? null : to.normalize();
+    }
+
+    @Nullable
     private static Vec3 steerWisdom(BallPhysicsCore ball, Vec3 point, Vec3 dir) {
         Vec3 steered = ball.wisdomSteerToward(point);
         return steered;   // null = 没锁到目标，不干预
@@ -620,7 +746,7 @@ public final class BallExtraTraits {
         //    还连着终点的球形特效一起回来」。
         //
         //    落点那一套改由 `BallProjectile.onHit` 在**真正撞到东西时**调 {@link #shriekImpact} 一次。
-        shriekSegment(ball, level, from, end, armorPiercing, ball.getOwner(), false);
+        shriekSegment(ball, level, from, end, armorPiercing, ball.getOwner(), false, true);
     }
 
     /**
@@ -653,14 +779,16 @@ public final class BallExtraTraits {
      * —— 这正是作者 2026-10-16 要求的「像正常发射一样有音波和落点产生音爆范围」。</p>
      */
     private static void shriekSegment(BallPhysicsCore ball, ServerLevel level, Vec3 from, Vec3 end,
-                                      boolean armorPiercing, Entity owner, boolean miss) {
+                                      boolean armorPiercing, Entity owner, boolean miss, boolean triggerImpact) {
         // ===== ① 这一段路径上的监守者音波（纯特效）=====
         //
         // 几何射线版：整条路径在**这一 tick** 里就算完并全部生成。
         // 之所以现在能看见了 —— 因为球本身不再「一 tick 飞 256 格」，
         // `shriek()` 是当场把整条轨迹算完、球直接停到落点，
         // 所以这些粒子是沿着一条**确定的、静止的**路径铺开的，不会被高速实体甩在后面。
-        int steps = Math.max(1, (int) (from.distanceTo(end) * 2.0D));
+        int steps = ball.isMultishotSide()
+                ? Math.max(3, (int) (from.distanceTo(end) / 1.5D))
+                : Math.max(1, (int) (from.distanceTo(end) * 2.0D));
         for (int i = 0; i <= steps; i++) {
             Vec3 point = from.lerp(end, (double) i / steps);
             level.sendParticles(ParticleTypes.SONIC_BOOM,
@@ -672,10 +800,13 @@ public final class BallExtraTraits {
         Vec3 middle = from.add(end).scale(0.5D);
         List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class,
                 new AABB(middle, middle).inflate(reach));
+        boolean pathSpawnUsed = false;         boolean impactSpawnUsed = false;
         for (LivingEntity living : nearby) {
             if (!living.isAlive() || living == owner) {
                 continue;   // 主人豁免
             }
+            if (isProtectedByKindness(ball, living)) {                 continue;             }
+            if (shouldSkipShriekTargetByPvp(living instanceof Player,                     ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false))) {                 continue;             }
             // ⚠️ **判定要把实体体积算进去**（作者 2026-10-17 报的「尖啸对末影龙不生效」的另一半原因）。
             //
             //    原来只拿 `living.position()`（= 脚底那个点）算距离：末影龙包围盒有 16 格宽、
@@ -689,7 +820,7 @@ public final class BallExtraTraits {
 
             if (inPath) {
                 // 路径上：只有伤害 + 击飞，**不上任何 debuff**（作者 2026-10-16）
-                shriekHurt(level, living, shriekDamage(ball, level, armorPiercing), Config.shriekPathDamage());
+                if (shriekHurtWithTraits(level, ball, living, shriekDamage(ball, level, armorPiercing), Config.shriekPathDamage(), !pathSpawnUsed)) {                     pathSpawnUsed = true;                 }                 if (ball.isRemoved()) return;
                 // ⚠️ **boss 类不吃击飞**（作者 2026-10-17 指定）—— 伤害照常，只是不推。
                 //    理由很直接：末影龙/凋灵被音波推着乱飞会打崩整个战斗设计。
                 //    判据见 {@link #isBossLike(LivingEntity)}（走 bossbar）。
@@ -700,8 +831,8 @@ public final class BallExtraTraits {
                             away.z * SHRIEK_KNOCK_HORIZONTAL);
                 }
             }
-            if (inImpact) {
-                shriekHurt(level, living, shriekDamage(ball, level, armorPiercing), Config.shriekImpactDamage());
+            if (triggerImpact && inImpact) {
+                if (shriekHurtWithTraits(level, ball, living, shriekDamage(ball, level, armorPiercing), Config.shriekImpactDamage(), !impactSpawnUsed)) {                     impactSpawnUsed = true;                 }                 if (ball.isRemoved()) return;
                 applyShriekEffects(living, ball);
             }
         }
@@ -712,9 +843,11 @@ public final class BallExtraTraits {
         //    `shriekSegment` 只在「一段算完」时被调一次（不是每 tick），
         //    所以落点音爆在每个真正的碰撞点各出一次，正是作者要的「每个碰撞点都像正常发射一样」。
         //    （中间那几版因为把整条路径挂到每 tick，才不得不把它拆出去。）
-        level.playSound(null, BlockPos.containing(end), SoundEvents.WARDEN_SONIC_BOOM,
-                SoundSource.HOSTILE, 4.0F, 1.0F);
-        shriekBurst(level, end);
+        if (triggerImpact) {
+            level.playSound(null, BlockPos.containing(end), SoundEvents.WARDEN_SONIC_BOOM,
+                    SoundSource.HOSTILE, 4.0F, 1.0F);
+            shriekBurst(level, end, ball.isMultishotSide());
+        }
     }
 
     /**
@@ -724,8 +857,12 @@ public final class BallExtraTraits {
      * 每个碰撞点都放一次；那个是最终落点的扩散余韵。</p>
      */
     private static void shriekBurst(ServerLevel level, Vec3 center) {
+        shriekBurst(level, center, false);
+    }
+
+    private static void shriekBurst(ServerLevel level, Vec3 center, boolean lightweight) {
         double golden = Math.PI * (3.0D - Math.sqrt(5.0D));
-        int points = 24;
+        int points = lightweight ? 8 : 24;
         for (int i = 0; i < points; i++) {
             double y = 1.0D - (i + 0.5D) * 2.0D / points;
             double ring = Math.sqrt(Math.max(0.0D, 1.0D - y * y));
@@ -762,7 +899,7 @@ public final class BallExtraTraits {
         // ① 落点音效 + 球形冲击波粒子（与直线版落点完全同一份表现）
         level.playSound(null, BlockPos.containing(center), SoundEvents.WARDEN_SONIC_BOOM,
                 SoundSource.HOSTILE, 4.0F, 1.0F);
-        shriekBurst(level, center);
+        shriekBurst(level, center, ball.isMultishotSide());
 
         // ② 半径内的存活生物：只结算伤害 + 效果，**不推**
         Entity owner = ball.getOwner();
@@ -773,6 +910,8 @@ public final class BallExtraTraits {
             if (!living.isAlive() || living == owner) {
                 continue;   // 主人豁免
             }
+            if (isProtectedByKindness(ball, living)) {                 continue;             }
+            if (shouldSkipShriekTargetByPvp(living instanceof Player,                     ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false))) {                 continue;             }
             // 与直线版同一套「把实体体积算进去」的口径
             final double bodyPad = Math.max(living.getBbWidth(), living.getBbHeight()) * 0.5D;
             if (living.position().distanceTo(center) > Config.shriekImpactRadius() + bodyPad) {
@@ -782,8 +921,7 @@ public final class BallExtraTraits {
             Vec3 velBefore = (pinnedEntityId != null && pinnedEntityId.equals(living.getUUID()))
                     ? living.getDeltaMovement()
                     : null;
-            shriekHurt(level, living, shriekDamage(ball, level, armorPiercing),
-                    Config.shriekImpactDamage());
+            shriekHurtWithTraits(level, ball, living, shriekDamage(ball, level, armorPiercing), Config.shriekImpactDamage(), false);             if (ball.isRemoved()) return;
             if (velBefore != null) {
                 living.setDeltaMovement(velBefore);
             }
@@ -1001,6 +1139,8 @@ public final class BallExtraTraits {
             if (!living.isAlive() || living == owner) {
                 continue;
             }
+            if (isProtectedByKindness(ball, living)) {                 continue;             }
+            if (shouldSkipShriekTargetByPvp(living instanceof Player,                     ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false))) {                 continue;             }
             final double bodyPad = Math.max(living.getBbWidth(), living.getBbHeight()) * 0.5D;
             Vec3 nearest = nearestPointOnSegment(living.position(), from, end);
             if (living.position().distanceTo(nearest) > Config.shriekPathRadius() + bodyPad) {
@@ -1013,7 +1153,7 @@ public final class BallExtraTraits {
                 }
                 cooldownMap.put(living.getId(), currentTick + 8);
             }
-            shriekHurt(level, living, shriekDamage(ball, level, armorPiercing), Config.shriekPathDamage());
+            shriekHurtWithTraits(level, ball, living, shriekDamage(ball, level, armorPiercing), Config.shriekPathDamage(), false);             if (ball.isRemoved()) return;
             if (!isBossLike(living)) {
                 Vec3 away = living.position().subtract(nearest);
                 away = away.lengthSqr() < 1.0E-6D ? new Vec3(0.0D, 1.0D, 0.0D) : away.normalize();
@@ -1023,67 +1163,164 @@ public final class BallExtraTraits {
         }
     }
 
-    private static void shriekHurt(ServerLevel level, LivingEntity living, DamageSource source, float amount) {
-        // ⚠️⚠️ **末影龙必须打「头部部件」**（作者 2026-10-17 报的「尖啸对末影龙不生效」）。
-        //
-        //    原版 `EnderDragon.hurtServer` 被重写过：**打身体直接返回 false**，
-        //    只有头部那一个 `EnderDragonPart` 能受伤 —— 而 `EnderDragonPart.hurtServer`
-        //    会转发 `parentMob.hurt(level, this, source, damage)`，扣的是龙本体的血。
-        //    所以这里对龙特判，把伤害交给 `getHead()`。
-        //
-        //    26.2 里 `EnderDragon` 没有 `getHead()`，部件统一从 `getParts()` 拿
-        //    （`EnderDragonPart` 在 `net.minecraft.world.entity.boss.enderdragon` 下）。
-        //    对龙来说**任何一个部件的 hurtServer 都会转发到龙本体**，所以逐个试、
-        //    第一个成功的就收工；全都不行也不再去调本体的 `hurtServer`（那必然返回 false）。
-        if (living instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
-            // ⚠️⚠️ **打龙时必须把速度还原**（作者 2026-10-17「末影龙还是很显著地受到击飞影响」的最终答案）。
-            //
-            //    龙走的是 `EnderDragonPart.hurtServer` → `parentMob.hurt(level, this, source, damage)`，
-            //    而原版 `EnderDragon.hurt(...)` 内部会调 `knockback(...)` ——
-            //    **龙每挨一次伤害都会给自己施加一次击退**，把 `deltaMovement` 顶开。
-            //
-            //    这个位移跟【尖啸】自己的 `push` **无关**（那个早被 isBossLike 挡住了），
-            //    是「伤害本身」的副作用。既然 boss 不吃击飞，那就把受伤前的速度存下来、
-            //    打完立刻还原 —— **血照扣、位置纹丝不动**。
-            //
-            //    另：`EnderDragon.canBeAffected` 恒为 false，龙本来就免疫一切药水效果，
-            //    落点那套 debuff 对龙自然无效，不需要额外处理（作者 2026-10-17 指出）。
-            final Vec3 velocityBefore = dragon.getDeltaMovement();
-            boolean inPhantomChannel = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel();
-            int savedDragonInvul = dragon.getInvulnerableTime();
-            float savedDragonLastHurt = ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) dragon)
-                    .rotationcraft$getLastHurt();
-            try {
-                for (net.neoforged.neoforge.entity.PartEntity<?> part : dragon.getParts()) {
-                    if (part instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart dragonPart) {
-                        boolean hurt;
-                        dragonPart.setInvulnerableTime(0);                         hurt = dragonPart.hurtServer(level, source, amount);                         dragonPart.setInvulnerableTime(0);
-                        if (hurt) {
-                            dragon.setDeltaMovement(velocityBefore);   // 抹掉受伤自带的击退
-                            return;
-                        }
+    /** 纯逻辑：【尖啸】一次伤害结算后是否应触发【远古 N】 */
+public static boolean shouldTriggerAncientOnShriekHurt(boolean hurt, float amount, boolean hasAncient) {
+    return hurt && amount > 0.0F && hasAncient;
+}
+
+/** 纯逻辑：【善良】是否保护同阵营目标 */
+public static boolean shouldSkipShriekTargetByPvp(boolean targetIsPlayer, boolean canHarmPlayer) {
+    return targetIsPlayer && !canHarmPlayer;
+}
+
+public static boolean shouldAvoidSameSideByKindness(boolean hasOwner, boolean kindnessFired,
+                                                    boolean profileKindness, boolean sameSide) {
+    return hasOwner && kindnessFired && profileKindness && sameSide;
+}
+
+private static boolean isProtectedByKindness(BallPhysicsCore ball, LivingEntity target) {
+    Entity owner = ball.getOwner();
+    if (owner == null || target == owner) {
+        return false;
+    }
+    return shouldAvoidSameSideByKindness(
+            true,
+            ball.traitFired(BallPhysicsCore.TRAIT_KINDNESS),
+            ball.profile().kindness(),
+            BallWisdomHelper.isSameSide(owner, target));
+}
+
+private static boolean shriekHurt(ServerLevel level, LivingEntity living, DamageSource source, float amount) {
+    if (living instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
+        final Vec3 velocityBefore = dragon.getDeltaMovement();
+        boolean inPhantomChannel = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel();
+        int savedDragonInvul = dragon.getInvulnerableTime();
+        int savedDragonDamageCooldown = dragon.damageCooldownTime;
+        float savedDragonLastHurt = ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) dragon)
+                .rotationcraft$getLastHurt();
+        try {
+            for (net.neoforged.neoforge.entity.PartEntity<?> part : dragon.getParts()) {
+                if (part instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart dragonPart) {
+                    dragon.damageCooldownTime = 0;
+                    dragonPart.setInvulnerableTime(0);
+                    boolean hurt = dragonPart.hurtServer(level, source, amount);
+                    dragon.damageCooldownTime = 0;
+                    dragonPart.setInvulnerableTime(0);
+                    if (hurt) {
+                        dragon.setDeltaMovement(velocityBefore);
+                        return true;
                     }
                 }
-            } finally {
-                if (inPhantomChannel) {
-                    dragon.setInvulnerableTime(savedDragonInvul);
-                    ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) dragon)
-                            .rotationcraft$setLastHurt(savedDragonLastHurt);
-                }
             }
-            dragon.setDeltaMovement(velocityBefore);
-            return;
+        } finally {
+            if (inPhantomChannel) {
+                dragon.setInvulnerableTime(savedDragonInvul);
+                dragon.damageCooldownTime = savedDragonDamageCooldown;
+                ((com.mcmodworkspace.rotationcraft.mixin.LivingEntityAccessorMixin) dragon)
+                        .rotationcraft$setLastHurt(savedDragonLastHurt);
+            }
         }
-        if (com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel()) {
-            com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
-                    .hurtWithContext(level, living, "shriek", source, amount);
-        } else {
-            living.setInvulnerableTime(0);
-            living.hurtServer(level, source, amount);
-            living.setInvulnerableTime(0);
+        dragon.setDeltaMovement(velocityBefore);
+        return false;
+    }
+    if (com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel()) {
+        return com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
+                .hurtWithContext(level, living, "shriek", source, amount);
+    }
+    living.damageCooldownTime = 0;
+    living.setInvulnerableTime(0);
+    boolean hurt = living.hurtServer(level, source, amount);
+    living.damageCooldownTime = 0;
+    living.setInvulnerableTime(0);
+    return hurt;
+}
+
+private static boolean shriekHurtWithTraits(ServerLevel level, BallPhysicsCore ball, LivingEntity living,
+                                            DamageSource source, float amount, boolean allowSpawnTraits) {
+    boolean hurt = shriekHurt(level, living, source, amount);
+    if (!hurt || amount <= 0.0F) {
+        return hurt;
+    }
+    BallBehavior.BallProfile profile = ball.profile();
+    Entity owner = ball.getOwner();
+
+    // 【狱火 X】（每趟至多爆发一次）
+    ball.tryTriggerHellfireOnce(level);
+
+    // 【唤魔】（窃取成功后球已变附魔书移除，直接返回）
+    if (living.isAlive()
+            && BallEvocation.canAttemptEvocation(
+                    ball.traitFired(BallPhysicsCore.TRAIT_EVOCATION),
+                    ball.isMultishotSide(),
+                    ball.isPhantomReplay())
+            && living != owner
+            && (!(living instanceof Player)
+                    || ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false))) {
+        if (BallEvocation.tryStealEnchantment(level, ball, living)) {
+            return true;
         }
     }
-    private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level, boolean armorPiercing) {
+
+    // 【远古 N】
+    if (shouldTriggerAncientOnShriekHurt(hurt, amount, profile.hasAncient()) && living.isAlive()) {
+        AncientExecutionTracker.onAncientHit(level, ball, living);
+    }
+
+    // 【电击 N】
+    if (profile.hasShock()) {
+        BallShockChain.trigger(level, ball, living, amount, profile.shock());
+    }
+
+    // 【熔融】
+    if (profile.hasMolten() && ball.getHeat() >= profile.moltenThreshold() && living.isAlive()) {
+        MoltenBurnEffect.applyMoltenBurn(level, living,
+                owner instanceof LivingEntity lo ? lo : null,
+                Config.moltenBurnTicks());
+    }
+
+    // 【魔法】
+    if (profile.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)
+            && ball.traitFired(BallPhysicsCore.TRAIT_MAGIC)
+            && living.isAlive()) {
+        BallMagic.applyToVictim(level, living, owner);
+    }
+
+    // 【敛财】
+    if (ball.traitFired(BallPhysicsCore.TRAIT_MONEY) && living.isAlive()) {
+        applyMoney(living, owner instanceof LivingEntity lo ? lo : null);
+    }
+
+    // 【封印】
+    if (ball.traitFired(BallPhysicsCore.TRAIT_SEAL)
+            && living.isAlive()
+            && (!(living instanceof net.minecraft.server.level.ServerPlayer)
+                    || (Config.allowSealPlayers()
+                            && ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false)))) {
+        seal(level, living, owner);
+    }
+
+    // 【金光闪闪】
+    if (living instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin
+            && BallBehavior.isGoldShiny(ball.getItem())) {
+        piglin.setData(ModAttachments.GOLD_BALL_HURT.get(), true);
+        if (ball.traitFired(BallPhysicsCore.TRAIT_GOLD_SHINY)) {
+            PiglinLure.forgetAnger(piglin);
+        }
+    }
+
+    // 实体生成类（防刷屏限流）
+    if (allowSpawnTraits) {
+        if (profile.hasBees() && living.isAlive()) {
+            summonBees(level, living, profile.beeCount(), owner, ball.piercesArmor());
+        }
+        if (ball.traitFired(BallPhysicsCore.TRAIT_SPIKE)) {
+            shootSpikes(level, living.getBoundingBox().getCenter(), Vec3.ZERO, owner, ball.piercesArmor());
+        }
+    }
+    return true;
+}
+
+private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level, boolean armorPiercing) {
         if (armorPiercing) {
             return BallDamageTypes.truePhysical(level, ball, ball.getOwner());
         }
@@ -1430,10 +1667,7 @@ public final class BallExtraTraits {
             double f = (double) i / steps;
             BlockPos p = new BlockPos(Mth.floor(from.x + dx * f), Mth.floor(from.y + dy * f),
                     Mth.floor(from.z + dz * f));
-            if (!level.isLoaded(p)) {
-                double fb = (double) (i - 1) / steps;
-                return new Vec3(from.x + dx * fb, from.y + dy * fb, from.z + dz * fb);
-            }
+            boolean entityTicking = level.isPositionEntityTicking(p);             if (!entityTicking) {                 double traveled = dist * f;                 if (traveled > 16.0D || !level.isLoaded(p)) {                     double fb = (double) (i - 1) / steps;                     return new Vec3(from.x + dx * fb, from.y + dy * fb, from.z + dz * fb);                 }             }
         }
         return to;
     }

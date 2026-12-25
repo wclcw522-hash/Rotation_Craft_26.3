@@ -1,6 +1,8 @@
 package com.mcmodworkspace.rotationcraft.network;
 
 import com.mcmodworkspace.rotationcraft.RotationCraft;
+import com.mcmodworkspace.rotationcraft.network.BasaltSmokeSprayPayload;
+import com.mcmodworkspace.rotationcraft.network.BasaltSmokePushPayload;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -58,5 +60,13 @@ public final class ModNetwork {
                 RecallInvertPayload.TYPE,
                 RecallInvertPayload.STREAM_CODEC,
                 RecallInvertPayload::handle);
+        registrar.playToClient(
+                BasaltSmokeSprayPayload.TYPE,
+                BasaltSmokeSprayPayload.STREAM_CODEC,
+                BasaltSmokeSprayPayload::handle);
+        registrar.playToClient(
+                BasaltSmokePushPayload.TYPE,
+                BasaltSmokePushPayload.STREAM_CODEC,
+                BasaltSmokePushPayload::handle);
     }
 }

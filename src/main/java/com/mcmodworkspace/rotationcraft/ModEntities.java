@@ -80,7 +80,7 @@ public final class ModEntities {
                     .<BallProjectile>of(BallProjectile::new, MobCategory.MISC)
                     .sized(0.5F, 0.5F)
                     .clientTrackingRange(4)
-                    .updateInterval(10)
+                    .updateInterval(2)
                     .build(ResourceKey.create(Registries.ENTITY_TYPE,
                             Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "ball"))));
 

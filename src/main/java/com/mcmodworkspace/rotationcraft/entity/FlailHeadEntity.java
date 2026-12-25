@@ -196,9 +196,9 @@ public class FlailHeadEntity extends BallProjectile {
     /**
      * <b>带【尖啸】的锤头专用的「判定线长」</b>（作者 2026-11-18 指定）。
      *
-     * <p>【尖啸】的射线距离上限是 {@code BallExtraTraits.SHRIEK_MAX_RANGE = 256} 格，
+     * <p>【尖啸】的射线距离上限默认 64 格（{@code Config.shriekMaxRange()}），
      * 而 {@code shriek()} 是「把整条轨迹算完、球直接停到落点」——
-     * 于是锤头一触发尖啸，位置直接跳到最多 256 格外，{@code lineLength()} 远远越过 30。
+     * 于是锤头一触发尖啸，位置直接跳到射程末端（最多 64 格，可通过配置调整），{@code lineLength()} 远远越过 30。
      * 之后它又被绳子约束拉回 30 格球面上，于是「刚过 30 判一次、拉回来、
      * 下一 tick 又是 30.x」反复触发，线长上限与回归的时序就错乱了。</p>
      *
@@ -740,6 +740,7 @@ public class FlailHeadEntity extends BallProjectile {
      */
     public void launch(net.minecraft.world.entity.LivingEntity shooter, float velocityMultiplier) {
         this.wisdomHitTargets.clear();
+        this.resetThrowTraitFlags();
         this.setStage(Stage.FLYING);
         this.setNoGravity(false);
 

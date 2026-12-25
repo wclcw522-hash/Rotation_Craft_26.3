@@ -1,6 +1,8 @@
 package com.mcmodworkspace.rotationcraft.client;
 
+import com.mcmodworkspace.rotationcraft.ModParticles;
 import com.mcmodworkspace.rotationcraft.RotationCraft;
+import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -85,5 +87,12 @@ public final class RotationCraftClientModBus {
         if (renderer instanceof net.minecraft.client.renderer.entity.WolfRenderer wolfRenderer) {
             wolfRenderer.addLayer(new DogHeldBallLayer(wolfRenderer));
         }
+    }
+
+/** 【远古】斩杀消散粒子 provider（客户端专属，仅注册 SpriteSet） */
+    @SubscribeEvent
+    public static void registerParticleProviders(RegisterParticleProvidersEvent event) {
+        event.registerSpriteSet(ModParticles.ANCIENT_PIXEL.get(), AncientPixelParticle::provider);
+        event.registerSpriteSet(ModParticles.BASALT_ASH.get(), BasaltAshParticle::provider);
     }
 }

@@ -1,37 +1,36 @@
 package com.mcmodworkspace.rotationcraft;
 
-import com.mcmodworkspace.rotationcraft.Config;
+import com.mcmodworkspace.rotationcraft.entity.BallHeatHelper;
+import com.mcmodworkspace.rotationcraft.entity.BallPhysicsCore;
 
+import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
 import net.minecraft.core.BlockPos;
-import java.util.UUID;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 /**
- * 【感应】的降温与结算。
- *
- * <h2>为什么单独一个类</h2>
- * 升温发生在球那边（{@code BallProjectile#heatNearbyEntities}），
- * 但<b>消退必须独立于球存在</b> —— 球飞走了、碎掉了、甚至被卸载了，
- * 身上的余热仍要按每刻 0.2 点散掉，否则热度会永久留下。
- *
- * <p>两者的分工靠 {@link ModAttachments#LAST_HEATED_TICK} 区分：
- * 本刻刚被加热过 → 交给球处理；否则 → 在这里消退。</p>
- *
- * <h2>作用对象是「所有生物」</h2>
- * 作者指定：<b>玩家和生物的盔甲都会被加伤点燃</b> —— 所以这里盯的是
- * {@link LivingEntity} 而不是 {@link Player}，僵尸骷髅戴着铁头盔一样会被烤。
+ * 2.0.0.3 热量系统；2.0.0.4 性能优化：
+ * - 方块↔方块导热带零实体查询、零装箱 delta、预分配原始数组、自适应步长
+ * - 方块↔实体传热与烫脚反转到实体侧（区块热索引 O(1) 判定）
+ * - 实体/球固定 4 刻步长；方块粒子可见性剔除 + 32 包硬上限
  */
 @EventBusSubscriber(modid = RotationCraft.MOD_ID)
 public final class BallHeatHandler {
@@ -39,160 +38,552 @@ public final class BallHeatHandler {
     private BallHeatHandler() {
     }
 
-    /** 矿物热量的结算间隔（刻）：不必每刻遍历 */
-    private static final int SETTLE_INTERVAL = 5;
-
-    /** 着火续燃时长（刻） */
     private static final int IGNITE_TICKS = 20;
-
-    /**
-     * 「烫脚」门槛 —— 方块热量过了这么多，就冒火焰粒子、并且踩上去会掉血
-     * （作者 2026-10-08 指定：绝对热量 50，不是阈值的百分比）。
-     */
     public static final float SCALDING_HEAT = 50.0F;
-
-    /**
-     * 方块的通用热量上限（作者指定 200）。
-     *
-     * <p>矿石/粗矿块攒到各自的阈值会被烤熟破坏；<b>其它方块</b>攒到 200 也到顶了，
-     * 但不会被破坏 —— 只是变成「烫脚的高温方块」。</p>
-     */
     public static final float COMMON_BLOCK_MAX_HEAT = 200.0F;
-
-    /**
-     * 生物的热量上限（作者指定 200）。
-     *
-     * <p>到顶之后不再继续涨。若这家伙身上穿着金属盔甲，就会<b>持续中「熔融物烧伤」</b>
-     * —— 相当于把自己烤成了一块行走的烙铁。</p>
-     */
     public static final float MAX_LIVING_HEAT = 200.0F;
-
-    /** 满热生物每隔多少刻续一次熔融物烧伤（免得每刻都刷效果实例） */
     private static final int MOLTEN_REFRESH_INTERVAL = 20;
+    private static final double SHELL = 0.05D;
+    private static final int MAX_BLOCK_PARTICLES_PER_BURST = 48;
+    private static final Direction[] FACE_DIRS = Direction.values();
 
-    /** 「烫脚」伤害的判定间隔（刻）—— 岩浆块本身是靠无敌帧限流的，这里给个自己的节流 */
-    private static final int SCALD_INTERVAL = 10;
+    // 服务端单线程复用，避免热路径分配
+    private static final BlockPos.MutableBlockPos CUR_POS = new BlockPos.MutableBlockPos();
+    private static final BlockPos.MutableBlockPos NEIGHBOR_POS = new BlockPos.MutableBlockPos();
+    private static final BlockPos.MutableBlockPos ABOVE_POS = new BlockPos.MutableBlockPos();
 
-    /**
-     * 生物 tick：没在被加热就自然降温。
-     *
-     * <p>用 {@link EntityTickEvent.Post} 而不是 {@code PlayerTickEvent}，
-     * 这样怪物、动物、村民身上的热量同样会散 —— 它们也会被球烤。</p>
-     */
-    @SubscribeEvent
-    public static void onEntityTick(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof LivingEntity living) || living.level().isClientSide()) {
-            return;
+    private static AABB faceShell(AABB bb, Direction dir) {
+        return switch (dir) {
+            case DOWN -> new AABB(bb.minX, bb.minY - SHELL, bb.minZ, bb.maxX, bb.minY, bb.maxZ);
+            case UP -> new AABB(bb.minX, bb.maxY, bb.minZ, bb.maxX, bb.maxY + SHELL, bb.maxZ);
+            case NORTH -> new AABB(bb.minX, bb.minY, bb.minZ - SHELL, bb.maxX, bb.maxY, bb.minZ);
+            case SOUTH -> new AABB(bb.minX, bb.minY, bb.maxZ, bb.maxX, bb.maxY, bb.maxZ + SHELL);
+            case WEST -> new AABB(bb.minX - SHELL, bb.minY, bb.minZ, bb.minX, bb.maxY, bb.maxZ);
+            case EAST -> new AABB(bb.maxX, bb.minY, bb.minZ, bb.maxX + SHELL, bb.maxY, bb.maxZ);
+        };
+    }
+
+    private static BlockPos probeBlockPos(AABB bb, Direction dir, BlockPos.MutableBlockPos out) {
+        double cx = (bb.minX + bb.maxX) * 0.5D;
+        double cy = (bb.minY + bb.maxY) * 0.5D;
+        double cz = (bb.minZ + bb.maxZ) * 0.5D;
+        double x;
+        double y;
+        double z;
+        switch (dir) {
+            case DOWN -> { x = cx; y = bb.minY - SHELL; z = cz; }
+            case UP -> { x = cx; y = bb.maxY + SHELL; z = cz; }
+            case NORTH -> { x = cx; y = cy; z = bb.minZ - SHELL; }
+            case SOUTH -> { x = cx; y = cy; z = bb.maxZ + SHELL; }
+            case WEST -> { x = bb.minX - SHELL; y = cy; z = cz; }
+            default -> { x = bb.maxX + SHELL; y = cy; z = cz; }
         }
+        out.set((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        return out;
+    }
 
-        float heat = living.getData(ModAttachments.PROSPECTING_HEAT.get());
-        if (heat <= 0.0F) {
-            return;
+    private static float targetHeatOf(Entity e) {
+        if (e instanceof BallPhysicsCore ball) {
+            return ball.getHeatValue();
         }
+        return e.getData(ModAttachments.PROSPECTING_HEAT.get());
+    }
 
-        // ===== 满热判定（作者 2026-10-08 指定）=====
-        //
-        // ⚠️ 必须放在下面那条「刚被加热就 return」**之前** ——
-        // 否则正被球烤着的生物永远走不到这里，而「满热」恰恰只在被烤时才成立。
-        checkMoltenOverload(living, heat);
-
-        // 连续「1 秒」没被加热过，才开始自然消散（作者 2026-10-10 指定）。
-        //
-        // 原先是「只要不是本刻/上一刻刚加热过就散」—— 加热源一断热量立刻往下掉，攒不起来。
-        // 现在给一个 HEAT_DECAY_DELAY_TICKS 的宽限窗口：只要还在被持续加热（或间歇加热），
-        // 这 20 刻内都不会掉。宽限用完之后才按 PLAYER_HEAT_DECAY 正常降温。
-        int lastHeated = living.getData(ModAttachments.LAST_HEATED_TICK.get());
-        if (living.tickCount - lastHeated <= Config.heatDecayDelayTicks()) {
-            return;
-        }
-
-        // 泡在水里散热快得多（作者指定：10 倍速）
-        float decay = Config.heatPlayerDecay();
-        if (living.isInWaterOrRain()) {
-            decay *= Config.heatWaterDecayMultiplier();
-        }
-
-        float next = Math.max(0.0F, heat - decay);
-        living.setData(ModAttachments.PROSPECTING_HEAT.get(), next);
-
-        // 仍在着火阈值之上就续燃，直到降回 100 以下（作者指定）
-        if (next > Config.heatPlayerIgnite()) {
-            living.igniteForTicks(IGNITE_TICKS);
-        }
-
-        emitHeatParticles(living, next / Config.heatPlayerIgnite());
+    private static boolean graceElapsed(long lastHeatedTick, long gameTime) {
+        return gameTime - lastHeatedTick > Config.heatDecayDelayTicks();
     }
 
     /**
-     * 烫脚：踩在热量过 {@link #SCALDING_HEAT} 的方块上会掉血（作者 2026-10-08 指定）。
-     *
-     * <p>表现和岩浆块一致 —— 伤害类型也用 {@code hotFloor}，所以死亡消息、
-     * 附魔与药水抗性这些全都跟着原版走。</p>
-     *
-     * <p><b>遍历方向是「从方块找实体」而不是反过来</b>：有热量的方块通常只有个位数，
-     * 而一个区块里的实体可能很多。只在方块上方那一个格子范围里捞，代价最小。</p>
-     *
-     * <p>节流 {@link #SCALD_INTERVAL} 刻一次；再加上原版受伤后的无敌帧，
-     * 实际频率和岩浆块接近。</p>
+     * 方块→更冷实体导热（实体侧薄壳 6 面，复用 MutableBlockPos）。
+     * 返回更新后的实体热量。
      */
-    private static void scaldPlayersStandingOnHotBlocks(ServerLevel level, ProspectingHeatData data) {
-        if (level.getGameTime() % SCALD_INTERVAL != 0) {
-            return;
+    private static float conductBlocksToEntity(ServerLevel level, ProspectingHeatData data, Entity entity,
+                                               float entityHeat, boolean ball, float dt, float perTickBase) {
+        AABB bb = entity.getBoundingBox();
+        long gameTime = level.getGameTime();
+        int metalArmor = 0;
+        if (entity instanceof LivingEntity living) {
+            metalArmor = BallProspecting.countMetalArmorOnly(living);
         }
-        for (BlockPos pos : data.positions()) {
-            if (data.getHeat(pos) < Config.heatScalding() || !level.isLoaded(pos)) {
+        float entityMult = ball ? 5.0F : (entity instanceof LivingEntity
+                ? BallHeatConduction.entityConductMultiplier(metalArmor) : 5.0F);
+        float cur = entityHeat;
+        boolean changedBlocks = false;
+        for (Direction dir : FACE_DIRS) {
+            BlockPos probe = probeBlockPos(bb, dir, NEIGHBOR_POS);
+            if (!level.isLoaded(probe) || !data.contains(probe)) {
                 continue;
             }
-            // 只捞「贴着这一格上方」的实体 —— 脚踩在方块上时身体就在这一格里
-            AABB above = new AABB(pos.getX(), pos.getY() + 1.0D, pos.getZ(),
-                    pos.getX() + 1.0D, pos.getY() + 2.0D, pos.getZ() + 1.0D);
-            for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, above)) {
-                // 得真的站在上面（不是跳过去擦到）
-                if (!living.onGround()) {
+            if (!graceElapsed(data.lastHeatedTickAt(probe), gameTime)) {
+                continue;
+            }
+            float blockHeat = data.getHeat(probe);
+            if (blockHeat <= cur) {
+                continue;
+            }
+            if (cur <= 0.0F && (blockHeat < BallHeatConduction.MIN_SPREAD_SOURCE_HEAT
+                    || (blockHeat - cur) < BallHeatConduction.MIN_SPREAD_DIFF)) {
+                continue;
+            }
+            float flow = Math.min(Math.min((perTickBase / 6.0F) * dt * entityMult,
+                    (blockHeat - cur) * 0.5F), blockHeat);
+            if (flow <= 0.0F) {
+                continue;
+            }
+            data.applyConductedDeltaRaw(probe.asLong(), -flow, gameTime);
+            changedBlocks = true;
+            if (ball) {
+                BallPhysicsCore b = (BallPhysicsCore) entity;
+                b.addConductedHeat(flow);
+                BallHeatHelper.checkExternalHeatThresholds(b, level);
+            } else {
+                cur = Math.min(Config.heatLivingMax(), cur + flow);
+                entity.setData(ModAttachments.PROSPECTING_HEAT.get(), cur);
+            }
+            if (ball) {
+                cur = ((BallPhysicsCore) entity).getHeat();
+            }
+        }
+        if (changedBlocks) {
+            data.markDirty();
+        }
+        return cur;
+    }
+
+    /**
+     * 实体→更冷方块/实体导热（单次 getEntities 合并邻居查询，按中心相对位置归面）。
+     */
+    private static BallHeatConduction.StepResult conductFaces(ServerLevel level, Entity self, AABB bb,
+            float selfHeat, float perFaceUnit, boolean canNaturalDecay, boolean preserveSelfHeat,
+            Map<Long, Float> blockDeltas, Map<Entity, Float> entityDeltas) {
+        ProspectingHeatData data = ProspectingHeatData.get(level);
+        BallHeatConduction.FaceSpec[] specs = new BallHeatConduction.FaceSpec[6];
+        List<List<Object>> faceTargets = new ArrayList<>(6);
+        // 合并实体紧贴查询：只调用 1 次 getEntities(self, bb.inflate(SHELL), ...)
+        List<Entity> neighbors = level.getEntities(self, bb.inflate(SHELL), candidate -> candidate != null
+                && candidate != self && candidate.isAlive() && !candidate.isRemoved());
+        List<List<Entity>> faceEntities = new ArrayList<>(6);
+        List<List<Float>> faceEntityHeat = new ArrayList<>(6);
+        for (int i = 0; i < 6; i++) {
+            faceEntities.add(new ArrayList<>());
+            faceEntityHeat.add(new ArrayList<>());
+        }
+        double scx = (bb.minX + bb.maxX) * 0.5D;
+        double scy = (bb.minY + bb.maxY) * 0.5D;
+        double scz = (bb.minZ + bb.maxZ) * 0.5D;
+        for (Entity e : neighbors) {
+            AABB eb = e.getBoundingBox();
+            double dx = (eb.minX + eb.maxX) * 0.5D - scx;
+            double dy = (eb.minY + eb.maxY) * 0.5D - scy;
+            double dz = (eb.minZ + eb.maxZ) * 0.5D - scz;
+            double ax = Math.abs(dx);
+            double ay = Math.abs(dy);
+            double az = Math.abs(dz);
+            Direction dir;
+            if (ay >= ax && ay >= az) {
+                dir = dy >= 0.0D ? Direction.UP : Direction.DOWN;
+            } else if (ax >= az) {
+                dir = dx >= 0.0D ? Direction.EAST : Direction.WEST;
+            } else {
+                dir = dz >= 0.0D ? Direction.SOUTH : Direction.NORTH;
+            }
+            int fi = dir.get3DDataValue();
+            faceEntities.get(fi).add(e);
+            faceEntityHeat.get(fi).add(targetHeatOf(e));
+        }
+        int fi = 0;
+        for (Direction dir : FACE_DIRS) {
+            List<Object> targets = new ArrayList<>();
+            List<Float> heats = new ArrayList<>();
+            int mult = 0;
+            int envMult = 0;
+            BlockPos probe = probeBlockPos(bb, dir, NEIGHBOR_POS);
+            if (level.isLoaded(probe)) {
+                BlockState state = level.getBlockState(probe);
+                BallHeatConduction.Medium medium = BallProspecting.heatMediumOf(level, probe, state, dir);
+                if (medium.conductor()) {
+                    targets.add(probe.immutable());
+                    heats.add(data.getHeat(probe));
+                    mult = Math.max(mult, medium.multiplier());
+                } else {
+                    envMult = medium.multiplier();
+                }
+            }
+            List<Entity> fe = faceEntities.get(fi);
+            List<Float> fh = faceEntityHeat.get(fi);
+            for (int j = 0; j < fe.size(); j++) {
+                Entity e = fe.get(j);
+                targets.add(e);
+                heats.add(fh.get(j));
+                int em = e instanceof LivingEntity living
+                        ? BallHeatConduction.entityConductMultiplier(BallProspecting.countMetalArmorOnly(living))
+                        : 5;
+                mult = Math.max(mult, em);
+            }
+            if (targets.isEmpty()) {
+                specs[fi] = BallHeatConduction.FaceSpec.environment(envMult);
+            } else {
+                float[] arr = new float[heats.size()];
+                for (int i = 0; i < arr.length; i++) {
+                    arr[i] = heats.get(i);
+                }
+                specs[fi] = BallHeatConduction.FaceSpec.conduction(Math.max(1, mult), arr);
+            }
+            faceTargets.add(targets);
+            fi++;
+        }
+        BallHeatConduction.StepResult res = BallHeatConduction.computeSixFaceStep(
+                selfHeat, perFaceUnit, canNaturalDecay, preserveSelfHeat, specs);
+        for (int i = 0; i < 6; i++) {
+            List<Object> ft = faceTargets.get(i);
+            for (int j = 0; j < ft.size(); j++) {
+                float flow = res.targetFlows[i][j];
+                if (flow <= 0.0F) {
                     continue;
                 }
+                Object target = ft.get(j);
+                if (target instanceof BlockPos bp) {
+                    blockDeltas.merge(bp.asLong(), flow, Float::sum);
+                } else if (target instanceof Entity e) {
+                    entityDeltas.merge(e, flow, Float::sum);
+                }
+            }
+        }
+        return res;
+    }
+
+    private static void applyBlockDeltas(ServerLevel level, ProspectingHeatData data,
+            Map<Long, Float> blockDeltas, long gameTime) {
+        if (blockDeltas.isEmpty()) {
+            return;
+        }
+        boolean changed = false;
+        for (Map.Entry<Long, Float> en : blockDeltas.entrySet()) {
+            float delta = en.getValue();
+            if (delta == 0.0F) {
+                continue;
+            }
+            BlockPos pos = BlockPos.of(en.getKey());
+            if (!level.isLoaded(pos)) {
+                continue;
+            }
+            if (level.getBlockState(pos).isAir()) {
+                data.remove(pos);
+                continue;
+            }
+            data.applyConductedDeltaRaw(en.getKey(), delta, gameTime);
+            changed = true;
+        }
+        if (changed) {
+            data.markDirty();
+        }
+    }
+
+    private static void applyEntityDeltas(ServerLevel level, Map<Entity, Float> entityDeltas) {
+        for (Map.Entry<Entity, Float> en : entityDeltas.entrySet()) {
+            Entity target = en.getKey();
+            float delta = en.getValue();
+            if (target == null || !target.isAlive() || target.isRemoved() || delta <= 0.0F) {
+                continue;
+            }
+            if (target instanceof BallPhysicsCore ball) {
+                ball.addConductedHeat(delta);
+                BallHeatHelper.checkExternalHeatThresholds(ball, level);
+            } else {
+                float next = Math.min(Config.heatLivingMax(),
+                        target.getData(ModAttachments.PROSPECTING_HEAT.get()) + delta);
+                target.setData(ModAttachments.PROSPECTING_HEAT.get(), next);
+            }
+        }
+    }
+
+    /** 玩家与实体（非球）每刻调度：固定 dt = 4 实体传导 + 10 刻烫脚 */
+    @SubscribeEvent
+    public static void onEntityTick(EntityTickEvent.Post event) {
+        Entity entity = event.getEntity();
+        if (!(entity.level() instanceof ServerLevel level) || entity instanceof BallPhysicsCore) {
+            return;
+        }
+        float heat = entity.getData(ModAttachments.PROSPECTING_HEAT.get());
+        ProspectingHeatData data = ProspectingHeatData.get(level);
+        int cx = entity.blockPosition().getX() >> 4;
+        int cz = entity.blockPosition().getZ() >> 4;
+        boolean nearHot = !data.isEmpty() && data.isNearHotChunk(cx, cz);
+        if (heat <= 0.0F && !nearHot) {
+            return;
+        }
+        // 烫脚：实体侧 O(1) 查脚下方块
+        if (nearHot && entity instanceof LivingEntity living
+                && entity.tickCount % 10 == 0 && living.onGround()) {
+            float floorHeat = data.getHeat(living.getOnPos());
+            if (floorHeat >= Config.heatScalding()) {
                 living.hurtServer(level, level.damageSources().hotFloor(), 1.0F);
             }
         }
+        if (entity instanceof LivingEntity living) {
+            checkMoltenOverload(living, heat);
+        }
+        if (entity.tickCount % 4 != 0) {
+            if (entity instanceof LivingEntity living && entity.tickCount % 5 == 0 && heat > 0.0F) {
+                emitHeatParticles(entity, heat / Config.heatPlayerIgnite());
+            }
+            return;
+        }
+        float dt = 4.0F;
+        if (nearHot) {
+            heat = conductBlocksToEntity(level, data, entity, heat, false, dt, Config.heatPlayerDecay());
+        }
+        if (heat > 0.0F) {
+            long lastHeated = entity.getData(ModAttachments.LAST_HEATED_TICK.get());
+            boolean canNaturalDecay = entity.tickCount - lastHeated > Config.heatDecayDelayTicks();
+            Map<Long, Float> blockDeltas = new HashMap<>();
+            Map<Entity, Float> entityDeltas = new HashMap<>();
+            BallHeatConduction.StepResult res = conductFaces(level, entity, entity.getBoundingBox(), heat,
+                    (Config.heatPlayerDecay() / 6.0F) * dt, canNaturalDecay, false, blockDeltas, entityDeltas);
+            heat = res.nextHeat;
+            if (heat < BallHeatConduction.MIN_LIVE_HEAT) {
+                heat = 0.0F;
+            }
+            entity.setData(ModAttachments.PROSPECTING_HEAT.get(), heat);
+            applyBlockDeltas(level, data, blockDeltas, level.getGameTime());
+            applyEntityDeltas(level, entityDeltas);
+        } else {
+            entity.setData(ModAttachments.PROSPECTING_HEAT.get(), 0.0F);
+        }
+        if (entity instanceof LivingEntity living) {
+            if (heat > Config.heatPlayerIgnite()) {
+                living.igniteForTicks(IGNITE_TICKS);
+            }
+            if (entity.tickCount % 5 == 0 && heat > 0.0F) {
+                emitHeatParticles(entity, heat / Config.heatPlayerIgnite());
+            }
+        }
     }
 
-    /**
-     * 满热惩罚：热量顶到 {@link #MAX_LIVING_HEAT} 且身上<b>穿着金属盔甲</b>时，
-     * 持续中「熔融物烧伤」（作者 2026-10-08 指定）。
-     *
-     * <p>思路是「盔甲被烤透了贴着自己烫」—— 所以判据用
-     * {@link BallProspecting#countMetalEquipment}（四护甲位 + 主副手，每件算 1），
-     * 光着身子即使热量到顶也不会中招。</p>
-     *
-     * <p>每 {@link #MOLTEN_REFRESH_INTERVAL} 刻续一次而不是每刻 —— 效果本身有持续时间，
-     * 每刻新建实例纯属浪费。</p>
-     */
+    /** 球实体调度：固定 dt = 4；狱火球 preserveSelfHeat 恒温导热 */
+    public static void conductBallHeat(BallPhysicsCore ball, ServerLevel level) {
+        float heat = ball.getHeat();
+        ProspectingHeatData data = ProspectingHeatData.get(level);
+        int cx = ball.blockPosition().getX() >> 4;
+        int cz = ball.blockPosition().getZ() >> 4;
+        boolean nearHot = !data.isEmpty() && data.isNearHotChunk(cx, cz);
+        if (heat <= 0.0F && !nearHot) {
+            return;
+        }
+        if (ball.tickCount % 4 != 0) {
+            return;
+        }
+        float dt = 4.0F;
+        if (nearHot) {
+            heat = conductBlocksToEntity(level, data, ball, heat, true, dt, Config.heatDecayPerTick());
+        }
+        if (heat > 0.0F) {
+            boolean preserveSelfHeat = ball.profile().hasHellfire();
+            boolean canNaturalDecay = !preserveSelfHeat
+                    && (ball.tickCount - ball.lastHeatedTick > Config.heatDecayDelayTicks());
+            Map<Long, Float> blockDeltas = new HashMap<>();
+            Map<Entity, Float> entityDeltas = new HashMap<>();
+            BallHeatConduction.StepResult res = conductFaces(level, ball, ball.getBoundingBox(), heat,
+                    (Config.heatDecayPerTick() / 6.0F) * dt, canNaturalDecay, preserveSelfHeat,
+                    blockDeltas, entityDeltas);
+            if (!preserveSelfHeat) {
+                float next = res.nextHeat;
+                if (next < BallHeatConduction.MIN_LIVE_HEAT) {
+                    next = 0.0F;
+                }
+                ball.setHeatValue(next);
+            }
+            applyBlockDeltas(level, data, blockDeltas, level.getGameTime());
+            applyEntityDeltas(level, entityDeltas);
+        }
+    }
+
+    /** 方块热量自适应步长传导（零实体查询、预分配原始数组、Long2FloatOpenHashMap 批量写回） */
+    @SubscribeEvent
+    public static void onServerTick(ServerTickEvent.Post event) {
+        for (ServerLevel level : event.getServer().getAllLevels()) {
+            ProspectingHeatData data = ProspectingHeatData.get(level);
+            if (data.isEmpty()) {
+                continue;
+            }
+            long gameTime = level.getGameTime();
+            // 粒子与传导步长 dt 解耦：每 5 刻独立执行（且火焰优先两趟环形扫描）
+            if (gameTime % 5L == 0L) {
+                emitScheduledBlockParticles(level, data, gameTime);
+            }
+            int dt = BallHeatConduction.blockStepTicks(data.entryCount());
+            if (gameTime % dt != 0L) {
+                continue;
+            }
+            boolean levelRaining = level.isRaining();
+            float perFace = (Config.heatDecayPerTick() / 6.0F) * dt;
+            Long2FloatOpenHashMap blockDeltas = new Long2FloatOpenHashMap();
+            boolean[] envFace = new boolean[6];
+            int[] mult = new int[6];
+            float[] targetHeats = new float[6];
+            float[] envLoss = new float[6];
+            float[] flow = new float[6];
+            long[] neighborKeys = new long[6];
+            List<ProspectingHeatData.HeatSnapshot> snaps = data.snapshot();
+            for (ProspectingHeatData.HeatSnapshot snap : snaps) {
+                CUR_POS.set(BlockPos.of(snap.pos()));
+                if (!level.isLoaded(CUR_POS)) {
+                    continue;
+                }
+                BlockState state = level.getBlockState(CUR_POS);
+                if (state.isAir()) {
+                    data.remove(CUR_POS);
+                    continue;
+                }
+                float heat = snap.heat();
+                if (BallProspecting.isBreakableOre(level, state)) {
+                    float threshold = Config.heatBreakThreshold() * thresholdMultiplier(state);
+                    if (heat >= threshold) {
+                        burstOre(level, CUR_POS, data);
+                        continue;
+                    }
+                } else if (heat > Config.heatBlockMax()) {
+                    heat = Config.heatBlockMax();
+                }
+                if (heat <= 0.0F) {
+                    continue;
+                }
+                if (!graceElapsed(snap.lastHeatedTick(), gameTime)) {
+                    continue;
+                }
+                for (int d = 0; d < 6; d++) {
+                    Direction dir = FACE_DIRS[d];
+                    NEIGHBOR_POS.set(CUR_POS.getX() + dir.getStepX(),
+                            CUR_POS.getY() + dir.getStepY(), CUR_POS.getZ() + dir.getStepZ());
+                    neighborKeys[d] = NEIGHBOR_POS.asLong();
+                    if (!level.isLoaded(NEIGHBOR_POS)) {
+                        envFace[d] = true;
+                        mult[d] = 0;
+                        targetHeats[d] = 0.0F;
+                        continue;
+                    }
+                    BlockState nstate = level.getBlockState(NEIGHBOR_POS);
+                    BallHeatConduction.Medium medium = BallProspecting.heatMediumOf(
+                            level, NEIGHBOR_POS, nstate, dir, levelRaining);
+                    if (medium.conductor()) {
+                        envFace[d] = false;
+                        mult[d] = medium.multiplier();
+                        targetHeats[d] = data.getHeat(NEIGHBOR_POS);
+                    } else {
+                        envFace[d] = true;
+                        mult[d] = medium.multiplier();
+                        targetHeats[d] = 0.0F;
+                    }
+                }
+                float next = BallHeatConduction.computeBlockSixFaceStep(heat, perFace, false,
+                        envFace, mult, targetHeats, envLoss, flow);
+                float selfDelta = next - snap.heat();
+                if (selfDelta != 0.0F) {
+                    blockDeltas.addTo(snap.pos(), selfDelta);
+                }
+                for (int d = 0; d < 6; d++) {
+                    if (flow[d] > 0.0F) {
+                        blockDeltas.addTo(neighborKeys[d], flow[d]);
+                    }
+                }
+            }
+            if (!blockDeltas.isEmpty()) {
+                boolean changed = false;
+                for (it.unimi.dsi.fastutil.longs.Long2FloatMap.Entry en : blockDeltas.long2FloatEntrySet()) {
+                    long key = en.getLongKey();
+                    float delta = en.getFloatValue();
+                    if (delta == 0.0F) {
+                        continue;
+                    }
+                    BlockPos pos = BlockPos.of(key);
+                    if (!level.isLoaded(pos)) {
+                        continue;
+                    }
+                    if (level.getBlockState(pos).isAir()) {
+                        data.remove(pos);
+                        continue;
+                    }
+                    data.applyConductedDeltaRaw(key, delta, gameTime);
+                    changed = true;
+                }
+                if (changed) {
+                    data.markDirty();
+                }
+            }
+        }
+    }
+
+    /** 方块粒子：火焰优先两趟环形扫描、可见性剔除（草/花/雪片/铁轨不遮挡）、48 包硬上限 */
+    private static void emitScheduledBlockParticles(ServerLevel level, ProspectingHeatData data, long gameTime) {
+        List<BlockPos> positions = data.positions();
+        int total = positions.size();
+        if (total <= 0) {
+            return;
+        }
+        int sent = 0;
+        int start = (int) ((gameTime / 5L) % total);
+        float scalding = Config.heatScalding();
+        // 第一趟：火焰优先
+        for (int k = 0; k < total && sent < MAX_BLOCK_PARTICLES_PER_BURST; k++) {
+            BlockPos p = positions.get((start + k) % total);
+            if (!level.isLoaded(p)) {
+                continue;
+            }
+            float h = data.getHeat(p);
+            if (h < scalding) {
+                continue;
+            }
+            ABOVE_POS.set(p.getX(), p.getY() + 1, p.getZ());
+            if (level.getBlockState(ABOVE_POS).isSolidRender()) {
+                continue;
+            }
+            level.sendParticles(ParticleTypes.FLAME,
+                    p.getX() + 0.5D, p.getY() + 1.05D, p.getZ() + 0.5D,
+                    1, 0.25D, 0.05D, 0.25D, 0.005D);
+            sent++;
+        }
+        // 第二趟：烟雾补位
+        if (sent < MAX_BLOCK_PARTICLES_PER_BURST) {
+            for (int k = 0; k < total && sent < MAX_BLOCK_PARTICLES_PER_BURST; k++) {
+                BlockPos p = positions.get((start + k) % total);
+                if (!level.isLoaded(p)) {
+                    continue;
+                }
+                float h = data.getHeat(p);
+                if (h < 5.0F || h >= scalding) {
+                    continue;
+                }
+                ABOVE_POS.set(p.getX(), p.getY() + 1, p.getZ());
+                if (level.getBlockState(ABOVE_POS).isSolidRender()) {
+                    continue;
+                }
+                level.sendParticles(ParticleTypes.SMOKE,
+                        p.getX() + 0.5D, p.getY() + 1.05D, p.getZ() + 0.5D,
+                        1, 0.25D, 0.05D, 0.25D, 0.005D);
+                sent++;
+            }
+        }
+    }
+
     private static void checkMoltenOverload(LivingEntity living, float heat) {
         if (heat < Config.heatLivingMax()) {
             return;
         }
-        // 到顶之后再涨就压住（作者指定：200 是上限）
         if (heat > Config.heatLivingMax()) {
             living.setData(ModAttachments.PROSPECTING_HEAT.get(), Config.heatLivingMax());
         }
         if (BallProspecting.countMetalEquipment(living) <= 0) {
-            return;   // 没穿金属的，烫不着自己
+            return;
         }
         if (living.tickCount % MOLTEN_REFRESH_INTERVAL != 0) {
             return;
         }
         if (living.level() instanceof ServerLevel level) {
-            // 效果挂在自己身上，归属也算自己 —— 这是「自己的盔甲把自己烫了」
             MoltenBurnEffect.applyMoltenBurn(level, living, living, Config.moltenBurnTicks());
         }
     }
 
-    /**
-     * 按热量比例冒烟：超过阈值 25% 冒黑烟、超过 50% 冒火苗（作者指定，都只是「少量」）。
-     *
-     * <p>用 {@code sendParticles} 广播给附近玩家，每刻最多一个粒子 —— 有提示但不刷屏。</p>
-     */
-    private static void emitHeatParticles(LivingEntity living, float ratio) {
+    private static void emitHeatParticles(Entity living, float ratio) {
         if (!(living.level() instanceof ServerLevel level)) {
             return;
         }
@@ -207,100 +598,18 @@ public final class BallHeatHandler {
         }
     }
 
-    /**
-     * 世界 tick：结算所有被加热过的矿物。
-     *
-     * <p>球只负责升温，降温与爆破在这里做 —— 这样球飞走、碎掉、甚至被卸载之后，
-     * 余热仍会自己散掉；攒够 200 点的矿也会照常炸开。</p>
-     */
-    @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
-        for (ServerLevel level : event.getServer().getAllLevels()) {
-            long gameTime = level.getGameTime();
-            if (gameTime % SETTLE_INTERVAL != 0) {
-                continue;
-            }
-
-            ProspectingHeatData data = ProspectingHeatData.get(level);
-            for (BlockPos pos : data.positions()) {
-                if (!level.isLoaded(pos)) {
-                    continue;
-                }
-                BlockState state = level.getBlockState(pos);
-
-                // 方块已经被挖掉/替换了 —— 记录必须丢掉。
-                //
-                // 原来只在「烤爆成功」那条路上 remove，于是玩家把热方块挖走后，
-                // 残留记录还会继续冒粒子、继续烫脚（对着空气），
-                // 直到热量自然衰减到 0 为止（作者反馈过「挖掉之后还在烧」）。
-                if (state.isAir()) {
-                    data.remove(pos);
-                    continue;
-                }
-
-                if (BallProspecting.isBreakableOre(level, state)) {
-                    // ===== 可破坏的金属矿 / 粗矿块：攒够阈值就被烤熟破坏 =====
-                    // 判据是「是矿 **且** 能解析出金属产物」—— 判不出产物就不爆，
-                    // 免得退回按原版掉落表掉出方块本身（作者 2026-10-08 报的）。
-                    float threshold = Config.heatBreakThreshold()
-                            * thresholdMultiplier(state);
-                    if (data.settle(pos, gameTime, threshold)) {
-                        burstOre(level, pos, data);
-                        continue;
-                    }
-                } else {
-                    // ===== 其它方块：200 封顶，**不破坏**（作者 2026-10-08 指定）=====
-                    // 它们会一直冒火、踩上去烫脚，但方块本身永远留在原地。
-                    data.settle(pos, gameTime, Config.heatBlockMax());
-                    data.capHeat(pos, Config.heatBlockMax());
-                }
-
-                // 粒子按「绝对热量」判，不是按阈值比例（作者指定：过 50 就冒火）
-                emitBlockParticles(level, pos, data.getHeat(pos));
-            }
-
-            // 烫脚：热量过 50 的热方块和岩浆块一样伤人（作者指定）。
-            // 单独扫一遍实体 —— 只有在有人踩上去时才需要判定，跟着方块循环走会白算。
-            scaldPlayersStandingOnHotBlocks(level, data);
-        }
-    }
-
-    /**
-     * 被烤热的方块冒不冒火 —— <b>热量过 {@link #SCALDING_HEAT}（50）</b>就冒火焰粒子。
-     *
-     * <p>作者 2026-10-08 指定：门槛是<b>绝对热量 50 点</b>，不是「阈值的百分之多少」。
-     * 之前写的是 {@code ratio > 0.5}，换算过来是 200×0.5 = 100 点，比作者要求的晚一倍。</p>
-     *
-     * <p>方块这一侧没法像实体一样每刻发粒子（结算本身就是每 5 刻一次），
-     * 所以频率天然更低，正好符合「少量」。</p>
-     */
     private static void emitBlockParticles(ServerLevel level, BlockPos pos, float heat) {
         if (heat >= Config.heatScalding()) {
             level.sendParticles(ParticleTypes.FLAME,
                     pos.getX() + 0.5D, pos.getY() + 1.05D, pos.getZ() + 0.5D,
                     1, 0.25D, 0.05D, 0.25D, 0.005D);
-        } else if (heat > 0.0F) {
+        } else if (heat >= 5.0F) {
             level.sendParticles(ParticleTypes.SMOKE,
                     pos.getX() + 0.5D, pos.getY() + 1.05D, pos.getZ() + 0.5D,
                     1, 0.25D, 0.05D, 0.25D, 0.005D);
         }
     }
 
-    /**
-     * 粗矿块比普通矿石结实得多 —— 作者指定阈值为矿石的 <b>8 倍</b>。
-     *
-     * <p>判定看方块注册名里有没有 {@code raw}（原版的粗铁块 / 粗铜块 / 粗金块都是
-     * {@code raw_iron_block} 之类），模组按惯例命名的粗矿块同样适用。</p>
-     */
-    /**
-     * <b>这个方块的热量上限</b> —— 给 Jade 显示进度条用（作者 2026-12-08）。
-     *
-     * <p>与 {@code onServerTick} 里那两条结算分支保持同一口径：</p>
-     * <ul>
-     *   <li>可破坏的金属矿 / 粗矿块 → {@code heatBreakThreshold × thresholdMultiplier}</li>
-     *   <li>其它方块 → 固定 {@code heatBlockMax} 封顶、永不破坏</li>
-     * </ul>
-     */
     public static float blockHeatLimit(ServerLevel level, BlockState state) {
         if (BallProspecting.isBreakableOre(level, state)) {
             return Config.heatBreakThreshold() * thresholdMultiplier(state);
@@ -313,29 +622,15 @@ public final class BallHeatHandler {
         return path.contains("raw") ? Config.heatRawBlockMultiplier() : 1.0F;
     }
 
-    /**
-     * 矿物烤熟：破坏方块，并按<b>时运 1</b> 的规则掉落<b>对应的矿锭</b>。
-     *
-     * <p>注意掉的是「锭」而不是原版的粗矿 —— 所以不走原版掉落表，而是取熔炼配方产物；
-     * 方块本身用 {@code destroyBlock(pos, false)} 清掉，避免同时掉出一份粗矿。</p>
-     */
     private static void burstOre(ServerLevel level, BlockPos pos, ProspectingHeatData data) {
         BlockState state = level.getBlockState(pos);
-        // 先取出加热者再移除记录 —— remove 之后就问不到了
         awardHeatSmelt(level, pos, data);
         data.remove(pos);
-
-        // ⚠️ 这里原来在产物为空时走 destroyBlock(pos, true) —— 那会按原版掉落表
-        //    掉出**方块本身**，正是「粗矿块被熔炼后掉回粗矿块」的原因。
-        //    现在改成留在原地（记录已 remove，回到「其它方块」那条路继续冒火烫脚）。
         ItemStack product = BallProspecting.heatProduct(level, state);
         if (product.isEmpty()) {
             return;
         }
-
-        // 时运 1 的曲线：33% 概率翻倍（原版 applyBonus 对时运 I 的规则）
         int count = level.getRandom().nextFloat() < 0.33F ? 2 : 1;
-
         if (!Config.allowHeatOreBreak() || !ServerProtectionGuard.canBreakBlock(level, pos, null, false)) {
             return;
         }
@@ -343,16 +638,6 @@ public final class BallHeatHandler {
         Block.popResource(level, pos, product.copyWithCount(count));
     }
 
-    /**
-     * 成就「这真的科学吗？」：第一次用热量系统把矿物烤熟。
-     *
-     * <p>发在<b>加热者</b>头上 —— 也就是当初把这格方块烤热的那颗球的主人。
-     * 记录里存的是 UUID 字符串，这里反查在线玩家；离线或没记来源就跳过。</p>
-     *
-     * <p><b>契约（下游规则）：</b>加热者字段容忍<b>非 UUID</b> 的值 —— 解析失败一律当作
-     * 「无归属」处理，既不发成就也不报错。老存档、被改坏的数据、以及非玩家热源写进来的
-     * 标识串（如透镜的 {@code "lens"}）都走这条路，正常玩家 UUID 的成就链路不受影响。</p>
-     */
     private static void awardHeatSmelt(ServerLevel level, BlockPos pos, ProspectingHeatData data) {
         String heater = data.getHeater(pos);
         if (heater.isEmpty() || level.getServer() == null) {
@@ -362,7 +647,7 @@ public final class BallHeatHandler {
         try {
             id = UUID.fromString(heater);
         } catch (IllegalArgumentException ignored) {
-            return;   // 记录被改坏了也别炸
+            return;
         }
         Player player = level.getServer().getPlayerList().getPlayer(id);
         if (player != null) {

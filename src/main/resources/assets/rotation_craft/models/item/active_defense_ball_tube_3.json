@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "rotation_craft:item/active_defense_ball_tube_3"
+  }
+}

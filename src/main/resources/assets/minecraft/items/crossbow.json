@@ -201,6 +201,41 @@
                     "type": "minecraft:model",
                     "model": "rotation_craft:item/crossbow_ball_invert_ball"
                 }
+            },
+            {
+                "when": "rotation_craft:hellfire_ball",
+                "model": {
+                    "type": "minecraft:model",
+                    "model": "rotation_craft:item/crossbow_ball_hellfire_ball"
+                }
+            },
+            {
+                "when": "rotation_craft:magic_quartz_ball",
+                "model": {
+                    "type": "minecraft:model",
+                    "model": "rotation_craft:item/crossbow_ball_magic_quartz_ball"
+                }
+            },
+            {
+                "when": "rotation_craft:netherite_ball",
+                "model": {
+                    "type": "minecraft:model",
+                    "model": "rotation_craft:item/crossbow_ball_netherite_ball"
+                }
+            },
+            {
+                "when": "rotation_craft:basalt_ball",
+                "model": {
+                    "type": "minecraft:model",
+                    "model": "rotation_craft:item/crossbow_ball_basalt_ball"
+                }
+            },
+            {
+                "when": "rotation_craft:glowstone_ball",
+                "model": {
+                    "type": "minecraft:model",
+                    "model": "rotation_craft:item/crossbow_ball_glowstone_ball"
+                }
             }
         ],
         "fallback": {

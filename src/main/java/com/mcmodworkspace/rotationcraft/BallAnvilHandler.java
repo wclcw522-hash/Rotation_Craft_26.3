@@ -45,6 +45,17 @@ public final class BallAnvilHandler {
 
     @SubscribeEvent
     public static void onAnvilUpdate(AnvilUpdateEvent event) {
+        if (!event.getLeft().isEmpty() && BallEvocation.isEnchantedBookMode(event.getRight())) {
+            BallEvocation.BookMerge merge = BallEvocation.mergeEnchantedBook(event.getLeft(), event.getRight());
+            if (merge.applied() <= 0) {
+                event.setCanceled(true);
+            } else {
+                event.setOutput(merge.result());
+                event.setXpCost(Math.max(1, merge.applied() * 2));
+                event.setMaterialCost(1);
+            }
+            return;
+        }
 
         // ===== 不同材质流星锤不能互相修补（作者 2026-12-16）=====
         // 所有流星锤共用同一个物品 ID rotation_craft:flail —— 原版铁砧看到两边都是同一 ID 且带

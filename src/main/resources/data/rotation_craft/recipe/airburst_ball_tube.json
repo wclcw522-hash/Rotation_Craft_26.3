@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:iron_chain",
+    "D": "minecraft:dispenser"
+  },
+  "pattern": [
+    "I I",
+    "ICI",
+    "IDI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotation_craft:airburst_ball_tube"
+  },
+  "show_notification": false
+}

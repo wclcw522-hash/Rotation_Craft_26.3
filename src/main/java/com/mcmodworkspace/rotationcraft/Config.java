@@ -58,6 +58,17 @@ public final class Config {
     private static final ModConfigSpec.IntValue BALL_HIDDEN_MAX_HP;
     private static final ModConfigSpec.DoubleValue BALL_HIT_PUSH_STRENGTH;
 
+// 下界维度 2.0.0.0 新词条配置
+private static final ModConfigSpec.DoubleValue HELLFIRE_IGNITE_RADIUS;
+    private static final ModConfigSpec.DoubleValue BASALT_SMOKE_MIN_RADIUS;
+    private static final ModConfigSpec.DoubleValue BASALT_SMOKE_MAX_RADIUS;
+    private static final ModConfigSpec.IntValue BASALT_SMOKE_SPRAY_TICKS;
+    private static final ModConfigSpec.DoubleValue FLUORESCENCE_GLOW_RADIUS;
+    private static final ModConfigSpec.IntValue FLUORESCENCE_GLOW_TICKS;
+private static final ModConfigSpec.DoubleValue EVOCATION_STEAL_CHANCE;
+private static final ModConfigSpec.IntValue ANCIENT_DURATION_TICKS;
+private static final ModConfigSpec.DoubleValue ANCIENT_DRAIN_PERCENT_PER_SEC;
+
     // 球破碎掉落（BallShatterDrops）
     private static final ModConfigSpec.DoubleValue SHATTER_RETURN_RATIO;
     private static final ModConfigSpec.DoubleValue SHATTER_CAP_EXPECTED;
@@ -85,6 +96,8 @@ public final class Config {
     private static final ModConfigSpec.IntValue WISDOM_GIVEUP_TICKS;
     private static final ModConfigSpec.IntValue WISDOM_HIT_GRACE_TICKS;
     private static final ModConfigSpec.IntValue WISDOM_GLOW_CHASE_MAX_TICKS;
+    private static final ModConfigSpec.DoubleValue WISDOM_ORBIT_RADIUS;
+    private static final ModConfigSpec.DoubleValue WISDOM_ORBIT_SWITCH_RADIUS;
 
     // 【滚雪球】
     private static final ModConfigSpec.DoubleValue SNOWBALL_ORBIT_RADIUS;
@@ -381,6 +394,24 @@ public final class Config {
     private static final ModConfigSpec.BooleanValue ALLOW_BALL_CHUNK_LOADING;
     private static final ModConfigSpec.IntValue MAX_FORCED_CHUNKS_PER_PLAYER;
     private static final ModConfigSpec.IntValue MAX_FORCED_CHUNKS_PER_LEVEL;
+    private static final ModConfigSpec.IntValue BALL_TUBE_CHARGE_PER_GUNPOWDER;
+    private static final ModConfigSpec.IntValue BALL_TUBE_MAX_CHARGE_PER_BARREL;
+    private static final ModConfigSpec.DoubleValue BALL_TUBE_VELOCITY_MULTIPLIER;
+    private static final ModConfigSpec.IntValue BALL_TUBE_COOLDOWN_TICKS;
+    private static final ModConfigSpec.DoubleValue BALL_TUBE_SPREAD_DEGREES;
+    private static final ModConfigSpec.IntValue AIRBURST_CHARGE_CAP_MULTIPLIER;
+    private static final ModConfigSpec.IntValue AIRBURST_CHARGE_COST_MULTIPLIER;
+    private static final ModConfigSpec.IntValue AIRBURST_FUSE_TICKS;
+    private static final ModConfigSpec.DoubleValue AIRBURST_PROXIMITY_RADIUS;
+    private static final ModConfigSpec.IntValue AIRBURST_TOUGHNESS_COST;
+    private static final ModConfigSpec.DoubleValue AIRBURST_CHILD_VELOCITY_MULTIPLIER;
+    private static final ModConfigSpec.DoubleValue AIRBURST_DODECAHEDRON_EDGE_LENGTH;
+    private static final ModConfigSpec.IntValue AIRBURST_EXPAND_TICKS;
+    private static final ModConfigSpec.IntValue AIRBURST_PAUSE_TICKS;
+    private static final ModConfigSpec.DoubleValue ACTIVE_DEFENSE_RADIUS;
+    private static final ModConfigSpec.DoubleValue ACTIVE_DEFENSE_SPEED_MULTIPLIER;
+    private static final ModConfigSpec.IntValue ACTIVE_DEFENSE_INTERCEPT_TOUGHNESS_COST;
+    private static final ModConfigSpec.IntValue ACTIVE_DEFENSE_MAX_SLOT_STACK;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -399,7 +430,15 @@ public final class Config {
                 .defineInRange("defaultMeltThreshold", 200, 1, 100000);
         BREAKER_BUDGET = b.comment("【破坏王】默认可破坏方块数")
                 .defineInRange("breakerBudget", 10, 0, 4096);
-        TRANSMUTE_CHANCE = b.comment("【点金】默认触发概率")
+        HELLFIRE_IGNITE_RADIUS = b.comment("【狱火】触发热量爆发的球形半径（格）")
+.defineInRange("hellfireIgniteRadius", 5.0D, 0.5D, 32.0D);
+EVOCATION_STEAL_CHANCE = b.comment("【唤魔】命中时窃取附魔的概率")
+.defineInRange("evocationStealChance", 0.02D, 0.0D, 1.0D);
+ANCIENT_DURATION_TICKS = b.comment("【远古】药水效果持续时间（刻）")
+.defineInRange("ancientDurationTicks", 300, 20, 20000);
+ANCIENT_DRAIN_PERCENT_PER_SEC = b.comment("【远古】处决每秒流失初始最大生命值比例")
+.defineInRange("ancientDrainPercentPerSec", 0.10D, 0.01D, 1.0D);
+TRANSMUTE_CHANCE = b.comment("【点金】默认触发概率")
                 .defineInRange("transmuteChance", 0.20D, 0.0D, 1.0D);
         MOLTEN_BURN_TICKS = b.comment("【熔融】灼烧效果的持续时间（刻）")
                 .defineInRange("moltenBurnTicks", 20, 1, 20000);
@@ -469,6 +508,10 @@ public final class Config {
                 .defineInRange("hitGraceTicks", 10, 0, 200);
         WISDOM_GLOW_CHASE_MAX_TICKS = b.comment("对发光目标连续追踪的硬上限（刻），防止咬住不放")
                 .defineInRange("glowChaseMaxTicks", 400, 20, 200000);
+        WISDOM_ORBIT_RADIUS = b.comment("【智慧】命中弹开后围绕目标的球壳轨道半径（格）")
+                .defineInRange("orbitRadius", 2.0D, 0.5D, 8.0D);
+        WISDOM_ORBIT_SWITCH_RADIUS = b.comment("【智慧】球壳环绕期间切换其他可命中单位的最大距离（格）")
+                .defineInRange("orbitSwitchRadius", 2.0D, 0.5D, 10.0D);
         b.pop();
 
         b.comment("【滚雪球】").push("snowball");
@@ -490,7 +533,7 @@ public final class Config {
         SHRIEK_IMPACT_DAMAGE = b.comment("碰撞点的范围伤害")
                 .defineInRange("impactDamage", 20.0D, 0.0D, 10000.0D);
         SHRIEK_MAX_RANGE = b.comment("总射程（格）")
-                .defineInRange("maxRange", 256.0D, 8.0D, 4096.0D);
+                .defineInRange("maxRange", 64.0D, 8.0D, 4096.0D);
         b.pop();
 
         b.comment("【招蜂引蝶】").push("bees");
@@ -513,6 +556,16 @@ public final class Config {
                 .defineInRange("illuminateSphereRadius", 5.0D, 0.0D, 64.0D);
         ILLUMINATE_GLOW_TICKS = b.comment("【照明】照亮后赋予发光效果的持续时间（刻）")
                 .defineInRange("illuminateGlowTicks", 80, 1, 200000);
+BASALT_SMOKE_MIN_RADIUS = b.comment("【头皮屑】火山灰烟幕最小半径（格）")
+.defineInRange("basaltSmokeMinRadius", 7.0D, 0.5D, 64.0D);
+BASALT_SMOKE_MAX_RADIUS = b.comment("【头皮屑】火山灰烟幕最大半径（格）")
+.defineInRange("basaltSmokeMaxRadius", 11.0D, 0.5D, 64.0D);
+BASALT_SMOKE_SPRAY_TICKS = b.comment("【头皮屑】火山灰喷射持续刻数")
+.defineInRange("basaltSmokeSprayTicks", 100, 1, 200000);
+FLUORESCENCE_GLOW_RADIUS = b.comment("【荧光】持续普通发光扫描半径（格）")
+.defineInRange("fluorescenceGlowRadius", 5.0D, 0.5D, 64.0D);
+FLUORESCENCE_GLOW_TICKS = b.comment("【荧光】普通发光持续时间（刻）")
+.defineInRange("fluorescenceGlowTicks", 100, 1, 200000);
         b.pop();
 
         b.comment("【电击x】").push("shock");
@@ -1019,11 +1072,54 @@ DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
         ALLOW_BALL_CHUNK_LOADING = b.comment("是否允许带【空气动力球】/回归体系的球临时强加载所在区块")
                 .define("allowBallChunkLoading", true);
         MAX_FORCED_CHUNKS_PER_PLAYER = b.comment("单名玩家同时允许由球强加载的最大区块数")
-                .defineInRange("maxForcedChunksPerPlayer", 4, 0, 64);
+                .defineInRange("maxForcedChunksPerPlayer", 12, 0, 64);
         MAX_FORCED_CHUNKS_PER_LEVEL = b.comment("单个维度同时允许由球强加载的最大区块数")
-                .defineInRange("maxForcedChunksPerLevel", 32, 0, 256);
+                .defineInRange("maxForcedChunksPerLevel", 64, 0, 256);
         b.pop();
-        SPEC = b.build();
+        // ---------------------------------------------------------- ball_tube
+b.comment("球筒系列").push("ball_tube");
+BALL_TUBE_CHARGE_PER_GUNPOWDER = b.comment("每颗火药提供的装药量")
+.defineInRange("chargePerGunpowder", 64, 1, 1024);
+BALL_TUBE_MAX_CHARGE_PER_BARREL = b.comment("每联球筒最大装药量（联装上限 = 该值 × 管数）")
+.defineInRange("maxChargePerBarrel", 1024, 64, 65536);
+BALL_TUBE_VELOCITY_MULTIPLIER = b.comment("相对球基础物理初速的倍率")
+.defineInRange("velocityMultiplier", 3.0D, 0.5D, 20.0D);
+BALL_TUBE_COOLDOWN_TICKS = b.comment("基础发射冷却（刻）")
+.defineInRange("cooldownTicks", 10, 1, 200);
+BALL_TUBE_SPREAD_DEGREES = b.comment("联装及多重射击的相邻管偏转角（度）")
+.defineInRange("spreadDegrees", 10.0D, 1.0D, 45.0D);
+            AIRBURST_CHARGE_CAP_MULTIPLIER = b.comment("空爆球筒相对同等联装普通球筒的装药上限倍率")
+                    .defineInRange("airburstChargeCapMultiplier", 4, 1, 64);
+            AIRBURST_CHARGE_COST_MULTIPLIER = b.comment("空爆球筒每射出一颗真球的装药消耗倍率")
+                    .defineInRange("airburstChargeCostMultiplier", 20, 1, 100);
+            AIRBURST_FUSE_TICKS = b.comment("出膛后自动空爆延时（刻）")
+                    .defineInRange("airburstFuseTicks", 20, 1, 600);
+            AIRBURST_PROXIMITY_RADIUS = b.comment("接近生物触发空爆的距离（格）")
+                    .defineInRange("airburstProximityRadius", 3.0D, 0.5D, 16.0D);
+            AIRBURST_TOUGHNESS_COST = b.comment("每次空爆消耗的母球耐久")
+                    .defineInRange("airburstToughnessCost", 20, 1, 1000);
+            AIRBURST_CHILD_VELOCITY_MULTIPLIER = b.comment("空爆子球相对球基础物理初速的倍率")
+                    .defineInRange("airburstChildVelocityMultiplier", 1.0D, 0.1D, 20.0D);
+            AIRBURST_DODECAHEDRON_EDGE_LENGTH = b.comment("空爆子球组成正十二面体的棱长（格）")
+                    .defineInRange("airburstDodecahedronEdgeLength", 2.0D, 0.5D, 16.0D);
+            AIRBURST_EXPAND_TICKS = b.comment("空爆子球匀速展开到正十二面体顶点的刻数")
+                    .defineInRange("airburstExpandTicks", 8, 1, 100);
+            AIRBURST_PAUSE_TICKS = b.comment("空爆子球组成正十二面体后停顿的刻数")
+                    .defineInRange("airburstPauseTicks", 6, 0, 100);
+b.pop();
+
+b.comment("主动防御球筒").push("active_defense");
+ACTIVE_DEFENSE_RADIUS = b.comment("主动防御检测球壳半径（格）")
+.defineInRange("activeDefenseRadius", 5.0D, 0.5D, 32.0D);
+ACTIVE_DEFENSE_SPEED_MULTIPLIER = b.comment("拦截球初速倍率")
+.defineInRange("activeDefenseSpeedMultiplier", 10.0D, 1.0D, 50.0D);
+ACTIVE_DEFENSE_INTERCEPT_TOUGHNESS_COST = b.comment("拦截成功额外扣除球耐久")
+.defineInRange("activeDefenseInterceptToughnessCost", 50, 0, 1000);
+ACTIVE_DEFENSE_MAX_SLOT_STACK = b.comment("每格最大堆叠数")
+.defineInRange("activeDefenseMaxSlotStack", 2, 1, 64);
+b.pop();
+
+SPEC = b.build();
     }
 
     private Config() {
@@ -1072,6 +1168,8 @@ DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
     public static int wisdomGiveUpTicks() { return WISDOM_GIVEUP_TICKS.get(); }
     public static int wisdomHitGraceTicks() { return WISDOM_HIT_GRACE_TICKS.get(); }
     public static int wisdomGlowChaseMaxTicks() { return WISDOM_GLOW_CHASE_MAX_TICKS.get(); }
+public static double wisdomOrbitRadius() { return WISDOM_ORBIT_RADIUS.get(); }
+public static double wisdomOrbitSwitchRadius() { return WISDOM_ORBIT_SWITCH_RADIUS.get(); }
 
     public static double snowballOrbitRadius() { return SNOWBALL_ORBIT_RADIUS.get(); }
     /** 子球的角速度（弧度/刻）—— 配置里写的是「弧度/秒」，这里换算成每刻。 */
@@ -1099,6 +1197,11 @@ DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
     public static int sealMobTicks() { return SEAL_MOB_TICKS.get(); }
     public static double illuminateSphereRadius() { return ILLUMINATE_SPHERE_RADIUS.get(); }
     public static int illuminateGlowTicks() { return ILLUMINATE_GLOW_TICKS.get(); }
+    public static double basaltSmokeMinRadius() { return BASALT_SMOKE_MIN_RADIUS.get(); }
+    public static double basaltSmokeMaxRadius() { return BASALT_SMOKE_MAX_RADIUS.get(); }
+    public static int basaltSmokeSprayTicks() { return BASALT_SMOKE_SPRAY_TICKS.get(); }
+    public static double fluorescenceGlowRadius() { return FLUORESCENCE_GLOW_RADIUS.get(); }
+    public static int fluorescenceGlowTicks() { return FLUORESCENCE_GLOW_TICKS.get(); }
     /** 【电击x】弹射闪电链的索敌半径（格） */
     public static float shockChainRadius() { return SHOCK_CHAIN_RADIUS.get().floatValue(); }
 
@@ -1345,7 +1448,13 @@ DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
     public static int pulseArmorForStrong() { return PULSE_ARMOR_FOR_STRONG.get(); }
     public static float dripstoneBaseDamage() { return DRIPSTONE_BASE_DAMAGE.get().floatValue(); }
 
-    // ---------- protection ----------
+    // ---------- nether 2.0.0.0 ----------
+public static double hellfireIgniteRadius() { return HELLFIRE_IGNITE_RADIUS.get(); }
+public static double evocationStealChance() { return EVOCATION_STEAL_CHANCE.get(); }
+public static int ancientDurationTicks() { return ANCIENT_DURATION_TICKS.get(); }
+public static double ancientDrainPercentPerSec() { return ANCIENT_DRAIN_PERCENT_PER_SEC.get(); }
+
+// ---------- protection ----------
     public static boolean respectBlockProtection() { return RESPECT_BLOCK_PROTECTION.get(); }
     public static boolean respectMobGriefing() { return RESPECT_MOB_GRIEFING.get(); }
     public static boolean respectPvpProtection() { return RESPECT_PVP_PROTECTION.get(); }
@@ -1366,4 +1475,24 @@ DRIPSTONE_BASE_DAMAGE = b.comment("滴水石碎片的基础伤害")
     public static boolean allowBallChunkLoading() { return ALLOW_BALL_CHUNK_LOADING.get(); }
     public static int maxForcedChunksPerPlayer() { return MAX_FORCED_CHUNKS_PER_PLAYER.get(); }
     public static int maxForcedChunksPerLevel() { return MAX_FORCED_CHUNKS_PER_LEVEL.get(); }
+
+// ---------- ball_tube
+public static int ballTubeChargePerGunpowder() { return BALL_TUBE_CHARGE_PER_GUNPOWDER.get(); }
+public static int ballTubeMaxChargePerBarrel() { return BALL_TUBE_MAX_CHARGE_PER_BARREL.get(); }
+public static double ballTubeVelocityMultiplier() { return BALL_TUBE_VELOCITY_MULTIPLIER.get(); }
+public static int ballTubeCooldownTicks() { return BALL_TUBE_COOLDOWN_TICKS.get(); }
+public static double ballTubeSpreadDegrees() { return BALL_TUBE_SPREAD_DEGREES.get(); }
+public static int airburstChargeCapMultiplier() { return AIRBURST_CHARGE_CAP_MULTIPLIER.get(); }
+public static int airburstChargeCostMultiplier() { return AIRBURST_CHARGE_COST_MULTIPLIER.get(); }
+public static int airburstFuseTicks() { return AIRBURST_FUSE_TICKS.get(); }
+public static double airburstProximityRadius() { return AIRBURST_PROXIMITY_RADIUS.get(); }
+public static int airburstToughnessCost() { return AIRBURST_TOUGHNESS_COST.get(); }
+public static double airburstChildVelocityMultiplier() { return AIRBURST_CHILD_VELOCITY_MULTIPLIER.get(); }
+public static double activeDefenseRadius() { return ACTIVE_DEFENSE_RADIUS.get(); }
+public static double activeDefenseSpeedMultiplier() { return ACTIVE_DEFENSE_SPEED_MULTIPLIER.get(); }
+public static int activeDefenseInterceptToughnessCost() { return ACTIVE_DEFENSE_INTERCEPT_TOUGHNESS_COST.get(); }
+public static int activeDefenseMaxSlotStack() { return ACTIVE_DEFENSE_MAX_SLOT_STACK.get(); }
+public static double airburstDodecahedronEdgeLength() { return AIRBURST_DODECAHEDRON_EDGE_LENGTH.get(); }
+public static int airburstExpandTicks() { return AIRBURST_EXPAND_TICKS.get(); }
+public static int airburstPauseTicks() { return AIRBURST_PAUSE_TICKS.get(); }
 }

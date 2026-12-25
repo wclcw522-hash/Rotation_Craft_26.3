@@ -97,4 +97,65 @@ class BallTooltipTest {
         assertEquals(3, withShift.size());
         assertEquals("  说明", withShift.get(2).getString());
     }
+    private static String read(String path) throws Exception {
+        return java.nio.file.Files.readString(java.nio.file.Path.of(path),
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("新词条 Tooltip：狱火/高热/唤魔/远古无多余 Shift 说明，仅耐热保留；远古单行局部染红")
+    void newTraitTooltipRules() throws Exception {
+        String src = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTooltip.java");
+        assertFalse(src.contains("tooltip.rotation_craft.desc.hellfire"));
+        assertFalse(src.contains("tooltip.rotation_craft.desc.high_heat"));
+        assertFalse(src.contains("tooltip.rotation_craft.desc.evocation"));
+        assertFalse(src.contains("tooltip.rotation_craft.desc.ancient"));
+        assertFalse(src.contains("tooltip.rotation_craft.entry.ancient.warning"));
+        assertFalse(src.contains("withStyle(ChatFormatting.RED)"));
+        assertTrue(src.contains("tooltip.rotation_craft.desc.heat_resistant"));
+        assertTrue(src.contains("out.add(Entry.of(text, Kind.TRAIT));"));
+
+        String zh = read("src/main/resources/assets/rotation_craft/lang/zh_cn.json");
+        String en = read("src/main/resources/assets/rotation_craft/lang/en_us.json");
+        for (String s : new String[]{zh, en}) {
+            assertFalse(s.contains("tooltip.rotation_craft.desc.hellfire"));
+            assertFalse(s.contains("tooltip.rotation_craft.desc.high_heat"));
+            assertFalse(s.contains("tooltip.rotation_craft.desc.evocation"));
+            assertFalse(s.contains("tooltip.rotation_craft.desc.ancient"));
+            assertFalse(s.contains("tooltip.rotation_craft.entry.ancient.warning"));
+            assertTrue(s.contains("tooltip.rotation_craft.desc.heat_resistant"));
+            assertTrue(s.contains("tooltip.rotation_craft.entry.ancient"));
+        }
+        assertTrue(zh.contains("命中后赋予%2$s"));
+        assertTrue(zh.contains("若升级后达到%1$s级，则处决"));
+    }
+
+    @Test
+    @DisplayName("组合球切片模型 combo_piece_21..24 与 items/combo_ball.json 8 处分发覆盖下标 24")
+    void comboPieceModelsAndDispatch() throws Exception {
+        for (int idx = 21; idx <= 25; idx++) {
+            for (int slot = 1; slot <= 4; slot++) {
+                String model = "src/main/resources/assets/rotation_craft/models/item/combo_piece_" + idx + "_" + slot + ".json";
+                String content = read(model);
+                String id = switch (idx) {
+                    case 21 -> "hellfire_ball";
+                    case 22 -> "magic_quartz_ball";
+                    case 23 -> "netherite_ball";
+                    case 24 -> "basalt_ball";
+                    default -> "glowstone_ball";
+                };
+                assertTrue(content.contains("rotation_craft:item/" + id + "_quarter_" + slot));
+                assertTrue(java.nio.file.Files.exists(java.nio.file.Path.of(
+                        "src/main/resources/assets/rotation_craft/textures/item/" + id + "_quarter_" + slot + ".png")));
+            }
+        }
+        String combo = read("src/main/resources/assets/rotation_craft/items/combo_ball.json");
+        for (int idx = 21; idx <= 25; idx++) {
+            int count = combo.split("combo_piece_" + idx + "_", -1).length - 1;
+            assertEquals(8, count, "combo_piece_" + idx + "_ 应在 gui+fallback 的 4+4 处各出现一次");
+        }
+        long slotBlocks = combo.split("rotation_craft:combo_slot_", -1).length - 1;
+        assertEquals(8, slotBlocks);
+
+    }
 }

@@ -1,6 +1,13 @@
 package com.mcmodworkspace.rotationcraft;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -35,7 +42,14 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 【照明】—— 雪球-红石的专属词条（作者 2026-10-10 指定的规格）。
@@ -121,79 +135,196 @@ public final class BallIlluminate {
      * @param level   服务端世界
      * @param ballPos 球心（棱锥的顶点）
      */
+    private record PendingSample(Vec3 pos, @Nullable Entity owner) {
+    }
+
+    private record SampleDedupKey(long voxel, @Nullable UUID ownerId) {
+    }
+
+    private record IlluminateRegion(Vec3 apex, double groundY, double halfDiagonal,
+                                    boolean hasCone, @Nullable Entity owner, AABB bounds) {
+    }
+
+    private static final Map<ResourceKey<Level>, List<PendingSample>> PENDING_BY_DIM = new HashMap<>();
+
+    public static long sampleVoxelKey(Vec3 pos) {
+        return BlockPos.asLong(Mth.floor(pos.x), Mth.floor(pos.y), Mth.floor(pos.z));
+    }
+
+    /**
+     * 纯逻辑：将相交或间距不超过 pad 的 AABB 归并成连通分量。
+     * 返回每个分量对应的原始下标数组（覆盖全部 0..boxes.size()-1 且不重不漏）。
+     */
+    public static List<int[]> clusterIntersectingBounds(List<AABB> boxes, double pad) {
+        int n = boxes.size();
+        if (n == 0) {
+            return List.of();
+        }
+        int[] parent = new int[n];
+        for (int i = 0; i < n; i++) {
+            parent[i] = i;
+        }
+        for (int i = 0; i < n; i++) {
+            AABB expanded = boxes.get(i).inflate(Math.max(0.0D, pad));
+            for (int j = i + 1; j < n; j++) {
+                if (expanded.intersects(boxes.get(j))) {
+                    int ri = findRoot(parent, i);
+                    int rj = findRoot(parent, j);
+                    if (ri != rj) {
+                        parent[rj] = ri;
+                    }
+                }
+            }
+        }
+        Map<Integer, List<Integer>> groups = new LinkedHashMap<>();
+        for (int i = 0; i < n; i++) {
+            groups.computeIfAbsent(findRoot(parent, i), k -> new ArrayList<>()).add(i);
+        }
+        List<int[]> result = new ArrayList<>(groups.size());
+        for (List<Integer> group : groups.values()) {
+            int[] arr = new int[group.size()];
+            for (int i = 0; i < group.size(); i++) {
+                arr[i] = group.get(i);
+            }
+            result.add(arr);
+        }
+        return result;
+    }
+
+    private static int findRoot(int[] parent, int x) {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    }
+
+    /** 纯逻辑：计算一组下标对应的 AABB 外接并集 */
+    public static AABB unionBounds(List<AABB> boxes, int[] indices) {
+        AABB first = boxes.get(indices[0]);
+        double minX = first.minX, minY = first.minY, minZ = first.minZ;
+        double maxX = first.maxX, maxY = first.maxY, maxZ = first.maxZ;
+        for (int i = 1; i < indices.length; i++) {
+            AABB b = boxes.get(indices[i]);
+            if (b.minX < minX) minX = b.minX;
+            if (b.minY < minY) minY = b.minY;
+            if (b.minZ < minZ) minZ = b.minZ;
+            if (b.maxX > maxX) maxX = b.maxX;
+            if (b.maxY > maxY) maxY = b.maxY;
+            if (b.maxZ > maxZ) maxZ = b.maxZ;
+        }
+        return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    /** 每刻只做 O(1) 的轻量登记；真正的区域融合扫描在维度 tick 末尾统一执行。 */
     public static void tick(ServerLevel level, Vec3 ballPos, @Nullable Entity owner) {
-        // #### 判定区 = 三个部分的并集（作者 2026-12-08 加了第三部分）####
-        //
-        //   ① 倒扣正四棱锥（球心 → 地面）
-        //   ② 地面以下 PRISM_DEPTH 格的正四棱柱（横截面同锥底）
-        //   ③ **以球心为中心、半径 illuminateSphereRadius 的球体**
-        //
-        // ⚠️⚠️ 第 ③ 部分的存在意味着：**绝对不能**在「没有地面」或「球几乎贴地」时直接 return。
-        //      旧的实现遇到 groundY 是 NaN（悬在虚空上）或 height < MIN_HEIGHT（贴地/落地静止）
-        //      就直接返回了 —— 那会让球体那一半完全失效。贴地的球一样该照亮身边 5 格。
+        PENDING_BY_DIM.computeIfAbsent(level.dimension(), k -> new ArrayList<>())
+                .add(new PendingSample(ballPos, owner));
+    }
+
+    @SubscribeEvent
+    public static void onLevelTickPost(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
+        List<PendingSample> samples = PENDING_BY_DIM.remove(level.dimension());
+        if (samples == null || samples.isEmpty()) {
+            return;
+        }
         double sphereRadius = Config.illuminateSphereRadius();
         double sphereRadiusSqr = sphereRadius * sphereRadius;
-
-        double groundY = findGroundY(level, ballPos);
-        double height = Double.isNaN(groundY) ? 0.0D : (ballPos.y - groundY);
-        boolean hasCone = !Double.isNaN(groundY) && height >= MIN_HEIGHT;
-        double halfDiagonal = hasCone ? height * SPREAD : 0.0D;
-
-        if (!hasCone && sphereRadius <= 0.0D) {
-            return;   // 既没有锥体、球体半径也被关掉了 —— 那才真的没事可做
-        }
-
-        // ---- 粗筛 AABB：球体包围盒 ∪（有锥时的）锥+棱柱包围盒 ----
-        double minX = ballPos.x - sphereRadius;
-        double minY = ballPos.y - sphereRadius;
-        double minZ = ballPos.z - sphereRadius;
-        // ⚠️ maxY 必须含**球上方** sphereRadius —— 写成 ballPos.y + 1.0 会把上半球切掉
-        double maxX = ballPos.x + sphereRadius;
-        double maxY = ballPos.y + sphereRadius;
-        double maxZ = ballPos.z + sphereRadius;
-        if (hasCone) {
-            double reach = Math.max(halfDiagonal, 1.0D);
-            minX = Math.min(minX, ballPos.x - reach);
-            minY = Math.min(minY, groundY - PRISM_DEPTH - 1.0D);
-            minZ = Math.min(minZ, ballPos.z - reach);
-            maxX = Math.max(maxX, ballPos.x + reach);
-            maxY = Math.max(maxY, ballPos.y + 1.0D);
-            maxZ = Math.max(maxZ, ballPos.z + reach);
-        }
-        AABB box = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
-
-        List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class, box);
-        for (LivingEntity target : nearby) {
-            if (!target.isAlive()) {
+        Set<SampleDedupKey> seen = new HashSet<>();
+        Map<Long, Double> groundCache = new HashMap<>();
+        List<IlluminateRegion> regions = new ArrayList<>();
+        List<AABB> boundsList = new ArrayList<>();
+        for (PendingSample sample : samples) {
+            UUID ownerId = sample.owner() != null ? sample.owner().getUUID() : null;
+            if (!seen.add(new SampleDedupKey(sampleVoxelKey(sample.pos()), ownerId))) {
                 continue;
             }
-            // 两区域取并集 —— **落在任一区域内就照亮**
-            boolean inSphere = sphereRadius > 0.0D
-                    && target.getBoundingBox().distanceToSqr(ballPos) <= sphereRadiusSqr;
-            boolean inConeOrPrism = hasCone && insideRegion(ballPos, groundY, halfDiagonal, target);
-            if (!inSphere && !inConeOrPrism) {
+            Vec3 pos = sample.pos();
+            long groundKey = BlockPos.asLong(Mth.floor(pos.x), Mth.floor(pos.y) >> 1, Mth.floor(pos.z));
+            double groundY = groundCache.computeIfAbsent(groundKey, k -> findGroundY(level, pos));
+            double height = Double.isNaN(groundY) ? 0.0D : (pos.y - groundY);
+            boolean hasCone = !Double.isNaN(groundY) && height >= MIN_HEIGHT;
+            double halfDiagonal = hasCone ? height * SPREAD : 0.0D;
+            if (!hasCone && sphereRadius <= 0.0D) {
                 continue;
             }
-
-            // 【照明】触发概率（当前 100% 必触发；以后调这个常量即可）
-            // 叠发光（默认 4 秒 = 80 刻，可配置）。每 tick 都会走到：
-            // 等价于「只要还在区内就一直亮着，离开后 4 秒熄灭」。
-            target.addEffect(new MobEffectInstance(
-                    MobEffects.GLOWING, Config.illuminateGlowTicks(), 0, false, false, false));
-
-            // ===== 阵营染色：让客户端把那圈描边画成蓝 / 黄 / 红（作者 2026-12-08）=====
-            //
-            // 只在**颜色变化时**才写 —— 这是个 .sync 附件，每刻无条件写会把同步包刷爆。
-            // 中立怪被打之后 factionColor 会从黄变红，那一瞬间就会同步改色。
-            int color = factionColor(level, target, owner);
-            if (target.getData(ModAttachments.ILLUMINATE_COLOR.get()) != color) {
-                target.setData(ModAttachments.ILLUMINATE_COLOR.get(), color);
+            double minX = pos.x - sphereRadius;
+            double minY = pos.y - sphereRadius;
+            double minZ = pos.z - sphereRadius;
+            double maxX = pos.x + sphereRadius;
+            double maxY = pos.y + sphereRadius;
+            double maxZ = pos.z + sphereRadius;
+            if (hasCone) {
+                double reach = Math.max(halfDiagonal, 1.0D);
+                minX = Math.min(minX, pos.x - reach);
+                minY = Math.min(minY, groundY - PRISM_DEPTH - 1.0D);
+                minZ = Math.min(minZ, pos.z - reach);
+                maxX = Math.max(maxX, pos.x + reach);
+                maxY = Math.max(maxY, pos.y + 1.0D);
+                maxZ = Math.max(maxZ, pos.z + reach);
             }
-
-            emitFactionParticles(level, target, owner);
+            AABB box = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+            regions.add(new IlluminateRegion(pos, groundY, halfDiagonal, hasCone, sample.owner(), box));
+            boundsList.add(box);
+        }
+        if (boundsList.isEmpty()) {
+            return;
+        }
+        List<int[]> clusters = clusterIntersectingBounds(boundsList, 4.0D);
+        Set<UUID> illuminatedThisTick = new HashSet<>();
+        for (int[] cluster : clusters) {
+            AABB mergedBox = unionBounds(boundsList, cluster);
+            List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class, mergedBox);
+            for (LivingEntity target : nearby) {
+                if (!target.isAlive() || illuminatedThisTick.contains(target.getUUID())) {
+                    continue;
+                }
+                AABB targetBox = target.getBoundingBox();
+                IlluminateRegion hitRegion = null;
+                for (int idx : cluster) {
+                    IlluminateRegion region = regions.get(idx);
+                    if (!region.bounds().intersects(targetBox)) {
+                        continue;
+                    }
+                    boolean inSphere = sphereRadius > 0.0D
+                            && targetBox.distanceToSqr(region.apex()) <= sphereRadiusSqr;
+                    boolean inConeOrPrism = region.hasCone()
+                            && insideRegion(region.apex(), region.groundY(), region.halfDiagonal(), target);
+                    if (inSphere || inConeOrPrism) {
+                        hitRegion = region;
+                        break;
+                    }
+                }
+                if (hitRegion == null) {
+                    continue;
+                }
+                target.addEffect(new MobEffectInstance(
+                        MobEffects.GLOWING, Config.illuminateGlowTicks(), 0, false, false, false));
+                target.setData(ModAttachments.ILLUMINATE_EXPIRE_TICK.get(),
+                        level.getGameTime() + Config.illuminateGlowTicks());
+                int color = factionColor(level, target, hitRegion.owner());
+                if (target.getData(ModAttachments.ILLUMINATE_COLOR.get()) != color) {
+                    target.setData(ModAttachments.ILLUMINATE_COLOR.get(), color);
+                }
+                emitFactionParticles(level, target, hitRegion.owner());
+                illuminatedThisTick.add(target.getUUID());
+            }
         }
     }
 
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            PENDING_BY_DIM.remove(level.dimension());
+        }
+    }
+
+    public static void clearRuntimeCaches() {
+        PENDING_BY_DIM.clear();
+    }
 
     /**
      * 判断目标是否落在棱锥内。
@@ -433,12 +564,34 @@ public final class BallIlluminate {
         clearIfGlowing(event.getEntity(), event.getEffectInstance());
     }
 
-    private static void clearIfGlowing(LivingEntity living, MobEffectInstance instance) {
+    /** 纯逻辑：【荧光】明黄色拖尾 / 普通红石红色拖尾 */
+    public static int illuminateTrailColor(boolean hasFluorescence, int tint) {
+        if (hasFluorescence) {
+            return switch (tint) {
+                case 0 -> 0xFFEE22;
+                case 1 -> 0xFFF244;
+                default -> 0xFFE010;
+            };
+        }
+        return switch (tint) {
+            case 0 -> 0xFF2020;
+            case 1 -> 0xFF4020;
+            default -> 0xE01010;
+        };
+    }
+
+    /** 纯逻辑：染色是否该清除（未发光或到期，即使 GLOWING 仍在也清） */
+public static boolean shouldClearIlluminateColor(int curColor, boolean hasGlowing, long gameTime, long expireTick) {
+return curColor != 0 && (!hasGlowing || gameTime >= expireTick);
+}
+
+private static void clearIfGlowing(LivingEntity living, MobEffectInstance instance) {
         if (instance == null || !instance.getEffect().equals(MobEffects.GLOWING)) {
             return;
         }
         if (living.getData(ModAttachments.ILLUMINATE_COLOR.get()) != 0) {
             living.setData(ModAttachments.ILLUMINATE_COLOR.get(), 0);
+            living.setData(ModAttachments.ILLUMINATE_EXPIRE_TICK.get(), 0L);
         }
     }
 
@@ -454,8 +607,11 @@ public final class BallIlluminate {
             return;
         }
         int cur = living.getData(ModAttachments.ILLUMINATE_COLOR.get());
-        if (cur != 0 && !living.hasEffect(MobEffects.GLOWING)) {
+        long expire = living.getData(ModAttachments.ILLUMINATE_EXPIRE_TICK.get());
+        long gameTime = living.level().getGameTime();
+        if (shouldClearIlluminateColor(cur, living.hasEffect(MobEffects.GLOWING), gameTime, expire)) {
             living.setData(ModAttachments.ILLUMINATE_COLOR.get(), 0);
+            living.setData(ModAttachments.ILLUMINATE_EXPIRE_TICK.get(), 0L);
         }
     }
 }

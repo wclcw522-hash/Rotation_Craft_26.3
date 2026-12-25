@@ -1,4 +1,10 @@
 package com.mcmodworkspace.rotationcraft.entity;
+import com.mcmodworkspace.rotationcraft.BasaltSmokeManager;
+import com.mcmodworkspace.rotationcraft.BallLightManager;
+import net.minecraft.world.entity.player.Player;
+import com.mcmodworkspace.rotationcraft.ProspectingHeatData;
+import com.mcmodworkspace.rotationcraft.BallEvocation;
+import com.mcmodworkspace.rotationcraft.AncientExecutionTracker;
 
 import com.mcmodworkspace.rotationcraft.BallBehavior;
 import com.mcmodworkspace.rotationcraft.BallBreakerTier;
@@ -180,7 +186,7 @@ public final class BallStickHelper {
      * <p>沉默之后这个实体不再吸附、不再触发任何词条，只走普通重力落地与拾取；
      * 直到被回收后重新掷出（那是新实体、新状态）才会再次生效。</p>
      */
-    static void detachFromStick(BallPhysicsCore ball) {
+    static void finishStickForSmokeAnchor(BallPhysicsCore ball) {
         ball.stickActive = false;
         ball.stickSilenced = true;
         ball.stickHitsRemaining = 0;
@@ -191,19 +197,27 @@ public final class BallStickHelper {
         if (ball instanceof BallProjectile projectile) {
             BallSnowballRoller.clear(projectile);
         }
-        // 【尖啸】双保险（作者 2026-12-09 热修）：脱离后这一趟尖啸必须判定为「已收尾」，
-        // 否则 shriekPathActive() 恒真 —— 球落地了还在每刻重算轨迹。
-        // 顺手把扩散动画帧清零，免得粘附结束后残留一圈音波。
+        // 【尖啸】双保险：脱离后这一趟尖啸必须判定为「已收尾」
         if (ball.shriekFired) {
             ball.shriekDone = true;
             ball.shriekWaveFrames = 0;
         }
+    }
+
+    static void applyStickDetachImpulse(BallPhysicsCore ball) {
         ball.setNoGravity(false);
         ball.setSettled(false);
-        // 沿吸附面法线 / 目标→球方向轻轻弹开，免得贴在目标上抖
         Vec3 push = ball.stickDetachDir.scale(0.22D)
                 .add(0.0D, 0.16D, 0.0D);
         ball.setDeltaMovement(push);
+    }
+
+    static void detachFromStick(BallPhysicsCore ball) {
+        if (ball.level() instanceof ServerLevel smokeLevel && ball.tryAnchorStickSmoke(smokeLevel, false)) {
+            return;
+        }
+        finishStickForSmokeAnchor(ball);
+        applyStickDetachImpulse(ball);
         RotationCraft.LOGGER.debug("[ball][粘附] 脱离并沉默");
     }
 
@@ -220,12 +234,12 @@ public final class BallStickHelper {
         // ① 目标存活 / 方块存在检测（优先执行）
         if (ball.stickTargetEntityId != null) {
             Entity target = level.getEntity(ball.stickTargetEntityId);
-            if (!(target instanceof LivingEntity living) || !living.isAlive() || living.isRemoved()) {
+            if (target == null || !target.isAlive() || target.isRemoved()) {
                 detachFromStick(ball);
                 return;
             }
-            // 跟着目标走
-            ball.setPos(living.position().add(ball.stickEntityOffset));
+            // 跟着目标走（允许非生物实体 / 球实体）
+            ball.setPos(target.position().add(ball.stickEntityOffset));
         } else if (ball.stickBlockPos != null) {
             var state = level.getBlockState(ball.stickBlockPos);
             if (state.isAir() || state.getCollisionShape(level, ball.stickBlockPos).isEmpty()) {
@@ -262,7 +276,7 @@ public final class BallStickHelper {
 
         // ⑤ D. 每次判定扣 5 点耐久（永久坚固不掉；耗尽即碎裂，剩余次数浪费）
         ball.consumeDurability("粘附", 5);
-        if (ball.isRemoved()) {
+        if (ball.isRemoved() || ball.isDandruffSpraying()) {
             return;
         }
 
@@ -301,52 +315,33 @@ public final class BallStickHelper {
         // ===== B. 命中判定 =====
         if (ball.stickTargetEntityId != null) {
             Entity target = level.getEntity(ball.stickTargetEntityId);
-            if (target instanceof LivingEntity living) {
-                living.setInvulnerableTime(0);   // 绕过无敌帧，保证每刻都能真实命中
-                // ⚠️ 受伤前记速度、受伤后写回（作者 2026-12-06）：
-                //    原版受伤会带击退，粘附每刻都判一次的话目标会被一点点顶出去，
-                //    球又跟着拉回来 —— 视觉上就是「粘上了但一直在抖」。
-                Vec3 stickVelBefore = living.getDeltaMovement();
-                float stickDealt = ball.impactDamage();
-                living.hurtServer(level, ball.damageFromOwner(), stickDealt);
-                living.setDeltaMovement(stickVelBefore);
-
-                // 【电击N】粘附判定同样触发弹射（作者 2026-12-20 指定）——
-                // 每刻一次判定就该每刻弹一次，与普通命中的口径一致。
-                if (prof.hasShock() && stickDealt > 0.0F) {
-                    BallShockChain.trigger(level, ball, living, stickDealt, prof.shock());
-                }
-
-                // ===== 击中类词条（与普通命中实体完全一致，作者 2026-12-06 要求补齐）=====
-                //
-                // ⚠️ 这里**不走 traitFired()** —— 那个是「本趟投掷掷一次骰子决定生不生效」，
-                //    而粘附的语义是「每次判定都强制生效一次」（作者原话）。
-                //    所以直接读 profile。
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
-                    BallMagic.applyToVictim(level, living, owner);
-                }
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MONEY) && owner instanceof LivingEntity moneyOwner) {
-                    BallExtraTraits.applyMoney(living, moneyOwner);
-                }
-                if (prof.hasBees()) {
-                    BallExtraTraits.summonBees(level, living, prof.beeCount(), owner, ball.piercesArmor());
-                }
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SEAL)) {
-                    BallExtraTraits.seal(level, living, owner);
-                }
-                // 【尖刺】：粘附期间射出的锥子会自动带 fromStick 标记（见 shootSpikes 本体）
-                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SPIKE)) {
-                    BallExtraTraits.shootSpikes(level, ball.position(),
-                            Vec3.ZERO, owner, ball.piercesArmor());
-                }
-                // 【金光闪闪】：砸猪灵不结仇（与普通命中同一条规则）
-                if (living instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin
-                        && BallBehavior.isGoldShiny(ball.getItem())) {
-                    piglin.setData(ModAttachments.GOLD_BALL_HURT.get(), true);
-                    PiglinLure.forgetAnger(piglin);
-                }
-            }
-        } else if (ball.stickBlockPos != null && ball.stickBlockFace != null) {
+if (target instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart dragonPart) {
+    LivingEntity living = dragonPart.parentMob;
+    Vec3 stickVelBefore = living.getDeltaMovement();
+    float stickDealt = ball.impactDamage();
+    living.damageCooldownTime = 0;
+    dragonPart.setInvulnerableTime(0);
+    boolean stickHurt = dragonPart.hurtServer(level, ball.damageFromOwner(), stickDealt);
+    living.damageCooldownTime = 0;
+    dragonPart.setInvulnerableTime(0);
+    living.setDeltaMovement(stickVelBefore);
+    applyStickEntityHitTraits(ball, level, prof, owner, living, stickHurt, stickDealt);
+} else if (target instanceof LivingEntity living) {
+    Vec3 stickVelBefore = living.getDeltaMovement();
+    float stickDealt = ball.impactDamage();
+    boolean stickHurt;
+    if (ball.isPhantomReplay()) {
+        stickHurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithIndependentIFrames(
+                level, living, ball.getUUID(), ball.damageFromOwner(), stickDealt);
+    } else {
+        living.damageCooldownTime = 0;
+        living.setInvulnerableTime(0);
+        stickHurt = living.hurtServer(level, ball.damageFromOwner(), stickDealt);
+    }
+    living.setDeltaMovement(stickVelBefore);
+    applyStickEntityHitTraits(ball, level, prof, owner, living, stickHurt, stickDealt);
+}
+} else if (ball.stickBlockPos != null && ball.stickBlockFace != null) {
             // 吸附方块：脉冲 / 尖刺 / 破坏王 / 点金
             if (prof.hasFlag(BallBehavior.BallProfile.FLAG_PULSE)) {
                 RedstonePulse.detonate(level, ball.stickAnchorPos);
@@ -372,14 +367,26 @@ public final class BallStickHelper {
         }
 
         // ===== C. 强制触发其余「非击中时机」词条 =====
+        // 【耐热】为被动效果（防火/防岩浆/免疫融化），粘附期间天然生效，无需额外代码。
+        if (prof.hasHellfire()) {
+            ball.hellfireIgnited = true;   // 先置位，防止多球链式互相引爆无限递归
+            BallHeatHelper.triggerHellfireSplash(level, ball, prof.hellfireThreshold());
+        }
         if (prof.hasThunder()) {
             BallThunder.release(level, ball, ball.piercesArmor());
         }
         if (prof.hasSense()) {
-            ball.heat += 20.0F;   // 【感应】强制叠一次热量（与飞行时的等效量级）
+            ball.addHeat(20.0F);   // 【感应】强制叠一次热量（与飞行时的等效量级）
         }
         if (prof.hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE)) {
             BallIlluminate.tick(level, ball.position(), ball.getOwner());
+        }
+        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_DANDRUFF)) {
+            ball.dandruffTriggered = true;
+            ball.dandruffStickStacks++;
+        }
+        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_FLUORESCENCE)) {
+            BallLightManager.tickFluorescence(ball, level);
         }
         if (prof.hasFlag(BallBehavior.BallProfile.FLAG_LENS)) {
             BallLens.tick(level, ball.position());
@@ -402,6 +409,54 @@ public final class BallStickHelper {
                         owner instanceof LivingEntity livingOwner2 ? livingOwner2 : null,
                         Config.moltenBurnTicks());
             }
+        }
+    }
+    private static void applyStickEntityHitTraits(BallPhysicsCore ball, ServerLevel level,
+            BallBehavior.BallProfile prof, Entity owner, LivingEntity living, boolean stickHurt, float stickDealt) {
+        if (stickHurt && stickDealt > 0.0F && prof.hasAncient()) {
+            AncientExecutionTracker.onAncientHit(level, ball, living);
+        }
+        if (BallEvocation.canAttemptEvocation(prof.hasEvocation(), ball.isMultishotSide(), ball.isPhantomReplay())
+                && living != owner
+                && (!(living instanceof Player)
+                        || ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false))) {
+            if (BallEvocation.tryStealEnchantment(level, ball, living)) {
+                if (prof.hasFlag(BallBehavior.BallProfile.FLAG_DANDRUFF)) {
+                    int stacks = ball.dandruffStickStacks + 1;
+                    ball.dandruffTriggered = true;
+                    ball.dandruffStickStacks = 0;
+                    if (!ball.isPhantomReplay()) {
+                        BasaltSmokeManager.startStickSpray(level, ball.position(), ball, ball.getId(), stacks);
+                    }
+                }
+                return;
+            }
+        }
+        if (prof.hasShock() && stickDealt > 0.0F) {
+            BallShockChain.trigger(level, ball, living, stickDealt, prof.shock());
+        }
+        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
+            BallMagic.applyToVictim(level, living, owner);
+        }
+        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_MONEY)) {
+            BallExtraTraits.applyMoney(living, owner instanceof LivingEntity moneyOwner ? moneyOwner : null);
+        }
+        if (prof.hasBees()) {
+            BallExtraTraits.summonBees(level, living, prof.beeCount(), owner, ball.piercesArmor());
+        }
+        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SEAL)
+                && (!(living instanceof net.minecraft.server.level.ServerPlayer)
+                        || (Config.allowSealPlayers()
+                                && ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false)))) {
+            BallExtraTraits.seal(level, living, owner);
+        }
+        if (prof.hasFlag(BallBehavior.BallProfile.FLAG_SPIKE)) {
+            BallExtraTraits.shootSpikes(level, ball.position(), Vec3.ZERO, owner, ball.piercesArmor());
+        }
+        if (living instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin
+                && BallBehavior.isGoldShiny(ball.getItem())) {
+            piglin.setData(ModAttachments.GOLD_BALL_HURT.get(), true);
+            PiglinLure.forgetAnger(piglin);
         }
     }
 }

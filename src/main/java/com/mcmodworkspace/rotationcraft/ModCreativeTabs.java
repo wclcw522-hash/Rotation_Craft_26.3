@@ -64,6 +64,21 @@ public final class ModCreativeTabs {
                                 });
                         // ② 组合球用**通用占位**（作者：组合流星锤采用通用占位展示）
                         output.accept(ModItems.FLAIL.get());
+                        output.accept(ModItems.BALL_TUBE.get());
+                        output.accept(ModItems.BALL_TUBE_3.get());
+                        output.accept(ModItems.BALL_TUBE_5.get());
+                        output.accept(ModItems.BALL_TUBE_7.get());
+                        output.accept(ModItems.BALL_TUBE_9.get());
+                        output.accept(ModItems.AIRBURST_BALL_TUBE.get());
+                        output.accept(ModItems.AIRBURST_BALL_TUBE_3.get());
+                        output.accept(ModItems.AIRBURST_BALL_TUBE_5.get());
+                        output.accept(ModItems.AIRBURST_BALL_TUBE_7.get());
+                        output.accept(ModItems.AIRBURST_BALL_TUBE_9.get());
+                        output.accept(ModItems.ACTIVE_DEFENSE_BALL_TUBE.get());
+                        output.accept(ModItems.ACTIVE_DEFENSE_BALL_TUBE_3.get());
+                        output.accept(ModItems.ACTIVE_DEFENSE_BALL_TUBE_5.get());
+                        output.accept(ModItems.ACTIVE_DEFENSE_BALL_TUBE_7.get());
+                        output.accept(ModItems.ACTIVE_DEFENSE_BALL_TUBE_9.get());
                     })
                     .build());
     /** 「球」分类 —— 只收带 {@code #rotation_craft:balls} 标签的东西 */

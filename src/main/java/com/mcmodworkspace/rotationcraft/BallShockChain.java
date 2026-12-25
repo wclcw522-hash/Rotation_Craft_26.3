@@ -138,12 +138,15 @@ public final class BallShockChain {
                 didHurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker
                         .hurtWithContext(level, next, "shock", src, nextDamage);
             } else {
-                int savedInvul = next.getInvulnerableTime();
-                next.setInvulnerableTime(0);
-                didHurt = next.hurtServer(level, src, nextDamage);
-                if (!didHurt) {
-                    next.setInvulnerableTime(savedInvul);
-                }
+                int savedCooldown = next.damageCooldownTime;
+int savedInvul = next.getInvulnerableTime();
+next.damageCooldownTime = 0;
+next.setInvulnerableTime(0);
+didHurt = next.hurtServer(level, src, nextDamage);
+if (!didHurt) {
+next.damageCooldownTime = savedCooldown;
+next.setInvulnerableTime(savedInvul);
+}
             }
 
             hitIds.add(next.getUUID());

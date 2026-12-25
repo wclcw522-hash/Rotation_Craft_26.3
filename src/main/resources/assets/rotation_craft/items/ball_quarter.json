@@ -151,6 +151,42 @@
           "model": "rotation_craft:item/ball_quarter_20"
         }
       }
+,
+        {
+          "when": 21,
+          "model": {
+            "type": "minecraft:model",
+            "model": "rotation_craft:item/ball_quarter_21"
+          }
+        },
+        {
+          "when": 22,
+          "model": {
+            "type": "minecraft:model",
+            "model": "rotation_craft:item/ball_quarter_22"
+          }
+        },
+        {
+          "when": 23,
+          "model": {
+            "type": "minecraft:model",
+            "model": "rotation_craft:item/ball_quarter_23"
+          }
+        },
+        {
+          "when": 24,
+          "model": {
+            "type": "minecraft:model",
+            "model": "rotation_craft:item/ball_quarter_24"
+          }
+        },
+        {
+          "when": 25,
+          "model": {
+            "type": "minecraft:model",
+            "model": "rotation_craft:item/ball_quarter_25"
+          }
+        }
     ],
     "fallback": {
       "type": "minecraft:model",

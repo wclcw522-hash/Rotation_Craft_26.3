@@ -69,6 +69,7 @@ public final class RotationCraftClient {
         protected void apply(Void unused, ResourceManager manager, ProfilerFiller profiler) {
             ComboChargeBallRenderer.clearCache();
             BallClusterSpecialRenderer.clearCache();
+            AncientExecutionClientFx.clearPaletteCache();
         }
     }
 
@@ -84,6 +85,11 @@ public final class RotationCraftClient {
             net.neoforged.neoforge.client.event.RegisterItemDecorationsEvent event) {
         event.register(com.mcmodworkspace.rotationcraft.ModItems.BALL_CLUSTER.get(),
                 BallClusterDecorator.INSTANCE);
+        event.register(com.mcmodworkspace.rotationcraft.ModItems.ACTIVE_DEFENSE_BALL_TUBE.get(), ActiveDefenseTubeDecorator.INSTANCE);
+        event.register(com.mcmodworkspace.rotationcraft.ModItems.ACTIVE_DEFENSE_BALL_TUBE_3.get(), ActiveDefenseTubeDecorator.INSTANCE);
+        event.register(com.mcmodworkspace.rotationcraft.ModItems.ACTIVE_DEFENSE_BALL_TUBE_5.get(), ActiveDefenseTubeDecorator.INSTANCE);
+        event.register(com.mcmodworkspace.rotationcraft.ModItems.ACTIVE_DEFENSE_BALL_TUBE_7.get(), ActiveDefenseTubeDecorator.INSTANCE);
+        event.register(com.mcmodworkspace.rotationcraft.ModItems.ACTIVE_DEFENSE_BALL_TUBE_9.get(), ActiveDefenseTubeDecorator.INSTANCE);
     }
 
     /** 球的投射物复用原版 ThrownItemRenderer：按实体携带的物品堆渲染，无需写渲染代码 */
@@ -117,6 +123,7 @@ public final class RotationCraftClient {
     @SubscribeEvent
     public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
         event.register(ModMenus.BALL_POUCH.get(), BallPouchScreen::new);
+        event.register(ModMenus.ACTIVE_DEFENSE_TUBE_MENU.get(), ActiveDefenseTubeScreen::new);
     }
 
     /**

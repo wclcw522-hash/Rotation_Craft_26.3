@@ -58,7 +58,8 @@ public final class BallStickDamageGuard {
         if (!isStickDamage(event)) {
             return;
         }
-        // ① 无视现有无敌帧
+        // ① 无视现有无敌帧（兼容 MC 26.3 damageCooldownTime 与旧 invulnerableTime）
+        event.getEntity().damageCooldownTime = 0;
         event.getEntity().setInvulnerableTime(0);
         // ② 不产生新的无敌帧 —— 原版事后读的就是这个值
         event.setInvulnerabilityTicks(0);

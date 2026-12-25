@@ -53,7 +53,11 @@ public final class ModEffects {
      * <p>英文 id 定为 {@code money}（与作者给的图标文件 money.png 同名）。
      * 绿宝石球的【敛财】命中时挂它，详见 {@link MoneyEffect}。</p>
      */
-    public static final DeferredHolder<MobEffect, MoneyEffect> MONEY =
+    /** 【远古】—— debuff：持有期间受到的最终伤害按等级每级 +1% */
+      public static final DeferredHolder<MobEffect, AncientEffect> ANCIENT =
+              EFFECTS.register(AncientEffect.EFFECT_ID, AncientEffect::new);
+
+      public static final DeferredHolder<MobEffect, MoneyEffect> MONEY =
             EFFECTS.register(MoneyEffect.EFFECT_ID, MoneyEffect::new);
 
     public static void register(IEventBus bus) {

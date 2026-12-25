@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "minecraft:glowstone_dust"
+  },
+  "pattern": [
+    " G ",
+    "GGG",
+    " G "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotation_craft:glowstone_ball"
+  },
+  "show_notification": false
+}

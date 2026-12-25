@@ -287,7 +287,18 @@ public final class ModComponents {
                     .persistent(Codec.BOOL)
                     .networkSynchronized(ByteBufCodecs.BOOL));
 
-    public static void register(IEventBus modEventBus) {
-        COMPONENTS.register(modEventBus);
+/** 球筒当前火药装药量（缺失按 0 处理） */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> BALL_TUBE_CHARGE =
+            COMPONENTS.registerComponentType("ball_tube_charge", builder -> builder
+                    .persistent(Codec.INT)
+                    .networkSynchronized(ByteBufCodecs.VAR_INT));
+
+    /** 主动防御球筒内容组件 */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ActiveDefenseTubeContents>> ACTIVE_DEFENSE_TUBE_CONTENTS =
+            COMPONENTS.registerComponentType("active_defense_tube_contents", builder -> builder
+                    .persistent(ActiveDefenseTubeContents.CODEC)
+                    .networkSynchronized(ActiveDefenseTubeContents.STREAM_CODEC));
+
+    public static void register(IEventBus modEventBus) {        COMPONENTS.register(modEventBus);
     }
 }

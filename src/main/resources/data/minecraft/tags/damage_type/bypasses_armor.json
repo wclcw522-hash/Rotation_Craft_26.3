@@ -5,6 +5,7 @@
   "values": [
       "rotation_craft:annihilation",
     "rotation_craft:molten_burn",
-    "rotation_craft:true_physical"
-  ]
+    "rotation_craft:true_physical",
+      "rotation_craft:ancient_execution"
+    ]
 }

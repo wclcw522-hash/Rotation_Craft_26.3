@@ -5,6 +5,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import org.jspecify.annotations.Nullable;
@@ -76,8 +78,10 @@ public class ProspectingHeatData extends SavedData {
             ProspectingHeatData::new,
             CODEC);
 
-    public static final int MAX_ENTRIES = 8192;
+    public static final int MAX_ENTRIES = 16384;
     private final Map<Long, Entry> entries = new HashMap<>();
+    /** 区块热方块计数（key = ChunkPos.asLong(cx, cz)） */
+    private final Long2IntOpenHashMap chunkCounts = new Long2IntOpenHashMap();
 
     /** 超限时找出 tick 最小的条目 key（纯逻辑，便于单测） */
     public static <K> K findOldestKey(Map<K, Long> tickByKey) {
@@ -101,6 +105,85 @@ public class ProspectingHeatData extends SavedData {
         for (Entry entry : list) {
             this.entries.put(entry.pos(), entry);
         }
+        rebuildChunkCounts();
+    }
+
+    private void rebuildChunkCounts() {
+        this.chunkCounts.clear();
+        for (long key : this.entries.keySet()) {
+            this.chunkCounts.addTo(chunkKeyOf(key), 1);
+        }
+    }
+
+    private static long chunkKeyOf(long posKey) {
+        BlockPos p = BlockPos.of(posKey);
+        return chunkKey(p.getX() >> 4, p.getZ() >> 4);
+    }
+
+    private void putEntryTracked(long key, Entry entry) {
+        if (!this.entries.containsKey(key)) {
+            this.chunkCounts.addTo(chunkKeyOf(key), 1);
+        }
+        this.entries.put(key, entry);
+    }
+
+    private void removeEntryTracked(long key) {
+        if (this.entries.remove(key) != null) {
+            long ck = chunkKeyOf(key);
+            int left = this.chunkCounts.get(ck) - 1;
+            if (left <= 0) {
+                this.chunkCounts.remove(ck);
+            } else {
+                this.chunkCounts.put(ck, left);
+            }
+        }
+    }
+
+    /** O(1) 判断目标区块及其 8 邻居是否存在热方块 */
+    public boolean isNearHotChunk(int chunkX, int chunkZ) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (this.chunkCounts.get(chunkKey(chunkX + dx, chunkZ + dz)) > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static long chunkKey(int cx, int cz) {
+        return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+    }
+
+    public int entryCount() {
+        return this.entries.size();
+    }
+
+    /** 结束批量写回后统一标脏 */
+    public void markDirty() {
+        this.setDirty();
+    }
+
+    /** 批量传导写回（不逐次 setDirty）：严格遵守 MAX_ENTRIES，满了拒绝新建；MIN_LIVE_HEAT 以下清除 */
+    public void applyConductedDeltaRaw(long key, float delta, long gameTime) {
+        if (delta == 0.0F) {
+            return;
+        }
+        Entry old = this.entries.get(key);
+        if (old == null) {
+            if (delta <= 0.0F || this.entries.size() >= MAX_ENTRIES
+                    || delta < BallHeatConduction.MIN_LIVE_HEAT) {
+                return;
+            }
+            putEntryTracked(key, new Entry(key, delta, gameTime - Config.heatDecayDelayTicks() - 1L, ""));
+            return;
+        }
+        float next = old.heat() + delta;
+        if (next < BallHeatConduction.MIN_LIVE_HEAT) {
+            removeEntryTracked(key);
+        } else {
+            this.entries.put(key, new Entry(key, next, old.lastHeatedTick(), old.heater()));
+        }
     }
 
     private List<Entry> toEntries() {
@@ -122,36 +205,36 @@ public class ProspectingHeatData extends SavedData {
         addHeat(pos, amount, tick, "");
     }
 
-    /**
-     * 给某格加热，并记下是谁加热的。
-     *
-     * <p>{@code heater} 是加热者的 UUID 字符串；矿物被烤熟时靠它把成就发给对的人。
-     * 传空串表示不记来源（老调用点走上面那个重载）。</p>
-     *
-     * <p>后来者覆盖前者：谁最后烤的这格方块，就算谁烤熟的。矿物被多个热源一起烤时，
-     * 这个是合理归属 —— 反正最后一击是谁的就是谁的。</p>
-     */
     public void addHeat(BlockPos pos, float amount, long tick, String heater) {
-        long key = pos.asLong();
-        Entry old = this.entries.get(key);
-        if (old == null && this.entries.size() >= MAX_ENTRIES) {
-            Map<Long, Long> ticks = new HashMap<>();
-            for (Map.Entry<Long, Entry> e : this.entries.entrySet()) {
-                ticks.put(e.getKey(), e.getValue().lastHeatedTick());
-            }
-            Long oldest = findOldestKey(ticks);
-            if (oldest != null) {
-                this.entries.remove(oldest);
-            }
-        }
-        float heat = (old != null ? old.heat() : 0.0F) + amount;
-        // 空串不覆盖已有的来源，免得「先记到人、后被无名加热」把来源冲掉
-        String who = heater.isEmpty() && old != null ? old.heater() : heater;
-        this.entries.put(key, new Entry(key, heat, tick, who));
+        addHeatRaw(pos, amount, tick, heater);
         this.setDirty();
     }
 
-    /**
+    /** 批量写入用：不逐次 setDirty，调用方最后统一 markDirty() */
+    public void addHeatRaw(BlockPos pos, float amount, long tick, String heater) {
+        long key = pos.asLong();
+        Entry old = this.entries.get(key);
+        if (old == null && this.entries.size() >= MAX_ENTRIES) {
+            long oldestKey = 0L;
+            long oldestTick = Long.MAX_VALUE;
+            boolean hasOldest = false;
+            for (Map.Entry<Long, Entry> e : this.entries.entrySet()) {
+                long tv = e.getValue().lastHeatedTick();
+                if (!hasOldest || tv < oldestTick) {
+                    hasOldest = true;
+                    oldestTick = tv;
+                    oldestKey = e.getKey();
+                }
+            }
+            if (hasOldest) {
+                removeEntryTracked(oldestKey);
+            }
+        }
+        float heat = (old != null ? old.heat() : 0.0F) + amount;
+        String who = heater.isEmpty() && old != null ? old.heater() : heater;
+        putEntryTracked(key, new Entry(key, heat, tick, who));
+    }
+/**
      * 把某格的热量压到不超过 {@code max}。
      *
      * <p>给「普通方块 200 封顶」用的（作者 2026-10-08 指定）：非金属方块也能被烤热，
@@ -163,7 +246,7 @@ public class ProspectingHeatData extends SavedData {
         if (old == null || old.heat() <= max) {
             return;
         }
-        this.entries.put(key, new Entry(key, max, old.lastHeatedTick(), old.heater()));
+        putEntryTracked(key, new Entry(key, max, old.lastHeatedTick(), old.heater()));
         this.setDirty();
     }
 
@@ -212,12 +295,12 @@ public class ProspectingHeatData extends SavedData {
             heat = Math.max(0.0F, heat - Config.heatDecayPerTick() * decayTicks);
             // 消散到零就整条删掉，别让存档越滚越大
             if (heat <= 0.0F) {
-                this.entries.remove(key);
+                removeEntryTracked(key);
                 this.setDirty();
                 return false;
             }
             // 消退时保留加热者 —— 否则余热一散，来源就丢了，成就也发不出去
-            this.entries.put(key, new Entry(key, heat, tick, entry.heater()));
+            putEntryTracked(key, new Entry(key, heat, tick, entry.heater()));
             this.setDirty();
         }
 
@@ -225,10 +308,76 @@ public class ProspectingHeatData extends SavedData {
     }
 
     /** 移除一条记录（方块被破坏 / 消失时调用） */
-    public void remove(BlockPos pos) {
-        if (this.entries.remove(pos.asLong()) != null) {
-            this.setDirty();
+    /** 快照条目（用于双缓冲传导遍历） */
+public record HeatSnapshot(long pos, float heat, long lastHeatedTick, String heater) {
+}
+
+/** 当前记录是否为空 */
+public boolean isEmpty() {
+    return this.entries.isEmpty();
+}
+
+/** 当前条目快照副本（双缓冲） */
+public List<HeatSnapshot> snapshot() {
+    List<HeatSnapshot> out = new ArrayList<>(this.entries.size());
+    for (Entry e : this.entries.values()) {
+        out.add(new HeatSnapshot(e.pos(), e.heat(), e.lastHeatedTick(), e.heater()));
+    }
+    return out;
+}
+
+public boolean contains(BlockPos pos) {
+    return this.entries.containsKey(pos.asLong());
+}
+
+public long lastHeatedTickAt(BlockPos pos) {
+    Entry e = this.entries.get(pos.asLong());
+    return e == null ? 0L : e.lastHeatedTick();
+}
+
+public String heaterAt(BlockPos pos) {
+    Entry e = this.entries.get(pos.asLong());
+    return e == null ? "" : e.heater();
+}
+
+/** 传导流入热量：不刷新宽限期（新条目直接视为已过宽限期） */
+    public void addConductedHeat(BlockPos pos, float amount, long gameTime, String heater) {
+        if (amount <= 0.0F) {
+            return;
         }
+        long key = pos.asLong();
+        Entry old = this.entries.get(key);
+        if (old == null && this.entries.size() >= MAX_ENTRIES) {
+            return;   // 传导扩散在满表时拒绝新建，不做全表淘汰
+        }
+        float heat = (old != null ? old.heat() : 0.0F) + amount;
+        long lastTick = old != null ? old.lastHeatedTick()
+                : gameTime - Config.heatDecayDelayTicks() - 1L;
+        String who = heater.isEmpty() && old != null ? old.heater() : heater;
+        putEntryTracked(key, new Entry(key, heat, lastTick, who));
+        this.setDirty();
+    }
+
+    /** 写回传导后的热量；<=1e-4F 直接移除，满表拒绝新建 */
+    public void setHeatAndClean(BlockPos pos, float newHeat, long lastHeatedTick, String heater) {
+        long key = pos.asLong();
+        if (newHeat <= 1.0E-4F) {
+            removeEntryTracked(key);
+            this.setDirty();
+            return;
+        }
+        Entry old = this.entries.get(key);
+        if (old == null && this.entries.size() >= MAX_ENTRIES) {
+            return;   // 满表拒绝新建
+        }
+        String who = heater.isEmpty() && old != null ? old.heater() : heater;
+        putEntryTracked(key, new Entry(key, newHeat, lastHeatedTick, who));
+        this.setDirty();
+    }
+
+    public void remove(BlockPos pos) {
+        removeEntryTracked(pos.asLong());
+        this.setDirty();
     }
 
     /** 某格是否还在被测（决定要不要继续加热） */

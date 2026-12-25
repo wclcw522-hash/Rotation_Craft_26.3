@@ -732,7 +732,78 @@ public final class BallProspecting {
      *
      * <p>作者给出的例子：全套铁甲 = 4 点/刻，再拿把铁剑 = 5 点/刻。</p>
      */
-    public static int countMetalEquipment(LivingEntity entity) {
+    /** 仅统计四个护甲槽 + 先天金属甲的较大值（手持物品不加倍率） */
+public static int countMetalArmorOnly(LivingEntity entity) {
+    if (entity == null) {
+        return 0;
+    }
+    int armorMetal = 0;
+    for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+        if (isMetalEquipment(entity.getItemBySlot(slot))) {
+            armorMetal++;
+        }
+    }
+    int innateMetal = innateMetalArmor(entity).metalArmorPieces();
+    return Math.max(armorMetal, innateMetal);
+}
+
+private static final java.util.Map<BlockState, BallHeatConduction.Medium> CONDUCT_MEDIUM_CACHE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+/** 统一介质判定（独立缓存，避免与 HEAT_CACHE / METAL_CACHE 嵌套更新） */
+public static BallHeatConduction.Medium heatMediumOf(ServerLevel level, BlockPos pos, BlockState state,
+                                                     net.minecraft.core.Direction dir) {
+    return heatMediumOf(level, pos, state, dir, level.isRaining());
+}
+
+/** 5 参数重载：不下雨时跳过 isRainingAt 的高度图/群系查询 */
+public static BallHeatConduction.Medium heatMediumOf(ServerLevel level, BlockPos pos, BlockState state,
+                                                     net.minecraft.core.Direction dir, boolean levelRaining) {
+    if (state.isAir()) {
+        if (!levelRaining || dir != net.minecraft.core.Direction.UP) {
+            return BallHeatConduction.Medium.AIR;
+        }
+        return level.isRainingAt(pos) ? BallHeatConduction.Medium.RAIN : BallHeatConduction.Medium.AIR;
+    }
+    return CONDUCT_MEDIUM_CACHE.computeIfAbsent(state, s -> classifyHeatMedium(level, s));
+}
+
+private static BallHeatConduction.Medium classifyHeatMedium(ServerLevel level, BlockState state) {
+    if (isHeatAbsorbing(level, state)
+            || state.is(net.minecraft.tags.BlockTags.ANVIL)
+            || isMetalComponent(state)) {
+        return BallHeatConduction.Medium.METAL;
+    }
+    if (state.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
+        return BallHeatConduction.Medium.WATER;
+    }
+    if (state.is(net.minecraft.tags.BlockTags.DIRT)
+            || state.is(net.minecraft.tags.BlockTags.SAND)
+            || state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL)) {
+        return BallHeatConduction.Medium.DIRT;
+    }
+    if (state.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
+            || state.is(net.minecraft.tags.BlockTags.BASE_STONE_NETHER)
+            || state.is(net.minecraft.tags.BlockTags.STONE_ORE_REPLACEABLES)
+            || state.is(net.minecraft.tags.BlockTags.DEEPSLATE_ORE_REPLACEABLES)
+            || state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE)) {
+        return BallHeatConduction.Medium.STONE;
+    }
+    return BallHeatConduction.Medium.OTHER_BLOCK;
+}
+
+private static boolean isMetalComponent(BlockState state) {
+    String path = state.getBlock().builtInRegistryHolder().key().identifier().getPath();
+    for (String k : new String[]{"iron", "copper", "gold", "netherite", "chain", "rail",
+            "hopper", "cauldron", "lightning_rod", "anvil", "bell"}) {
+        if (path.contains(k)) {
+            return true;
+        }
+    }
+    return false;
+}
+public static int countMetalEquipment(LivingEntity entity) {
         if (entity == null) {
             return 0;
         }
@@ -1066,5 +1137,6 @@ public final class BallProspecting {
         METAL_CACHE.clear();
         HEAT_CACHE.clear();
         BREAK_CACHE.clear();
+        CONDUCT_MEDIUM_CACHE.clear();
     }
 }

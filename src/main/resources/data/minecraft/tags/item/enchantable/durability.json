@@ -1,7 +1,15 @@
 {
   "replace": false,
   "values": [
-    "rotation_craft:flail",
-    "rotation_craft:magnetic_bracelet"
+    "rotation_craft:ball_tube",
+    "rotation_craft:ball_tube_3",
+    "rotation_craft:ball_tube_5",
+    "rotation_craft:ball_tube_7",
+    "rotation_craft:ball_tube_9",
+    "rotation_craft:airburst_ball_tube",
+    "rotation_craft:airburst_ball_tube_3",
+    "rotation_craft:airburst_ball_tube_5",
+    "rotation_craft:airburst_ball_tube_7",
+    "rotation_craft:airburst_ball_tube_9"
   ]
 }

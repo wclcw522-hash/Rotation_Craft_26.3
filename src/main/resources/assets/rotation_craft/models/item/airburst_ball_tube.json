@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "rotation_craft:item/airburst_ball_tube"
+  }
+}

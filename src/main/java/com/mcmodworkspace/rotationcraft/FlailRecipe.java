@@ -55,13 +55,14 @@ public final class FlailRecipe extends CustomRecipe {
 
     @Override
     public boolean matches(CraftingInput input, Level level) {
-        return findDiagonal(input) != null;
+        Diagonal pair = findDiagonal(input);
+        return pair != null && !BallEvocation.isEnchantedBookMode(pair.ball());
     }
 
     @Override
     public ItemStack assemble(CraftingInput input) {
         Diagonal pair = findDiagonal(input);
-        if (pair == null) {
+        if (pair == null || BallEvocation.isEnchantedBookMode(pair.ball())) {
             return ItemStack.EMPTY;
         }
         return FlailItem.of(pair.ball());

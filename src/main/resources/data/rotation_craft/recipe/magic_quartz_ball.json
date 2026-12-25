@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "Q": "minecraft:quartz",
+    "L": "minecraft:lapis_lazuli"
+  },
+  "pattern": [
+    "QLQ",
+    "LQL",
+    "QLQ"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotation_craft:magic_quartz_ball"
+  },
+  "show_notification": false
+}

@@ -45,6 +45,28 @@ public final class BallWisdomHelper {
      */
     /** 原版 LivingEntity.hurtServer 仅在 invulnerableTime > 10 时拦截伤害（20→11 为无敌帧，<=10 可正常受伤） */
     public static final int INVULNERABLE_FRAME_THRESHOLD = 10;
+    public static final double MIN_ORBIT_AXIS_Y = 0.9510565162951535D; // cos(18°)
+    public static final double MAX_ORBIT_AXIS_HORIZ = 0.3090169943749474D; // sin(18°)
+    public static final double ORBIT_MAX_THETA_PER_TICK = 0.135D * Math.PI; // ~24.3°/刻
+    public static final double ORBIT_MIN_THETA_PER_TICK = 0.18D; // ~10.3°/刻
+    public static final int ORBIT_STRIKE_RESERVATION_TICKS = 10;
+    public static final int WISDOM_ORBIT_MAX_TICKS = 240;
+
+    /**
+     * MC 26.3 起 LivingEntity 受伤无敌帧迁至 {@code LivingEntity#damageCooldownTime}
+     * （{@code Entity#getInvulnerableTime()} 受伤时不再写入，恒为 0）。
+     * 取两者较大值以同时兼容受伤无敌帧与通用无敌计时。
+     */
+    public static int effectiveInvulnerableTicks(int damageCooldownTime, int entityInvulnerableTime) {
+        return Math.max(damageCooldownTime, entityInvulnerableTime);
+    }
+
+    static int invulnerableTicksOf(LivingEntity entity) {
+        if (entity == null) {
+            return 0;
+        }
+        return effectiveInvulnerableTicks(entity.damageCooldownTime, entity.getInvulnerableTime());
+    }
 
     /** 候选目标当前是否不处于原版无敌帧 */
     public static boolean isNotInInvulnerableFrame(int invulnerableTime) {
@@ -52,10 +74,423 @@ public final class BallWisdomHelper {
     }
 
     static boolean isNotInInvulnerableFrame(LivingEntity entity) {
-        return entity != null && isNotInInvulnerableFrame(entity.getInvulnerableTime());
+        return entity != null && isNotInInvulnerableFrame(invulnerableTicksOf(entity));
     }
 
-    /**
+    public static boolean isInInvulnerableFrame(int invulnerableTime) {
+        return invulnerableTime > INVULNERABLE_FRAME_THRESHOLD;
+    }
+
+    public static boolean isInInvulnerableFrame(LivingEntity entity) {
+        return entity != null && isInInvulnerableFrame(invulnerableTicksOf(entity));
+    }
+
+    public static boolean shouldBlockHitOnLockedIFrame(
+            boolean hasWisdom, boolean isLockedTarget, boolean targetInIFrame, boolean isPhantomReplay) {
+        return hasWisdom && isLockedTarget && targetInIFrame && !isPhantomReplay;
+    }
+
+    static boolean shouldIgnoreLockedIFrameCollision(BallPhysicsCore ball, Entity target) {
+        if (ball == null || !(target instanceof LivingEntity living)) {
+            return false;
+        }
+        boolean isLockedTarget = ball.wisdomLockedTargetId != null
+                && ball.wisdomLockedTargetId.equals(living.getUUID());
+        return shouldBlockHitOnLockedIFrame(
+                ball.profile().wisdom() > 0,
+                isLockedTarget,
+                isInInvulnerableFrame(living),
+                ball.isPhantomReplay());
+    }
+
+
+    public static boolean shouldEnterOrbitAfterHit(
+            boolean hasWisdom, boolean isPhantomReplay, boolean targetAlive, boolean isValidTarget,
+            boolean hurt, boolean targetWasInIFrame, int wisdomUsesLeft, boolean targetGlowing) {
+        if (!hasWisdom || isPhantomReplay || !targetAlive || !isValidTarget) {
+            return false;
+        }
+        boolean iFrameNoOverride = !hurt && targetWasInIFrame;
+        boolean hitAndCanContinue = hurt && (wisdomUsesLeft > 0 || targetGlowing);
+        return iFrameNoOverride || hitAndCanContinue;
+    }
+
+    public static boolean shouldIgnoreOrbitCenterCollision(boolean isOrbiting, boolean isOrbitCenterTarget) {
+        return isOrbiting && isOrbitCenterTarget;
+    }
+
+    public static Vec3 computeOrbitAxis(Vec3 relFromCenter, Vec3 bounceVelocity) {
+        return computeOrbitAxis(relFromCenter, bounceVelocity, 0);
+    }
+
+    public static Vec3 computeOrbitAxis(Vec3 relFromCenter, Vec3 bounceVelocity, int seed) {
+        Vec3 cross = relFromCenter.cross(bounceVelocity);
+        // 共线或平射/微俯角导致叉积近乎纯水平时，按 seed 分散倾角与正反旋向，避免所有球挤在同一条擦地轨道上
+        if (cross.lengthSqr() < 1.0E-6D || Math.abs(cross.normalize().y) < 0.15D) {
+            double signY = (seed & 1) == 0 ? 1.0D : -1.0D;
+            double tiltRatio = 0.35D + 0.65D * (Math.floorMod(seed, 5) / 4.0D);
+            double horizScale = MAX_ORBIT_AXIS_HORIZ * tiltRatio;
+            double yScale = Math.sqrt(Math.max(0.0D, 1.0D - horizScale * horizScale));
+            double azimuth = Math.toRadians(Math.floorMod(seed, 360) * 137.508D);
+            return new Vec3(Math.cos(azimuth) * horizScale, signY * yScale, Math.sin(azimuth) * horizScale)
+                    .normalize();
+        }
+        Vec3 axis = cross.normalize();
+        if (Math.abs(axis.y) < MIN_ORBIT_AXIS_Y) {
+            double signY = axis.y < 0.0D ? -1.0D : 1.0D;
+            Vec3 horiz = new Vec3(axis.x, 0.0D, axis.z);
+            if (horiz.lengthSqr() < 1.0E-6D) {
+                return new Vec3(0.0D, signY, 0.0D);
+            }
+            return horiz.normalize().scale(MAX_ORBIT_AXIS_HORIZ)
+                    .add(0.0D, signY * MIN_ORBIT_AXIS_Y, 0.0D).normalize();
+        }
+        return axis;
+    }
+
+    public static Vec3 computeOrbitNextPos(Vec3 center, Vec3 ballPos, Vec3 axis, double speed, double radius) {
+        return computeOrbitNextPos(center, ballPos, axis, speed, radius, Double.NEGATIVE_INFINITY);
+    }
+
+    public static Vec3 computeOrbitNextPos(
+            Vec3 center, Vec3 ballPos, Vec3 axis, double speed, double radius, double minY) {
+        double r = Math.max(0.5D, radius);
+        Vec3 rel = ballPos.subtract(center);
+        Vec3 unitAxis = axis.lengthSqr() > 1.0E-6D ? axis.normalize() : new Vec3(0.0D, 1.0D, 0.0D);
+        Vec3 inPlane = rel.subtract(unitAxis.scale(rel.dot(unitAxis)));
+        if (inPlane.lengthSqr() < 1.0E-6D) {
+            Vec3 fallback = unitAxis.cross(new Vec3(0.0D, 1.0D, 0.0D));
+            if (fallback.lengthSqr() < 1.0E-6D) {
+                fallback = unitAxis.cross(new Vec3(1.0D, 0.0D, 0.0D));
+            }
+            inPlane = fallback;
+        }
+        double curDist = inPlane.length();
+        double nextR = (curDist < r - 1.0E-4D)
+                ? Math.min(r, curDist + Math.max(speed * 0.85D, 0.75D))
+                : r;
+        Vec3 unitDir = inPlane.normalize();
+        double theta = Math.min(ORBIT_MAX_THETA_PER_TICK, Math.max(ORBIT_MIN_THETA_PER_TICK, speed / r));
+        double cos = Math.cos(theta);
+        double sin = Math.sin(theta);
+        Vec3 rotated = unitDir.scale(cos).add(unitAxis.cross(unitDir).scale(sin));
+        Vec3 candidate = center.add(rotated.normalize().scale(nextR));
+        if (Double.isFinite(minY) && candidate.y < minY) {
+            double dy = minY - center.y;
+            if (Math.abs(dy) < nextR - 1.0E-4D) {
+                double horizR = Math.sqrt(Math.max(0.0D, nextR * nextR - dy * dy));
+                Vec3 hVec = new Vec3(candidate.x - center.x, 0.0D, candidate.z - center.z);
+                Vec3 hDir = hVec.lengthSqr() > 1.0E-6D ? hVec.normalize() : new Vec3(1.0D, 0.0D, 0.0D);
+                return new Vec3(center.x + hDir.x * horizR, minY, center.z + hDir.z * horizR);
+            }
+            return new Vec3(candidate.x, minY, candidate.z);
+        }
+        return candidate;
+    }
+
+    static boolean shouldIgnoreOrbitCenterCollision(BallPhysicsCore ball, Entity target) {
+        if (ball == null || target == null) {
+            return false;
+        }
+        boolean serverMatch = ball.wisdomOrbitTargetId != null
+                && ball.wisdomOrbitTargetId.equals(target.getUUID());
+        boolean syncedMatch = ball.getWisdomOrbitTargetEntityId() == target.getId();
+        return serverMatch || syncedMatch;
+    }
+
+
+    public static int selectRandomOrbitStrikerIndex(
+            int candidateCount, java.util.function.IntUnaryOperator nextInt) {
+        if (candidateCount <= 0) {
+            return -1;
+        }
+        if (candidateCount == 1) {
+            return 0;
+        }
+        return Math.floorMod(nextInt.applyAsInt(candidateCount), candidateCount);
+    }
+
+    public static final int WISDOM_SHRIEK_REARM_COOLDOWN_TICKS = 4;
+    public static final int WISDOM_OVERLAP_STALL_LIMIT = 3;
+
+    public static boolean canWisdomLockCandidate(
+            boolean canHitByProjectile, boolean piercingIgnored, boolean rehitCooldown) {
+        return canHitByProjectile && !piercingIgnored && !rehitCooldown;
+    }
+
+    public static boolean shouldReleaseOverlapStall(int overlapTicks) {
+        return overlapTicks >= WISDOM_OVERLAP_STALL_LIMIT;
+    }
+
+    public static boolean canRearmShriekOnWisdomLock(
+            boolean hasShriekTrait,
+            boolean airburstSilenced,
+            boolean airburstStaging,
+            boolean stickActive,
+            boolean dandruffSpraying,
+            boolean homingBack,
+            int rearmCount,
+            int maxRearms,
+            long nowTick,
+            long lastShriekTick,
+            int cooldownTicks) {
+        if (!hasShriekTrait || airburstSilenced || airburstStaging
+                || stickActive || dandruffSpraying || homingBack) {
+            return false;
+        }
+        if (maxRearms <= 0 || rearmCount >= maxRearms) {
+            return false;
+        }
+        if (lastShriekTick != Long.MIN_VALUE && nowTick - lastShriekTick < Math.max(0, cooldownTicks)) {
+            return false;
+        }
+        return true;
+    }
+
+    public static boolean isOrbitStrikerReservationActive(
+            long nowTick, long expireTick, boolean ballAliveAndActive, boolean ballStillLockedOnTarget) {
+        return nowTick < expireTick && ballAliveAndActive && ballStillLockedOnTarget;
+    }
+
+    private record OrbitStrikeReservation(java.util.UUID ballUuid, long expireGameTime) {
+    }
+
+    private static final java.util.Map<ServerLevel, java.util.Map<java.util.UUID, OrbitStrikeReservation>>
+            ORBIT_STRIKE_RESERVATIONS = new java.util.WeakHashMap<>();
+
+    static void clearOrbitStrikeReservation(ServerLevel level, java.util.UUID targetId) {
+        if (level == null || targetId == null) {
+            return;
+        }
+        java.util.Map<java.util.UUID, OrbitStrikeReservation> map = ORBIT_STRIKE_RESERVATIONS.get(level);
+        if (map != null) {
+            map.remove(targetId);
+        }
+    }
+
+    private static void putOrbitStrikeReservation(
+            ServerLevel level, java.util.UUID targetId, java.util.UUID ballUuid, long expireGameTime) {
+        ORBIT_STRIKE_RESERVATIONS
+                .computeIfAbsent(level, k -> new java.util.HashMap<>())
+                .put(targetId, new OrbitStrikeReservation(ballUuid, expireGameTime));
+    }
+
+    private static boolean hasActiveOrbitStriker(ServerLevel level, LivingEntity target, long nowTick) {
+        java.util.Map<java.util.UUID, OrbitStrikeReservation> map = ORBIT_STRIKE_RESERVATIONS.get(level);
+        if (map == null || map.isEmpty()) {
+            return false;
+        }
+        map.entrySet().removeIf(entry -> entry.getValue().expireGameTime() <= nowTick);
+        OrbitStrikeReservation reservation = map.get(target.getUUID());
+        if (reservation == null) {
+            return false;
+        }
+        Entity strikerEntity = level.getEntity(reservation.ballUuid());
+        boolean ballAliveAndActive = strikerEntity instanceof BallPhysicsCore striker
+                && striker.isAlive() && !striker.isRemoved() && !striker.isSettled();
+        boolean ballStillLocked = strikerEntity instanceof BallPhysicsCore striker
+                && target.getUUID().equals(striker.wisdomLockedTargetId);
+        boolean active = isOrbitStrikerReservationActive(
+                nowTick, reservation.expireGameTime(), ballAliveAndActive, ballStillLocked);
+        if (!active) {
+            map.remove(target.getUUID());
+        }
+        return active;
+    }
+    static void clearOrbit(BallPhysicsCore ball) {
+        ball.wisdomOrbitTargetId = null;
+        ball.wisdomOrbitSpeed = 0.0D;
+        ball.wisdomOrbitAxis = null;
+        ball.wisdomOrbitTicks = 0;
+        ball.wisdomOrbitFreeReattack = false;
+        ball.setWisdomOrbitTargetEntityId(-1);
+    }
+
+    static void enterOrbit(BallPhysicsCore ball, LivingEntity target, boolean freeReattack) {
+        releaseLock(ball);
+        ball.wisdomOrbitTargetId = target.getUUID();
+        ball.setWisdomOrbitTargetEntityId(target.getId());
+        ball.wisdomOrbitSpeed = Math.max(ball.getDeltaMovement().length(), 0.35D);
+        Vec3 center = target.getBoundingBox().getCenter();
+        ball.wisdomOrbitAxis = computeOrbitAxis(
+                ball.position().subtract(center), ball.getDeltaMovement(), ball.getId());
+        ball.wisdomOrbitTicks = 0;
+        ball.wisdomOrbitFreeReattack = freeReattack;
+        ball.wisdomNoTargetTicks = 0;
+        ball.wisdomHitGrace = Math.max(ball.wisdomHitGrace, 2);
+        if (!ball.isNoGravity()) {
+            ball.setNoGravity(true);
+        }
+    }
+
+    static void launchOrbitStrike(BallPhysicsCore ball, LivingEntity target) {
+        ball.wisdomOverlapTicks = 0;
+        double resumeSpeed = Math.max(ball.wisdomOrbitSpeed,
+                effectiveTrackingSpeed(ball.getDeltaMovement().length(), ball.profile().physicalVelocity()));
+        boolean free = ball.wisdomOrbitFreeReattack;
+        ball.clearEntityRehitCooldown(target);
+        clearOrbit(ball);
+        if (free) {
+            ball.wisdomLockedTargetId = target.getUUID();
+            ball.wisdomLockedTicks = 0;
+            ball.wisdomLockedBlockedTicks = 0;
+            ball.wisdomTargetGlowing = isGlowing(target);
+            Vec3 aim = target.position().add(0.0D, target.getBbHeight() * 0.8D, 0.0D);
+            Vec3 dir = aim.subtract(ball.position());
+            dir = dir.lengthSqr() > 1.0E-6D ? dir.normalize() : new Vec3(0.0D, -1.0D, 0.0D);
+            ball.setDeltaMovement(dir.scale(resumeSpeed));
+            ball.needsSync = true;
+            if (ball.level() instanceof ServerLevel sl) {
+                ball.tryRearmShriekFromWisdom(sl);
+            }
+            return;
+        }
+        if (ball.wisdomUsesLeft > 0 || ball.wisdomTargetGlowing) {
+            lockOnto(ball, target);
+            if (ball.getDeltaMovement().length() < resumeSpeed) {
+                Vec3 dir = ball.getDeltaMovement();
+                if (dir.lengthSqr() > 1.0E-6D) {
+                    dir = dir.normalize();
+                } else {
+                    Vec3 to = target.getBoundingBox().getCenter().subtract(ball.position());
+                    dir = to.lengthSqr() > 1.0E-6D ? to.normalize() : new Vec3(0.0D, -1.0D, 0.0D);
+                }
+                ball.setDeltaMovement(dir.scale(resumeSpeed));
+            }
+        }
+        ball.needsSync = true;
+    }
+
+    static void tickOrbit(BallPhysicsCore ball, ServerLevel level) {
+        java.util.UUID orbitId = ball.wisdomOrbitTargetId;
+        if (orbitId == null) {
+            return;
+        }
+        Entity e = level.getEntity(orbitId);
+        if (!(e instanceof LivingEntity target) || !target.isAlive() || target.isSpectator()
+                || target.level() != ball.level() || !level.isLoaded(target.blockPosition())) {
+            clearOrbitStrikeReservation(level, orbitId);
+            clearOrbit(ball);
+            return;
+        }
+        if (++ball.wisdomOrbitTicks > WISDOM_ORBIT_MAX_TICKS) {
+            clearOrbit(ball);
+            return;
+        }
+
+        // 近距转火：2 格内其他可命中合法单位
+        double switchRadius = Config.wisdomOrbitSwitchRadius();
+        net.minecraft.world.phys.AABB switchBox = ball.getBoundingBox().inflate(switchRadius);
+        LivingEntity switchTarget = null;
+        int bestTier = -1;
+        double bestDistance = Double.MAX_VALUE;
+        for (LivingEntity cand : level.getEntitiesOfClass(LivingEntity.class, switchBox)) {
+            if (cand == target || !cand.isAlive() || cand.isSpectator()) {
+                continue;
+            }
+            if (!ball.canWisdomHitTarget(cand)) {
+                continue;
+            }
+            if (cand == ball.getOwner() || cand == ball.getVehicle()) {
+                continue;
+            }
+            if (!isTarget(ball, cand) || !isNotInInvulnerableFrame(cand)) {
+                continue;
+            }
+            if (ball.isInEntityRehitCooldown(cand)) {
+                continue;
+            }
+            if (ball.getBoundingBox().distanceToSqr(cand.getBoundingBox()) > switchRadius * switchRadius) {
+                continue;
+            }
+            if (!clearPathTo(ball, level, cand)) {
+                continue;
+            }
+            double distance = ball.position().distanceTo(cand.position());
+            int tier = targetTier(cand);
+            boolean better = switchTarget == null || isBetterCandidate(
+                    isNotInInvulnerableFrame(cand), !ball.hasWisdomHit(cand), tier, distance,
+                    BallHostility.isHostile(cand),
+                    isNotInInvulnerableFrame(switchTarget), !ball.hasWisdomHit(switchTarget), bestTier,
+                    bestDistance, BallHostility.isHostile(switchTarget));
+            if (better) {
+                switchTarget = cand;
+                bestTier = tier;
+                bestDistance = distance;
+            }
+        }
+        if (switchTarget != null
+                && (ball.wisdomUsesLeft > 0 || ball.wisdomTargetGlowing || ball.wisdomOrbitFreeReattack)) {
+            double resumeSpeed = Math.max(ball.wisdomOrbitSpeed,
+                    effectiveTrackingSpeed(ball.getDeltaMovement().length(), ball.profile().physicalVelocity()));
+            boolean free = ball.wisdomOrbitFreeReattack;
+            clearOrbit(ball);
+            if (free && !isGlowing(switchTarget) && ball.wisdomUsesLeft > 0) {
+                ball.wisdomUsesLeft++;
+            }
+            lockOnto(ball, switchTarget);
+            Vec3 dir = ball.getDeltaMovement();
+            if (dir.lengthSqr() > 1.0E-6D) {
+                dir = dir.normalize();
+            } else {
+                Vec3 to = switchTarget.getBoundingBox().getCenter().subtract(ball.position());
+                dir = to.lengthSqr() > 1.0E-6D ? to.normalize() : new Vec3(0.0D, -1.0D, 0.0D);
+            }
+            ball.setDeltaMovement(dir.scale(resumeSpeed));
+            ball.needsSync = true;
+            return;
+        }
+
+        // 无敌帧结束：单目标随机派出 1 颗环绕球突袭，其余继续环绕
+        if (isNotInInvulnerableFrame(target)) {
+            long nowTick = level.getGameTime();
+            if (!hasActiveOrbitStriker(level, target, nowTick)) {
+                java.util.List<BallPhysicsCore> candidates = new java.util.ArrayList<>();
+                net.minecraft.world.phys.AABB searchBox = target.getBoundingBox()
+                        .inflate(Config.wisdomOrbitRadius() + 4.0D);
+                for (BallPhysicsCore cand : level.getEntitiesOfClass(BallPhysicsCore.class, searchBox)) {
+                    if (cand.isAlive() && !cand.isRemoved() && !cand.isSettled()
+                            && orbitId.equals(cand.wisdomOrbitTargetId)
+                            && (cand.wisdomUsesLeft > 0 || cand.wisdomTargetGlowing
+                                    || cand.wisdomOrbitFreeReattack)) {
+                        candidates.add(cand);
+                    }
+                }
+                if (ball.isAlive() && !ball.isRemoved() && !ball.isSettled()
+                        && orbitId.equals(ball.wisdomOrbitTargetId)
+                        && (ball.wisdomUsesLeft > 0 || ball.wisdomTargetGlowing
+                                || ball.wisdomOrbitFreeReattack)
+                        && !candidates.contains(ball)) {
+                    candidates.add(ball);
+                }
+                if (candidates.isEmpty()) {
+                    clearOrbit(ball);
+                    return;
+                }
+                int idx = selectRandomOrbitStrikerIndex(candidates.size(), level.getRandom()::nextInt);
+                BallPhysicsCore chosen = candidates.get(idx);
+                putOrbitStrikeReservation(level, target.getUUID(), chosen.getUUID(),
+                        nowTick + ORBIT_STRIKE_RESERVATION_TICKS);
+                launchOrbitStrike(chosen, target);
+                if (chosen == ball) {
+                    return;
+                }
+            }
+        }
+
+        // 继续沿半径恒定的 3D 球壳环绕（钳制最低高度避免擦地）
+        Vec3 center = target.getBoundingBox().getCenter().add(target.getDeltaMovement());
+        double minY = target.getY() + 0.35D;
+        Vec3 nextPos = computeOrbitNextPos(center, ball.position(), ball.wisdomOrbitAxis,
+                ball.wisdomOrbitSpeed, Config.wisdomOrbitRadius(), minY);
+        ball.setDeltaMovement(nextPos.subtract(ball.position()));
+        ball.needsSync = true;
+        if (!ball.isNoGravity()) {
+            ball.setNoGravity(true);
+        }
+        ball.wisdomNoTargetTicks = 0;
+        ball.wisdomHitGrace = Math.max(ball.wisdomHitGrace, 2);
+    }    /**
      * 统一候选目标优先级：不处于无敌帧 > 未击中过 > 三档发光 tier > 距离更近 > 敌对生物优先。
      */
     public static boolean isBetterCandidate(
@@ -101,68 +536,110 @@ public final class BallWisdomHelper {
      *
      * @return 朝目标的单位向量；<b>锁不到目标时返回 {@code null}</b>（表示「这一位不干预」）
      */
-    static Vec3 steerToward(BallPhysicsCore ball, Vec3 point) {
-        // ⚠️⚠️ **判据不能写 `wisdomUsesLeft <= 0`**（作者 2026-10-17 报「【智慧】还是不能影响轨迹」）。
-        //
-        //    时间线（三个行号摆在一起就看出来了）：
-        //      · `wisdomUsesLeft` 的初值是 **-1**（表示「还没初始化」）；
-        //      · 它在 **`ballTickPost()`** 的智慧块里才被设成 `profile().wisdom()`；
-        //      · 而【尖啸】的 `shriek()` 在 **`ballTickPre()`** 里就被调用了 ——
-        //        **那时 `wisdomUsesLeft` 还是 -1**。
-        //    于是 `<= 0` 把「未初始化」当成了「次数用完」，只在第一次就返回 null，
-        //    转向永远不生效（轨迹永远走直线）。
-        //
-        //    正确语义：-1 = 未初始化（当作「有次数、可用」）；0 = 真的用完了（不干预）。
-        // ⚠️ 统一走 canSeek()：-1 表示还没初始化（尖啸在 ballTickPre 里算轨迹时就是它），
-        //    不能当成「次数用完」—— 详见那个方法的说明。
-        if (!canSeek(ball)) {
+    /** 纯函数：射线点到候选点是否在智慧半径内 */
+    public static boolean isShriekCandidateInRange(Vec3 rayPoint, Vec3 candidatePos, double wisdomRadius) {
+        if (rayPoint == null || candidatePos == null || wisdomRadius <= 0.0D) {
+            return false;
+        }
+        return rayPoint.distanceToSqr(candidatePos) <= wisdomRadius * wisdomRadius;
+    }
+
+    /** 尖啸候选合法性（含视线检测；point 为射线上的当前点/拐点） */
+    public static boolean isShriekWisdomCandidate(BallPhysicsCore ball, ServerLevel level, LivingEntity candidate,
+            Vec3 point, @org.jetbrains.annotations.Nullable java.util.Set<java.util.UUID> excludeIds) {
+        if (ball == null || level == null || candidate == null || point == null || !canSeek(ball)) {
+            return false;
+        }
+        if (candidate == ball.getOwner() || candidate == ball.getVehicle()) {
+            return false;
+        }
+        if (!candidate.isAlive() || candidate.isSpectator() || !isTarget(ball, candidate)) {
+            return false;
+        }
+        if (!level.isLoaded(candidate.blockPosition())) {
+            return false;
+        }
+        if (excludeIds != null && excludeIds.contains(candidate.getUUID())) {
+            return false;
+        }
+        Vec3 center = candidate.getBoundingBox().getCenter();
+        BlockHitResult hit = level.clip(new ClipContext(point, center, ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, net.minecraft.world.phys.shapes.CollisionContext.empty()));
+        return hit.getType() == HitResult.Type.MISS;
+    }
+
+    public static boolean isBetterShriekCandidate(BallPhysicsCore ball, LivingEntity candidate, double candidateT,
+            LivingEntity best, double bestT) {
+        if (candidate == null) {
+            return false;
+        }
+        if (best == null) {
+            return true;
+        }
+        if (Math.abs(candidateT - bestT) > 1.0E-6D) {
+            return candidateT < bestT;
+        }
+        double candidateDistance = ball.position().distanceTo(candidate.position());
+        double bestDistance = ball.position().distanceTo(best.position());
+        return isBetterCandidate(
+                isNotInInvulnerableFrame(candidate), !ball.hasWisdomHit(candidate), targetTier(candidate),
+                candidateDistance, BallHostility.isHostile(candidate),
+                isNotInInvulnerableFrame(best), !ball.hasWisdomHit(best), targetTier(best),
+                bestDistance, BallHostility.isHostile(best));
+    }
+
+    @org.jetbrains.annotations.Nullable
+    public static LivingEntity findShriekWisdomTarget(
+            BallPhysicsCore ball,
+            ServerLevel level,
+            Vec3 point,
+            @org.jetbrains.annotations.Nullable java.util.Set<java.util.UUID> excludeIds) {
+        if (ball == null || level == null || point == null || !canSeek(ball)) {
             return null;
         }
-        if (!(ball.level() instanceof ServerLevel steerLevel)) {
+        double wisdomRadius = Config.wisdomRadius();
+        if (wisdomRadius <= 0.0D) {
             return null;
         }
         LivingEntity best = null;
-        // 严格三档优先级（与 tryWisdomLock 同口径，作者 2026-12-08）
         int bestTier = -1;
         double bestDistance = Double.MAX_VALUE;
-        double wisdomRange = Config.wisdomRadius();
-        AABB box = new AABB(point, point).inflate(Config.wisdomRadius());
-        for (LivingEntity candidate : steerLevel.getEntitiesOfClass(LivingEntity.class, box)) {
-                        if (candidate.level() != ball.level()
-                    || !(ball.level() instanceof net.minecraft.server.level.ServerLevel guardLevel)
-                    || !guardLevel.isLoaded(candidate.blockPosition())
-                    || candidate.position().distanceToSqr(ball.position())
-                            > Math.pow(Math.max(64.0D, Config.wisdomRadius() * 2.0D), 2)) {
+        AABB box = new AABB(point, point).inflate(wisdomRadius);
+        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
+            Vec3 candCenter = candidate.getBoundingBox().getCenter();
+            if (!isShriekCandidateInRange(point, candCenter, wisdomRadius)) {
                 continue;
             }
-            if (candidate == ball.getOwner() || candidate == ball.getVehicle()) {
+            if (!isShriekWisdomCandidate(ball, level, candidate, point, excludeIds)) {
                 continue;
             }
-            if (!candidate.isAlive() || candidate.isSpectator() || !isTarget(ball, candidate)) {
-                continue;
-            }
-            double distance = point.distanceTo(candidate.position());
-            // 硬半径：超出 wisdomRadius 的一律不参与（档位优先也不能突破射程）
-            if (distance > wisdomRange) {
-                continue;
-            }
+            double distance = point.distanceTo(candCenter);
             int tier = targetTier(candidate);
             boolean better = best == null || isBetterCandidate(
-                    isNotInInvulnerableFrame(candidate), !ball.hasWisdomHit(candidate), tier, distance, BallHostility.isHostile(candidate),
-                    isNotInInvulnerableFrame(best), !ball.hasWisdomHit(best), bestTier, bestDistance, BallHostility.isHostile(best));
+                    isNotInInvulnerableFrame(candidate), !ball.hasWisdomHit(candidate), tier, distance,
+                    BallHostility.isHostile(candidate),
+                    isNotInInvulnerableFrame(best), !ball.hasWisdomHit(best), bestTier, bestDistance,
+                    BallHostility.isHostile(best));
             if (better) {
+                best = candidate;
                 bestTier = tier;
                 bestDistance = distance;
-                best = candidate;
             }
         }
+        return best;
+    }
+
+    static Vec3 steerToward(BallPhysicsCore ball, Vec3 point) {
+        if (!(ball.level() instanceof ServerLevel steerLevel)) {
+            return null;
+        }
+        LivingEntity best = findShriekWisdomTarget(ball, steerLevel, point, null);
         if (best == null) {
             return null;
         }
-        Vec3 to = best.position().add(0.0D, best.getBbHeight() * 0.5D, 0.0D).subtract(point);
+        Vec3 to = best.getBoundingBox().getCenter().subtract(point);
         return to.lengthSqr() < 1.0E-6D ? null : to.normalize();
     }
-
     /**
      * 【智慧】的扫描与锁定。
      *
@@ -235,6 +712,7 @@ public final class BallWisdomHelper {
             // 目标可能刚死、或者隔着墙 —— 那就退回下面的通用扫描
             if (mobTarget.isAlive() && !mobTarget.isSpectator()
                     && mobTarget != ball.getOwner()
+                    && ball.canWisdomHitTarget(mobTarget)
                     && clearPathTo(ball, level, mobTarget)) {
                 lockOnto(ball, mobTarget);
                 return;
@@ -259,7 +737,7 @@ public final class BallWisdomHelper {
         double wisdomRangeSqr = Config.wisdomRadius() * Config.wisdomRadius();
 
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (ball.isInEntityRehitCooldown(candidate)) {
+            if (!ball.canWisdomHitTarget(candidate) || ball.isInEntityRehitCooldown(candidate)) {
                 continue;
             }
                         if (candidate.level() != ball.level()
@@ -358,7 +836,7 @@ public final class BallWisdomHelper {
 
     static boolean stillTracking(BallPhysicsCore ball) {
         return ball.profile().wisdom() > 0
-                && (ball.wisdomUsesLeft > 0 || ball.wisdomLockedTargetId != null);
+                && (ball.wisdomUsesLeft > 0 || ball.wisdomLockedTargetId != null || ball.wisdomOrbitTargetId != null);
     }
 
     /**
@@ -393,6 +871,7 @@ public final class BallWisdomHelper {
      * 不会因为锁定突然减速或加速。</p>
      */
     static void lockOnto(BallPhysicsCore ball, LivingEntity target) {
+        ball.wisdomOverlapTicks = 0;
         // 【智慧N】每次成功锁定扣一次 —— 扣到 0 就不再追踪
         // （作者 2026-10-09：数值代表可追踪次数，消耗完就不再锁定）
         // ===== 发光目标的两条特殊待遇（作者 2026-11-27）=====
@@ -428,6 +907,7 @@ public final class BallWisdomHelper {
             ModAdvancements.award(wisdomOwner, ModAdvancements.WISDOM);
         }
 
+
         // 【智慧】瞄**上半身**（作者 2026-10-09 指定）—— 原来的 0.5 是身体中部，
         // 锁定瞬间几乎没有抬升动作，看起来不像「抬头锁定」。
         // 取 0.8 倍身高（接近胸部/头部），锁定时会有一个明显的上抬。
@@ -445,6 +925,7 @@ public final class BallWisdomHelper {
         double speed = effectiveTrackingSpeed(ball.getDeltaMovement().length(), ball.profile().physicalVelocity());
         ball.setDeltaMovement(direction.normalize().scale(speed));
         ball.needsSync = true;
+        if (ball.level() instanceof ServerLevel sl) {             ball.tryRearmShriekFromWisdom(sl);         }
     }
 
     /** 每刻对已锁定目标的持续制导（绝不重复扣 wisdomUsesLeft） */
@@ -460,7 +941,8 @@ public final class BallWisdomHelper {
         }
         if (!target.isAlive() || target.isSpectator() || target.level() != ball.level()
                 || !level.isLoaded(target.blockPosition())
-                || ball.isInEntityRehitCooldown(target) || !isTarget(ball, target)) {
+                || ball.isInEntityRehitCooldown(target) || !isTarget(ball, target)
+                || !ball.canWisdomHitTarget(target)) {
             releaseLock(ball);
             return;
         }
@@ -487,11 +969,29 @@ public final class BallWisdomHelper {
         } else {
             ball.wisdomLockedBlockedTicks = 0;
         }
+        if (ball.getBoundingBox().inflate(0.1D).intersects(target.getBoundingBox())) {
+            ball.wisdomOverlapTicks++;
+            if (shouldReleaseOverlapStall(ball.wisdomOverlapTicks)) {
+                releaseLock(ball);
+                ball.markEntityHitCooldown(target);
+                Vec3 away = ball.position().subtract(target.getBoundingBox().getCenter());
+                Vec3 pushDir = away.lengthSqr() > 1.0E-6D ? away.normalize() : new Vec3(1.0D, 0.0D, 0.0D);
+                double pushSpeed = Math.max(ball.getDeltaMovement().length(), 0.6D);
+                ball.setDeltaMovement(pushDir.scale(pushSpeed));
+                ball.needsSync = true;
+                return;
+            }
+        } else {
+            ball.wisdomOverlapTicks = 0;
+        }
         double leadFactor = Math.min(1.0D, (dist / Math.max(0.6D, speed)) * 0.35D);
         Vec3 aim = target.position().add(0.0D, target.getBbHeight() * 0.8D, 0.0D)
                 .add(target.getDeltaMovement().scale(leadFactor));
         Vec3 direction = aim.subtract(ball.position());
-        if (direction.lengthSqr() > 1.0E-6D) {
+        if (direction.lengthSqr() <= 1.0E-6D) {
+            ball.setDeltaMovement(new Vec3(0.0D, -1.0D, 0.0D).scale(speed));
+            ball.needsSync = true;
+        } else {
             ball.setDeltaMovement(direction.normalize().scale(speed));
             ball.needsSync = true;
         }
@@ -516,6 +1016,7 @@ public final class BallWisdomHelper {
         ball.wisdomLockedTargetId = null;
         ball.wisdomLockedTicks = 0;
         ball.wisdomLockedBlockedTicks = 0;
+        ball.wisdomOverlapTicks = 0;
     }
 
     /** 是否存在 tier>0 的发光目标可供抢占 */
@@ -530,7 +1031,8 @@ public final class BallWisdomHelper {
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box)) {
             if (candidate == ball.getOwner() || candidate == ball.getVehicle()
                     || !candidate.isAlive() || candidate.isSpectator()
-                    || ball.isInEntityRehitCooldown(candidate) || !isTarget(ball, candidate)) {
+                    || ball.isInEntityRehitCooldown(candidate) || !isTarget(ball, candidate)
+                    || !ball.canWisdomHitTarget(candidate)) {
                 continue;
             }
             int tier = targetTier(candidate);

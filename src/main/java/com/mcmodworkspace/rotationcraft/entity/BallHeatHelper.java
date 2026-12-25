@@ -45,6 +45,163 @@ public final class BallHeatHelper {
 
     private BallHeatHelper() {
     }
+/**
+     * 球的热量上限：
+     * - 带【狱火X】的球：上限锁死为 X（完整狱火球【狱火50】即 50.0F）；
+     * - 其他球：与玩家/生物/其他实体上限一致（Config.heatLivingMax()，默认 200.0F）。
+     */
+    public static float ballMaxHeat(boolean hasHellfire, int hellfireValue, int meltThreshold, float entityMaxHeat) {
+        if (hasHellfire && hellfireValue > 0) {
+            return (float) hellfireValue;
+        }
+        float base = Math.max(0.0F, entityMaxHeat);
+        return meltThreshold > 0 ? Math.max(base, (float) meltThreshold) : base;
+    }
+
+    public static float clampBallHeat(float heat, boolean hasHellfire, int hellfireValue,
+                                      int meltThreshold, float entityMaxHeat) {
+        return Math.max(0.0F, Math.min(heat, ballMaxHeat(hasHellfire, hellfireValue, meltThreshold, entityMaxHeat)));
+    }
+
+    public static float ballMaxHeat(boolean hasHellfire, int hellfireValue, float entityMaxHeat) {
+        return ballMaxHeat(hasHellfire, hellfireValue, 0, entityMaxHeat);
+    }
+
+    public static float clampBallHeat(float heat, boolean hasHellfire, int hellfireValue, float entityMaxHeat) {
+        return clampBallHeat(heat, hasHellfire, hellfireValue, 0, entityMaxHeat);
+    }
+
+    /** 纯逻辑：狱火球（【狱火X】）扔出初始热量保底 = X */
+    public static float hellfireInitialHeat(boolean hasHellfire, int threshold, float currentHeat) {
+        if (!hasHellfire) {
+            return Math.max(0.0F, currentHeat);
+        }
+        return Math.max(Math.max(0.0F, currentHeat), (float) threshold);
+    }
+
+    /** 纯逻辑：命中（实体/方块）时是否触发【狱火】热量爆发（每趟一次） */
+/** 球实体每刻六面导热（由 BallPhysicsCore.tick() 调用） */
+    static void ballHeatTick(BallPhysicsCore ball, ServerLevel level) {
+        com.mcmodworkspace.rotationcraft.BallHeatHandler.conductBallHeat(ball, level);
+    }
+
+    public static boolean shouldTriggerHellfireOnHit(int hellfireValue, boolean alreadyTriggered) {
+        return hellfireValue > 0 && !alreadyTriggered;
+    }
+
+    /** 【狱火】半径 Config.hellfireIgniteRadius() 内的全实体与非空气方块各注入 amount 热量 */
+    public static void triggerHellfireSplash(ServerLevel level, BallPhysicsCore ball, float amount) {
+        triggerHellfireSplash(level, ball, null, amount);
+    }
+
+    public static void triggerHellfireSplash(ServerLevel level, BallPhysicsCore ball, Vec3 hitCenter, float amount) {
+        double radius = Config.hellfireIgniteRadius();
+        double rSqr = radius * radius;
+        Vec3 center = hitCenter != null ? hitCenter : ball.position();
+        Entity owner = ball.getOwner();
+        long gameTime = level.getGameTime();
+        String heater = owner instanceof Player p ? p.getStringUUID() : "";
+        boolean avoidSameSide = owner != null
+                && ball.traitFired(BallPhysicsCore.TRAIT_KINDNESS)
+                && ball.profile().kindness();
+
+        AABB area = new AABB(center, center).inflate(radius);
+        for (Entity e : level.getEntities(ball, area, candidate -> candidate != null
+                && candidate.isAlive() && !candidate.isRemoved() && candidate != ball && candidate != owner
+                && candidate.getBoundingBox().distanceToSqr(center) <= rSqr)) {
+            if (e instanceof BallPhysicsCore otherBall) {
+                otherBall.addHeat(amount);
+                checkExternalHeatThresholds(otherBall, level);
+            } else if (e instanceof LivingEntity living) {
+                if (avoidSameSide && BallWisdomHelper.isSameSide(owner, living)) {
+                    continue;
+                }
+                if (!ServerProtectionGuard.canHarmOrAffectLiving(level, ball, living, false)) {
+                    continue;
+                }
+                float nextHeat = Math.min(Config.heatLivingMax(),
+                        living.getData(ModAttachments.PROSPECTING_HEAT.get()) + amount);
+                living.setData(ModAttachments.PROSPECTING_HEAT.get(), nextHeat);
+                living.setData(ModAttachments.LAST_HEATED_TICK.get(), living.tickCount);
+                if (nextHeat > Config.heatPlayerIgnite()) {
+                    living.igniteForTicks(20);
+                }
+            } else {
+                float nextHeat = Math.min(Config.heatLivingMax(),
+                        e.getData(ModAttachments.PROSPECTING_HEAT.get()) + amount);
+                e.setData(ModAttachments.PROSPECTING_HEAT.get(), nextHeat);
+                e.setData(ModAttachments.LAST_HEATED_TICK.get(), e.tickCount);
+                if (nextHeat > Config.heatPlayerIgnite()) {
+                    e.igniteForTicks(20);
+                }
+            }
+        }
+
+        BlockPos centerPos = BlockPos.containing(center);
+        int ri = Mth.ceil(radius);
+        ProspectingHeatData heatData = ProspectingHeatData.get(level);
+        boolean canModify = ServerProtectionGuard.canPlaceOrModifyBlock(level, centerPos, owner, ball.isFromDispenser());
+        boolean wroteAny = false;
+        if (canModify) {
+            for (int dx = -ri; dx <= ri; dx++) {
+                for (int dy = -ri; dy <= ri; dy++) {
+                    for (int dz = -ri; dz <= ri; dz++) {
+                        if (dx * dx + dy * dy + dz * dz > rSqr) {
+                            continue;
+                        }
+                        BlockPos pos = centerPos.offset(dx, dy, dz);
+                        if (!level.isLoaded(pos) || level.getBlockState(pos).isAir()) {
+                            continue;
+                        }
+                        heatData.addHeatRaw(pos, amount, gameTime, heater);
+                        wroteAny = true;
+                    }
+                }
+            }
+        }
+        if (wroteAny) {
+            heatData.markDirty();
+        }
+
+        level.sendParticles(ParticleTypes.LAVA, center.x, center.y, center.z,
+                34, radius * 0.5D, radius * 0.4D, radius * 0.5D, 0.0D);
+        level.sendParticles(ParticleTypes.FALLING_LAVA, center.x, center.y, center.z,
+                20, radius * 0.5D, radius * 0.4D, radius * 0.5D, 0.0D);
+        level.sendParticles(ParticleTypes.FLAME, center.x, center.y, center.z,
+                12, radius * 0.4D, radius * 0.3D, radius * 0.4D, 0.05D);
+        level.playSound(null, center.x, center.y, center.z,
+                SoundEvents.BLAZE_SHOOT, net.minecraft.sounds.SoundSource.NEUTRAL, 1.0F, 1.0F);
+    }
+
+    public static boolean shouldTriggerThunder(float heat, int threshold, boolean alreadyTriggered) {
+        return threshold > 0 && heat >= threshold && !alreadyTriggered;
+    }
+
+    /** 纯逻辑：【融化】触发判定（耐热球免疫融化） */
+    public static boolean shouldMeltFromHeat(boolean phantomReplay, boolean hasMelt, boolean heatResistant,
+                                             float heat, int meltThreshold) {
+        return !phantomReplay && hasMelt && !heatResistant && meltThreshold > 0 && heat >= meltThreshold;
+    }
+
+    /** 外部热源（如【高热】）给目标球加热后立即结算阈值，静止球也能立刻触发 */
+    public static void checkExternalHeatThresholds(BallPhysicsCore targetBall, ServerLevel serverLevel) {
+        if (targetBall == null || !targetBall.isAlive() || targetBall.isRemoved()) {
+            return;
+        }
+        BallBehavior.BallProfile profile = targetBall.profile();
+        if (shouldMeltFromHeat(targetBall.isPhantomReplay(), profile.hasMelt(),
+                profile.hasHeatResistant(), targetBall.heat, profile.meltThreshold())) {
+            melt(targetBall, serverLevel);
+            return;
+        }
+        if (profile.hasThunder()
+                && shouldTriggerThunder(targetBall.heat, profile.thunderThreshold(), targetBall.thunderTriggeredAtFull)) {
+            targetBall.thunderTriggeredAtFull = true;
+            targetBall.tryClearHeat();
+            BallThunder.release(serverLevel, targetBall, targetBall.piercesArmor());
+        }
+    }
+    /** 【狱火】单次点燃：半径内所有存活实体（豁免投掷者/遵守 PVP 保护）点燃并出粒子音效 */
 
     /** 【感应N】的积热倍率（作者 2026-10-12 指定）。 */
     static float senseMultiplier(BallPhysicsCore ball) {
@@ -407,7 +564,7 @@ public final class BallHeatHelper {
         // 双向的两个来源（方块侧、生物侧）都乘同一个系数，保持对称。
         // 【感应N】倍率（作者 2026-10-12 指定）：不带或 1 级按原版速度积累，n 级就是 n 倍。
         // 原先这个倍率完全没接进热链 —— sense 只在 tooltip 与切分缩放里出现过。
-        ball.heat += totalGain * heatEfficiency(ball) * senseMultiplier(ball);
+        ball.addHeat(totalGain * heatEfficiency(ball) * senseMultiplier(ball));
 
         // 同时给范围内的矿升温：每格每刻 +（1 + 紧邻六面矿物数），攒到阈值会被炸开。
         // 这里只负责升温，降温与爆破交给 BallHeatHandler 的世界 tick —— 球飞走后余热也该继续散
@@ -454,7 +611,8 @@ public final class BallHeatHelper {
         }
 
         // 【融化】触发概率（当前 100% 必触发；以后调这个常量即可）
-        if (!ball.isPhantomReplay() && profile.hasMelt() && ball.heat >= profile.meltThreshold()) {
+        if (!ball.isPhantomReplay() && !profile.hasHeatResistant()
+                && profile.hasMelt() && ball.heat >= profile.meltThreshold()) {
             melt(ball, serverLevel);
         }
 
@@ -463,9 +621,15 @@ public final class BallHeatHelper {
         // 和【融化】并列放在这里判断 —— 两者都是热量系词条，区别是
         // 融化让自己消失，引雷把自己打出去（球留着，热量清零重新攒）。
         // 【引雷】触发概率（当前 100% 必触发；以后调这个常量即可）
-        if (profile.hasThunder() && ball.heat >= profile.thunderThreshold()) {
-            ball.heat = 0;
-            BallThunder.release(serverLevel, ball, ball.piercesArmor());
+        if (profile.hasThunder()) {
+            if (shouldTriggerThunder(ball.heat, profile.thunderThreshold(), ball.thunderTriggeredAtFull)) {
+                ball.thunderTriggeredAtFull = true;
+                ball.tryClearHeat();
+                BallThunder.release(serverLevel, ball, ball.piercesArmor());
+            }
+            if (ball.heat < profile.thunderThreshold()) {
+                ball.thunderTriggeredAtFull = false;
+            }
         }
     }
 

@@ -20,6 +20,14 @@ public final class ModSounds {
             SOUNDS.register("player_annihilate", () -> SoundEvent.createVariableRangeEvent(
                     Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "player_annihilate")));
 
+public static final DeferredHolder<SoundEvent, SoundEvent> BALL_TUBE_FIRE =
+            SOUNDS.register("ball_tube_fire", () -> SoundEvent.createVariableRangeEvent(
+                    Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "ball_tube_fire")));
+
+public static final DeferredHolder<SoundEvent, SoundEvent> BALL_AIRBURST =
+            SOUNDS.register("ball_airburst", () -> SoundEvent.createVariableRangeEvent(
+                    Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "ball_airburst")));
+
     public static void register(IEventBus bus) {
         SOUNDS.register(bus);
     }

@@ -205,6 +205,7 @@ public class BallCuttingRecipe extends StonecutterRecipe {
         //      · JEI 的石切分类能列出「球堆 → 半球 / 四分之一球」这条用途，玩家看得到配方；
         //      · 万一那一刻壳还没被摊开（比如别的模组直接调配方），也不会产出没有来源的裸碎片。
         ItemStack probe = BallClusterItem.asBall(input.item());
+        if (BallEvocation.isEnchantedBookMode(probe)) { return false; }
         if (probe.isEmpty() || sourceIndexFor(probe) < 0) {
             return false;
         }

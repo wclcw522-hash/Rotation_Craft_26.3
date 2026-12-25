@@ -27,6 +27,11 @@
     "rotation_craft:echo_ball",
     "rotation_craft:talisman_ball",
     "rotation_craft:ice_ball",
-    "rotation_craft:invert_ball"
-  ]
+    "rotation_craft:invert_ball",
+      "rotation_craft:magic_quartz_ball",
+      "rotation_craft:netherite_ball",
+      "rotation_craft:hellfire_ball",
+      "rotation_craft:basalt_ball",
+      "rotation_craft:glowstone_ball"
+    ]
 }

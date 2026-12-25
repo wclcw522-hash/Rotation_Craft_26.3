@@ -100,14 +100,17 @@ public final class PhantomIFrameTracker {
         if (!d.allow()) {
             return false;
         }
+        int savedCooldown = target.damageCooldownTime;
         int savedInvul = target.getInvulnerableTime();
         float savedLastHurt = ((LivingEntityAccessorMixin) target).rotationcraft$getLastHurt();
         ENTRIES.put(key, new Entry(d.newExpireTick(), d.newLastHurt()));
         boolean hurt;
+        target.damageCooldownTime = 0;
         target.setInvulnerableTime(0);
         try {
             hurt = target.hurtServer(level, src, d.effectiveDamage());
         } finally {
+            target.damageCooldownTime = savedCooldown;
             target.setInvulnerableTime(savedInvul);
             ((LivingEntityAccessorMixin) target).rotationcraft$setLastHurt(savedLastHurt);
         }

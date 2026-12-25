@@ -194,7 +194,13 @@ public final class BallFragments {
                     // 第十五批（作者 2026-11-27）—— 冰球，同样只在末尾追加
                     ModItems.ICE_BALL.get(),                     // 19 冰
                 // 第十六批（作者 2026-12-19）—— 逆流球，末尾追加
-                ModItems.INVERT_BALL.get());                  // 20 逆流
+                ModItems.INVERT_BALL.get(),                    // 20 逆流
+// 第十七批（作者 2026-12-23，下界维度 2.0.0.0）—— 一律末尾追加
+ModItems.HELLFIRE_BALL.get(),                  // 21 狱火
+ModItems.MAGIC_QUARTZ_BALL.get(),              // 22 魔法石英
+ModItems.NETHERITE_BALL.get(),                // 23 下界合金
+ModItems.BASALT_BALL.get(),                    // 24 玄武岩
+ModItems.GLOWSTONE_BALL.get());                // 25 荧石
         }
         return sourcesCache;
     }
@@ -247,7 +253,9 @@ public final class BallFragments {
                     // 第十五批（下标 19）
                     "冰",
                     // 第十六批（下标 20）
-                    "逆流");
+                    "逆流",
+// 下界维度 2.0.0.0（下标 21..24）
+"狱火", "魔法石英", "下界合金", "玄武岩", "荧石");
 
     /**
      * 组合球<b>内部 id</b> 里用的短名，与 {@link #sources()} <b>同序、同长度</b>。
@@ -265,7 +273,9 @@ public final class BallFragments {
                     // 第十五批（下标 19）
                     "ice",
                     // 第十六批（下标 20）
-                    "invert");
+                    "invert",
+// 下界维度 2.0.0.0（下标 21..24）
+"hellfire", "magic_quartz", "netherite", "basalt", "glowstone");
 
     /** 这颗球在 {@link #sources()} 里的下标；不属于其中就返回 -1（雪球会走到这里） */
     public static int indexOf(Item ball) {
@@ -365,11 +375,11 @@ public final class BallFragments {
                             * 切开按份数<b>均分</b>（四分之一球 0.25），合进组合球后各份<b>直接相加</b>、
                             * <b>不取整</b> —— 1 份四分之一 = 25%，2 份 = 50%，4 份 = 100%。</p>
                             */
-                           double stick) {
+                           double stick, double hellfire, double ancient) {
 
         public static final Fragment EMPTY =
                 new Fragment(0, 0, 0, 0, 0, 0, false, false, false, 0, false, false, false, 0, 0, 0, 0, false,
-                        false, false, 0, 0, 0, 0);
+                        false, false, 0, 0, 0, 0, 0, 0);
 
         /**
          * 按分数缩放一份词条（半球 0.5、四分之一球 0.25）。
@@ -410,7 +420,7 @@ public final class BallFragments {
                     // 【滋养】组合类：切开时**均分触发概率**（完整球 1.0 → 四分之一球 0.25）
                     nurture * factor, snowball * factor,
                     // 【粘附】组合类：同样按份数均分概率
-                    stick * factor);
+                    stick * factor, hellfire * factor, ancient);
         }
 
         /** 叠加 —— 数值相加，特质取「出现过」 */
@@ -437,7 +447,7 @@ public final class BallFragments {
                     // 【滋养】组合类：**概率相加** —— 每份带着自己那一份概率
                     nurture + other.nurture, snowball + other.snowball,
                     // 【粘附】组合类：概率相加
-                    stick + other.stick);
+                    stick + other.stick, hellfire + other.hellfire, Math.max(ancient, other.ancient));
         }
     }
 
@@ -505,7 +515,8 @@ public final class BallFragments {
                 // 第十三批：招蜂引蝶（数值类特性）/ 滋养（组合类）。
                 // ⚠️ 组合类的【滋养】在**完整球上携带但不生效** —— 照样读进 Fragment，
                 //    「不生效」是在使用侧判的（见 BallProjectile.deliverToOwner）。
-                p.beeCount(), p.nurture(), p.snowballRolls(), p.stickChance());
+                p.beeCount(), p.nurture(), p.snowballRolls(), p.stickChance(),
+                p.hellfireThreshold(), p.ancientThreshold());
     }
 
     // ===== 合成球 =====
@@ -538,13 +549,15 @@ public final class BallFragments {
     private static Fragment withThresholds(Fragment out, Fragment... parts) {
         double meltMin = Double.MAX_VALUE;
         double moltenMax = 0.0D;
+        double ancientMax = 0.0D;
         for (Fragment f : parts) {
             if (f.melt() > 0) {
-                meltMin = Math.min(meltMin, f.melt());   // 【融化n】取同种最低
+                meltMin = Math.min(meltMin, f.melt());
             }
             if (f.molten() > 0) {
-                moltenMax = Math.max(moltenMax, f.molten());   // 【熔融n】取最高
+                moltenMax = Math.max(moltenMax, f.molten());
             }
+            ancientMax = Math.max(ancientMax, f.ancient());
         }
         double melt = (meltMin == Double.MAX_VALUE) ? 0.0D : meltMin;
         return new Fragment(out.toughness(), out.sense(), melt, moltenMax,
@@ -552,7 +565,8 @@ public final class BallFragments {
                 out.morph(), out.magnetic(), out.glint(),
                 out.wisdom(), out.kindness(), out.conduction(), out.thunder(), out.shock(),
                 out.penetration(), out.flags(), out.breaker(), out.transpose(),
-                out.tidalSurge(), out.loyalty(), out.bee(), out.nurture(), out.snowball(), out.stick());
+                out.tidalSurge(), out.loyalty(), out.bee(), out.nurture(), out.snowball(), out.stick(),
+                out.hellfire(), ancientMax);
     }
 
     /**
@@ -602,6 +616,9 @@ public final class BallFragments {
                 flagMask |= unit;
             }
         }
+        int hellfires = (a.hellfire() > 0 ? 1 : 0) + (b.hellfire() > 0 ? 1 : 0)
+                + (c.hellfire() > 0 ? 1 : 0) + (d.hellfire() > 0 ? 1 : 0);
+
         return new Fragment(
                 Math.floor(sum.toughness()), Math.floor(sum.sense()),
                 // 阈值类的两条不同规则（作者六类法则）：
@@ -643,7 +660,9 @@ public final class BallFragments {
                 // 【滚雪球N】数值类特性：≥1 份才激活，激活时四份之和取整
                 (snowballs >= 1) ? (int) Math.floor(sum.snowball()) : 0,
                 // 【粘附】组合类：**概率直接相加、不取整**（与【滋养】同一口径）
-                sum.stick());
+                sum.stick(),
+                (hellfires >= 1) ? (int) Math.floor(sum.hellfire()) : 0,
+                Math.max(Math.max(a.ancient(), b.ancient()), Math.max(c.ancient(), d.ancient())));
     }
 
     /**
@@ -891,7 +910,9 @@ public final class BallFragments {
                 //   【滚雪球N】数值类特性：份数判定在 combineQuad 里做完了，这里写回数值
                 .withSnowballRolls((int) merged.snowball())
                 // 【粘附】组合类：概率相加后封顶 1.0（4 份 0.25 = 1.0 = 必触发）
-                .withStickChance(Math.min(1.0D, merged.stick()));
+                .withStickChance(Math.min(1.0D, merged.stick()))
+                .withHellfire(merged.hellfire() > 0 ? (int) merged.hellfire() : BallBehavior.NOT_HELLFIRE)
+                .withAncient(merged.ancient() > 0 ? (int) merged.ancient() : BallBehavior.NOT_ANCIENT);
         return out;
     }
 
@@ -982,7 +1003,7 @@ public final class BallFragments {
                 // 【滚雪球N】数值类特性：二合一同样向下取整
                 Math.floor(f.snowball()),
                 // 【粘附】是**概率**，不能 floor（0.25 → 0 会把整条词条抹掉）
-                f.stick());
+                f.stick(), Math.floor(f.hellfire()), f.ancient());
     }
 
     // ===== 组件 ↔ 下标列表 =====

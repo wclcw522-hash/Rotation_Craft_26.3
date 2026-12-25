@@ -1,0 +1,6 @@
+{
+  "type": "rotation_craft:ball_tube_upgrade",
+  "side": "rotation_craft:airburst_ball_tube",
+  "center": "rotation_craft:airburst_ball_tube_7",
+  "result": "rotation_craft:airburst_ball_tube_9"
+}

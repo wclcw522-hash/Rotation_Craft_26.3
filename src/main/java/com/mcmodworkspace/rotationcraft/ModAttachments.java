@@ -313,6 +313,12 @@ public final class ModAttachments {
             () -> AttachmentType.builder(() -> 0)
                     .sync(ByteBufCodecs.VAR_INT)
                     .build());
+    /** 【照明】染色到期游戏刻（服务端内部判定；无同步需求） */
+    public static final Supplier<AttachmentType<Long>> ILLUMINATE_EXPIRE_TICK = ATTACHMENTS.register(
+            "illuminate_expire_tick",
+            () -> AttachmentType.builder(() -> 0L)
+                    .serialize(Codec.LONG.fieldOf("illuminate_expire_tick"))
+                    .build());
 
     /**
      * <b>拾取优先入袋开关</b>（默认 {@code true}）：
@@ -361,7 +367,36 @@ public final class ModAttachments {
             "annihilated",
             () -> AttachmentType.builder(() -> false).sync(ByteBufCodecs.BOOL).build());
 
-    public static void register(IEventBus modEventBus) {
+    /** 【远古】处决进行中标志（同步到客户端，用于消散粒子） */
+public static final Supplier<AttachmentType<Boolean>> ANCIENT_EXECUTING = ATTACHMENTS.register(
+"ancient_executing",
+() -> AttachmentType.builder(() -> false)
+.serialize(Codec.BOOL.fieldOf("ancient_executing"))
+.sync(ByteBufCodecs.BOOL)
+.build());
+
+/** 【远古】处决触发瞬间的原始最大生命值 */
+public static final Supplier<AttachmentType<Double>> ANCIENT_EXEC_BASE_MAX = ATTACHMENTS.register(
+"ancient_exec_base_max",
+() -> AttachmentType.builder(() -> 0.0D)
+.serialize(Codec.DOUBLE.fieldOf("ancient_exec_base_max"))
+.build());
+
+/** 【远古】处决累计扣减的最大生命值 */
+public static final Supplier<AttachmentType<Double>> ANCIENT_EXEC_ACCUM = ATTACHMENTS.register(
+"ancient_exec_accum",
+() -> AttachmentType.builder(() -> 0.0D)
+.serialize(Codec.DOUBLE.fieldOf("ancient_exec_accum"))
+.build());
+
+/** 【远古】处决击杀者 UUID 字符串 */
+public static final Supplier<AttachmentType<String>> ANCIENT_EXEC_KILLER = ATTACHMENTS.register(
+"ancient_exec_killer",
+() -> AttachmentType.builder(() -> "")
+.serialize(Codec.STRING.fieldOf("ancient_exec_killer"))
+.build());
+
+public static void register(IEventBus modEventBus) {
         ATTACHMENTS.register(modEventBus);
     }
 }

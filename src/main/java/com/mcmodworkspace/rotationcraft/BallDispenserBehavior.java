@@ -35,6 +35,7 @@ public final class BallDispenserBehavior extends DefaultDispenseItemBehavior {
 
     @Override
     protected ItemStack execute(BlockSource source, ItemStack stack) {
+        if (BallEvocation.isEnchantedBookMode(stack)) { return super.execute(source, stack); }
         if (!Config.dispenserEnabled()) {
             return super.execute(source, stack);
         }

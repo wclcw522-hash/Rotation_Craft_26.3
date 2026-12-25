@@ -181,10 +181,11 @@ public final class BallAmmoAutoLoader {
         //
         //    只收「是球」的副手 —— 副手拿着火把 / 盾牌之类的，一律不碰。
         boolean holdingCrossbow = mainHand.getItem() instanceof CrossbowItem;
-        Boolean wasHolding = WAS_HOLDING_CROSSBOW.put(player.getUUID(), holdingCrossbow);
-        boolean justSwitchedAway = wasHolding != null && wasHolding && !holdingCrossbow;
+        boolean holdingLauncher = isBallLauncher(mainHand);
+        Boolean wasHolding = WAS_HOLDING_CROSSBOW.put(player.getUUID(), holdingLauncher);
+        boolean justSwitchedAway = wasHolding != null && wasHolding && !holdingLauncher;
 
-        if (!holdingCrossbow) {
+        if (!holdingLauncher) {
             if (justSwitchedAway) {
                 recallOffhandBall(player);
             }
@@ -203,13 +204,14 @@ public final class BallAmmoAutoLoader {
         //      · 球已经进膛（`isCharged`）—— 正常装填完成
         //      · 不再按着右键（`!isUsingItem`）—— 蓄力中途松手 / 被打断
         if (BallPouchHelper.hasStashedPouch(player)
+                && holdingCrossbow
                 && (CrossbowItem.isCharged(mainHand) || !player.isUsingItem())) {
             restoreStashedPouch(player);
             return;
         }
 
         // ② 主手是弩，但已经装填好了 → 不用管（子弹已经在膛里）
-        if (CrossbowItem.isCharged(mainHand)) {
+        if (holdingCrossbow && CrossbowItem.isCharged(mainHand)) {
             return;
         }
 
@@ -240,7 +242,8 @@ public final class BallAmmoAutoLoader {
         ItemStack offhand = player.getOffhandItem();
         boolean occupied = !offhand.isEmpty();
 
-        if (occupied && BallPouchHelper.isPouch(offhand) && isChargingCrossbow(player, mainHand)) {
+        if (occupied && BallPouchHelper.isPouch(offhand)
+                && (isChargingCrossbow(player, mainHand) || mainHand.getItem() instanceof BallTubeItem)) {
             borrowFromPouch(player, offhand, wanted);
             return;
         }
@@ -347,6 +350,12 @@ public final class BallAmmoAutoLoader {
      * 副手喝药水、吃食物时同样成立。必须再确认「正在用的就是主手这把弩」，
      * 否则副手一边喝药一边被塞球就闹笑话了。</p>
      */
+/** 主手是否为球类发射器（弩或球筒） */
+    private static boolean isBallLauncher(ItemStack stack) {
+        return stack != null && !stack.isEmpty()
+                && (stack.getItem() instanceof CrossbowItem || stack.getItem() instanceof BallTubeItem);
+    }
+
     private static boolean isChargingCrossbow(Player player, ItemStack mainHand) {
         return player.isUsingItem() && player.getUseItem() == mainHand;
     }

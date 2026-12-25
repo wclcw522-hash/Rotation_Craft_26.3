@@ -28,6 +28,13 @@ public final class ModMenus {
             MENUS.register("ball_pouch", () -> IMenuTypeExtension.create(
                     (windowId, inventory, data) -> new BallPouchMenu(windowId, inventory, data)));
 
+    public static final DeferredHolder<MenuType<?>, MenuType<ActiveDefenseTubeMenu>> ACTIVE_DEFENSE_TUBE_MENU =
+            MENUS.register("active_defense_tube", () -> IMenuTypeExtension.create(
+                    (windowId, inventory, data) -> new ActiveDefenseTubeMenu(
+                            windowId, inventory,
+                            net.minecraft.world.InteractionHand.values()[data.readByte()],
+                            data.readVarInt())));
+
     public static void register(IEventBus modEventBus) {
         MENUS.register(modEventBus);
     }

@@ -52,6 +52,10 @@ public final class ModRecipes {
     /** 流星锤：满耐久球 + 线，相邻对角（作者 2026-10-19） */
     public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<FlailRecipe>>
             FLAIL = SERIALIZERS.register("flail", () -> FlailRecipe.SERIALIZER);
+/** 球筒联装升级配方（3×2，中心为 x 联装球筒） */
+    public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<BallTubeUpgradeRecipe>>
+            BALL_TUBE_UPGRADE = SERIALIZERS.register("ball_tube_upgrade", () -> BallTubeUpgradeRecipe.SERIALIZER);
+
     public static void register(IEventBus modEventBus) {
         SERIALIZERS.register(modEventBus);
     }

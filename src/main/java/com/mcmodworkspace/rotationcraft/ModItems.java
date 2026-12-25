@@ -1,6 +1,10 @@
 package com.mcmodworkspace.rotationcraft;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.UseEffects;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -496,7 +500,65 @@ public final class ModItems {
      * 时空锚占位：手扔最后一颗逆流球导致原格变空时，在原地承载 7 秒浅蓝 CD。
      * 不进创造栏 / 不进 JEI / 不可堆叠。
      */
-    public static final DeferredItem<Item> INVERT_ANCHOR = ITEMS.registerItem(
+    public static final DeferredItem<Item> HELLFIRE_BALL = ITEMS.registerItem(
+"hellfire_ball",
+props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
+
+public static final DeferredItem<Item> MAGIC_QUARTZ_BALL = ITEMS.registerItem(
+"magic_quartz_ball",
+props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
+
+public static final DeferredItem<Item> NETHERITE_BALL = ITEMS.registerItem(
+"netherite_ball",
+props -> new BallItem(props.stacksTo(BALL_STACK_SIZE).fireResistant()));
+
+// ===== 2.0.0.7 玄武岩球 / 荧石球 =====
+public static final DeferredItem<Item> BASALT_BALL = ITEMS.registerItem(
+"basalt_ball",
+props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
+
+public static final DeferredItem<Item> GLOWSTONE_BALL = ITEMS.registerItem(
+"glowstone_ball",
+props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
+// ===== 2.0.0.24 球筒系列 =====
+public static final DeferredItem<Item> BALL_TUBE = registerTube("ball_tube", 1);
+public static final DeferredItem<Item> BALL_TUBE_3 = registerTube("ball_tube_3", 3);
+public static final DeferredItem<Item> BALL_TUBE_5 = registerTube("ball_tube_5", 5);
+public static final DeferredItem<Item> BALL_TUBE_7 = registerTube("ball_tube_7", 7);
+public static final DeferredItem<Item> BALL_TUBE_9 = registerTube("ball_tube_9", 9);
+
+// ===== 2.0.0.25 空爆球筒系列（1/3/5/7/9 联装） =====
+public static final DeferredItem<Item> AIRBURST_BALL_TUBE = registerTube("airburst_ball_tube", 1, true);
+public static final DeferredItem<Item> AIRBURST_BALL_TUBE_3 = registerTube("airburst_ball_tube_3", 3, true);
+public static final DeferredItem<Item> AIRBURST_BALL_TUBE_5 = registerTube("airburst_ball_tube_5", 5, true);
+public static final DeferredItem<Item> AIRBURST_BALL_TUBE_7 = registerTube("airburst_ball_tube_7", 7, true);
+public static final DeferredItem<Item> AIRBURST_BALL_TUBE_9 = registerTube("airburst_ball_tube_9", 9, true);
+
+    // ===== 2.0.0.44 主动防御球筒系列（1/3/5/7/9 联装） =====
+    public static final DeferredItem<Item> ACTIVE_DEFENSE_BALL_TUBE = registerActiveDefenseTube("active_defense_ball_tube", 1);
+    public static final DeferredItem<Item> ACTIVE_DEFENSE_BALL_TUBE_3 = registerActiveDefenseTube("active_defense_ball_tube_3", 3);
+    public static final DeferredItem<Item> ACTIVE_DEFENSE_BALL_TUBE_5 = registerActiveDefenseTube("active_defense_ball_tube_5", 5);
+    public static final DeferredItem<Item> ACTIVE_DEFENSE_BALL_TUBE_7 = registerActiveDefenseTube("active_defense_ball_tube_7", 7);
+    public static final DeferredItem<Item> ACTIVE_DEFENSE_BALL_TUBE_9 = registerActiveDefenseTube("active_defense_ball_tube_9", 9);
+
+    private static DeferredItem<Item> registerActiveDefenseTube(String id, int barrels) {
+        return ITEMS.registerItem(id, props -> new ActiveDefenseBallTubeItem(
+                props.stacksTo(1).durability(500).enchantable(14), barrels));
+    }
+
+private static DeferredItem<Item> registerTube(String id, int barrels) {
+return registerTube(id, barrels, false);
+}
+
+private static DeferredItem<Item> registerTube(String id, int barrels, boolean airburst) {
+return ITEMS.registerItem(id, props -> new BallTubeItem(
+props.stacksTo(1).durability(800).enchantable(1).repairable(Items.IRON_INGOT)
+.component(DataComponents.USE_EFFECTS, new UseEffects(true, true, 1.0F)),
+barrels, airburst));
+}
+
+
+public static final DeferredItem<Item> INVERT_ANCHOR = ITEMS.registerItem(
             "invert_anchor",
             props -> new Item(props.stacksTo(1)));
 

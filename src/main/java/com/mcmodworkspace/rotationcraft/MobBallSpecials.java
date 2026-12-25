@@ -169,7 +169,8 @@ public final class MobBallSpecials {
         boolean shock = profile.hasShock();
         if (pierce || shock) {
             // 防无敌帧空刷：正处无敌帧内且打不穿时直接放行，让原版拒绝，绝不每刻重发 hurtServer
-            if (victim.getInvulnerableTime() > 10 && totalDamage <= victimLastHurt(victim)) {
+            if (com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.isInInvulnerableFrame(victim)
+        && totalDamage <= victimLastHurt(victim)) {
                 return;
             }
             if (victim.level() instanceof ServerLevel level) {
@@ -240,6 +241,7 @@ public final class MobBallSpecials {
             if (profile.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC)) {
                 BallMagic.applyToVictim(level, victim);
             }
+                // 【远古 N】近战命中同样叠层                 if (profile.hasAncient()) {                     AncientExecutionTracker.onAncientHit(level, profile.ancientThreshold(), slime, victim);                 }
             // 3.【电击N】
             if (profile.hasShock()) {
                 BallShockChain.triggerFromLiving(level, slime, victim, event.getOriginalDamage(),

@@ -1,5 +1,13 @@
 package com.mcmodworkspace.rotationcraft.entity;
+import com.mcmodworkspace.rotationcraft.BallTraitMapping;
+import com.mcmodworkspace.rotationcraft.BallTubeLogic;
+import com.mcmodworkspace.rotationcraft.ModSounds;
+import com.mcmodworkspace.rotationcraft.BasaltSmokeManager;
+import com.mcmodworkspace.rotationcraft.BallLightManager;
 
+import com.mcmodworkspace.rotationcraft.BallEvocation;
+import com.mcmodworkspace.rotationcraft.ServerProtectionGuard;
+import com.mcmodworkspace.rotationcraft.AncientExecutionTracker;
 import com.mcmodworkspace.rotationcraft.BallHostility;
 
 import com.mcmodworkspace.rotationcraft.TimeRecordBuffer;
@@ -203,8 +211,71 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         return this.heat;
     }
 
+    /** 球的热量上限：狱火球锁死 hellfireThreshold，其他球与实体上限一致 */
+    public float maxHeat() {
+        BallBehavior.BallProfile p = this.profile();
+        return BallHeatHelper.ballMaxHeat(p.hasHellfire(), p.hellfireThreshold(), p.meltThreshold(), Config.heatLivingMax());
+    }
+
     public void setHeatValue(float heat) {
-        this.heat = heat;
+        this.heat = Math.max(0.0F, Math.min(heat, this.maxHeat()));
+        if (this.heat < this.profile().thunderThreshold()) {
+            this.thunderTriggeredAtFull = false;
+        }
+    }
+
+    public void addHeat(float amount) {
+        if (amount <= 0.0F) {
+            return;
+        }
+        this.heat = Math.min(this.maxHeat(), this.heat + amount);
+        this.lastHeatedTick = this.tickCount;
+    }
+
+    /** 传导/爆发注入：仅增加热量并刷新时间戳，满足 0 热量才开启散热 */
+    public void addConductedHeat(float amount) {
+        if (amount <= 0.0F) {
+            return;
+        }
+        this.heat = Math.min(this.maxHeat(), this.heat + amount);
+    }
+
+    public boolean tryClearHeat() {
+        this.heat = 0.0F;
+        this.thunderTriggeredAtFull = false;
+        return true;
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        BallLightManager.clearForEntity(this);
+        super.remove(reason);
+    }
+
+    public void resetThrowTraitFlags() {
+        this.dandruffTriggered = false;
+        this.setDandruffSpraying(false);
+        this.dandruffSprayEndTick = 0L;
+        this.dandruffPendingBurst = false;
+        this.dandruffAnchorPos = null;
+        this.dandruffStickStacks = 0;
+        this.thunderTriggeredAtFull = false;
+        this.hellfireIgnited = false;
+        this.clearWisdomOrbitState();
+        this.heat = Math.min(this.maxHeat(), BallHeatHelper.hellfireInitialHeat(
+                this.profile().hasHellfire(), this.profile().hellfireThreshold(), this.heat));
+    }
+
+    private void clearWisdomOrbitState() {
+        this.wisdomOrbitTargetId = null;
+        this.wisdomOrbitSpeed = 0.0D;
+        this.wisdomOrbitAxis = null;
+        this.wisdomOrbitTicks = 0;
+        this.wisdomOrbitFreeReattack = false;
+        this.pendingWisdomOrbitTarget = null;
+        this.pendingWisdomOrbitFreeReattack = false;
+        this.setWisdomOrbitTargetEntityId(-1);
+        this.wisdomOverlapTicks = 0;
     }
 
     public void setTidalSurge(boolean on) {
@@ -465,6 +536,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> FROM_CROSSBOW =
             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> DATA_AIRBURST_STAGING =
+            SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> DATA_WISDOM_ORBIT_TARGET_ID =             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> TOUGHNESS =
             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> BOUNCE =
@@ -484,6 +558,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 虚影弹射物：位置由服务端虚影逐刻推送，客户端不跑本地物理 */
     private static final EntityDataAccessor<Boolean> PHANTOM_REPLAY =
+            SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.BOOLEAN);
+
+    /** 【头皮屑】喷射状态（同步到客户端：喷射期间冻结、不闪不抖、不走客户端 onHit） */
+    private static final EntityDataAccessor<Boolean> DANDRUFF_SPRAYING =
             SynchedEntityData.defineId(BallPhysicsCore.class, EntityDataSerializers.BOOLEAN);
 
     /** 判定为静止的速度平方阈值（约 0.03 格/刻） */
@@ -585,6 +663,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     public static final int TRAIT_TIDAL = 1 << 20;
     /** 【松散】—— 有概率回收材料（仅圆石球携带） */
     public static final int TRAIT_LOOSE = 1 << 21;
+public static final int TRAIT_EVOCATION = 1 << 23;
+    public static final int TRAIT_DANDRUFF = 1 << 24;
+    public static final int TRAIT_FLUORESCENCE = 1 << 25;
 
     /**
      * 这一颗球允不允许触发「<b>主球专属</b>」的效果。
@@ -609,52 +690,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     private boolean traitsRolled;
 
     /** 某个 profile 是否带着这个特性位。 */
-    private static boolean hasTrait(BallBehavior.BallProfile profile, int traitBit) {
-        switch (traitBit) {
-            case TRAIT_KINDNESS:
-                return profile.kindness();
-            case TRAIT_MORPH:
-                return profile.morphBlock() != null;
-            case TRAIT_CONDUCTION:
-                return profile.conduction();
-            case TRAIT_ILLUMINATE:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE);
-            case TRAIT_LENS:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_LENS);
-            case TRAIT_MAGIC:
-            case TRAIT_MAGIC_RECOVER:
-            case TRAIT_MAGIC_JACKPOT:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_MAGIC);
-            case TRAIT_GOLD_SHINY:
-                return profile.glint();
-            case TRAIT_TRANSMUTE:
-                return profile.transmuteChance() > 0.0F;
-            case TRAIT_PULSE:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_PULSE);
-            case TRAIT_MAGNET:
-                return profile.hasMagnet();
-            case TRAIT_MAGNETIC:
-                return profile.hasMagnetic();
-            case TRAIT_TRANSPOSE:
-                return profile.transpose();
-            // ===== 2026-10-16 补的六条（见位定义处的说明）=====
-            case TRAIT_MONEY:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_MONEY);
-            case TRAIT_SEAL:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_SEAL);
-            case TRAIT_SPIKE:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_SPIKE);
-            case TRAIT_SHRIEK:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_SHRIEK);
-            case TRAIT_PIERCE:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_PIERCE);
-            case TRAIT_TIDAL:
-                return profile.tidalSurge();
-            case TRAIT_LOOSE:
-                return profile.hasFlag(BallBehavior.BallProfile.FLAG_LOOSE);
-            default:
-                return false;
-        }
+    public static boolean hasTrait(BallBehavior.BallProfile profile, int traitBit) {
+        return BallTraitMapping.hasTrait(profile, traitBit);
     }
 
     /** 这颗球实际带着哪些特性（还没掷概率）。 */
@@ -723,6 +760,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         BallTraitPity.clearRuntimeCaches();
         BallShatterDrops.clearRuntimeCaches();   // 配方缓存也要清（数据包重载后配方可能全变）
         BALL_CAP_LAST_CHECK.clear();
+        BallIlluminate.clearRuntimeCaches();
+        com.mcmodworkspace.rotationcraft.BallLightManager.clearRuntimeCaches();
     }
 
 
@@ -730,7 +769,15 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 每趟投掷**只判一次**：把球带着的每个特性各掷一次，
      * 每个特性用它**自己的概率**、并享受**它自己的保底计数**。
      */
+    void ensureWisdomUsesInitialized() {
+        if (this.wisdomUsesLeft < 0 && this.profile().wisdom() > 0) {
+            this.wisdomUsesLeft = this.profile().wisdom();
+            this.wisdomGravityBefore = false;
+        }
+    }
+
     protected void rollTraitsOnce() {
+        this.ensureWisdomUsesInitialized();
         if (this.traitsRolled) {
             return;
         }
@@ -967,6 +1014,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             return;   // 客户端不参与判定
         }
         boolean hovering = this.isNoGravity()
+                && !this.stickActive && !this.isDandruffSpraying()
                 && !this.isShriekFlying()
                 && !this.homingBack
                 && !this.isActiveMagneticPulling()   // 0.1× 主动吸引起步速度 0.045 < 0.05，别误判成悬空停滞（作者 2026-12-16）
@@ -1235,6 +1283,68 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 「球慢下来之后完全不再积热」。整数化只在显示档位时才做。</p>
      */
     float heat;
+    /** 上一次被加热/传导的时刻（0 热量不散热） */
+    public int lastHeatedTick = -1000;
+    /** 【头皮屑】本趟是否已触发烟幕（含粘附/破碎/静止任一入口） */
+    boolean dandruffTriggered;
+    /** 【头皮屑】喷射状态：服务端写入同步数据，客户端通过 isDandruffSpraying() 读取 */
+    public boolean isDandruffSpraying() {
+        return this.entityData.get(DANDRUFF_SPRAYING);
+    }
+
+    public void setDandruffSpraying(boolean spraying) {
+        this.entityData.set(DANDRUFF_SPRAYING, spraying);
+    }
+    /** 粘附结束就地锚定喷完剩余烟幕；返回是否已进入锚定喷射态 */
+boolean tryAnchorStickSmoke(ServerLevel level, boolean forceBurst) {
+        if (BasaltSmokeManager.shouldLaunchStickSmoke(
+                this.dandruffStickStacks, this.isDandruffSpraying(), this.isPhantomReplay())) {
+            int stacks = this.dandruffStickStacks;
+            this.dandruffStickStacks = 0;
+            BallStickHelper.finishStickForSmokeAnchor(this);
+            Vec3 anchor = this.position();
+            BasaltSmokeManager.SmokeCloud cloud = BasaltSmokeManager.startStickSpray(
+                    level, anchor, this, this.getId(), stacks);
+            this.setDandruffSpraying(true);
+            this.dandruffPendingBurst = forceBurst || this.multishotSide || this.shatterOnSettle;
+            this.dandruffAnchorPos = anchor;
+            this.dandruffSprayEndTick = cloud.sprayEndTick;
+            this.setDeltaMovement(Vec3.ZERO);
+            this.setRolling(false);
+            this.setNoGravity(true);
+            return true;
+        }
+        return false;
+    }
+    long dandruffSprayEndTick;
+    /** 【头皮屑】粘附期间累积的层数（粘附彻底结束后一次性喷满） */
+    int dandruffStickStacks;
+    // ===== 2.0.0.25 空爆球筒 =====
+    private boolean airburstArmed;
+    private boolean airburstSilenced;
+    private int airburstFlightTicks;
+    private int airburstInitialToughness = BallBehavior.NOT_TOUGH;
+    private float airburstLaunchSpeed;
+    private Vec3 airburstStageOrigin;
+    private Vec3 airburstStageDir;
+    private float airburstStageReleaseSpeed;
+    private double airburstStageRadius;
+    private int airburstStageTicks;
+    private int airburstStageExpandTicks;
+    private int airburstStagePauseTicks;
+    int airburstReleaseTick = -1;
+    int airburstVolleyId = 0;
+    private boolean durabilityConsumedThisThrow = false;
+    boolean activeDefenseInterceptor;
+    boolean activeDefenseIntercepted;
+    java.util.UUID activeDefenseTargetId;
+    java.util.UUID activeDefenseProtectedPlayerId;
+    /** \u3010\u5934\u76ae\u5c51\u3011\u55b7\u5c04\u7ed3\u675f\u540e\u662f\u5426\u6b63\u5f0f\u7834\u788e */
+    boolean dandruffPendingBurst;
+    /** \u3010\u5934\u76ae\u5c51\u3011\u55b7\u5c04\u671f\u95f4\u951a\u5b9a\u4f4d\u7f6e */
+    Vec3 dandruffAnchorPos;
+boolean thunderTriggeredAtFull = false;
+boolean hellfireIgnited = false;
 
     /**
      * <b>实体状态球的隐藏血量</b>（作者 2026-12-08）。
@@ -1431,6 +1541,41 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         output.putBoolean("rc_creeper_blast_boosted", this.creeperBlastBoosted);
         // ---- 隐藏血量（作者 2026-12-08：不进 ItemStack，只进实体 NBT，防区块重载回满）----
         output.putInt("HiddenHp", this.hiddenHp);
+        output.putFloat("rc_heat", this.heat);
+        output.putBoolean("rc_airburst_armed", this.airburstArmed);
+        output.putBoolean("rc_airburst_silenced", this.airburstSilenced);
+        output.putBoolean("rc_durability_consumed", this.durabilityConsumedThisThrow);
+        output.putInt("rc_airburst_ticks", this.airburstFlightTicks);
+        output.putInt("rc_airburst_init_tough", this.airburstInitialToughness);
+        output.putFloat("rc_airburst_speed", this.airburstLaunchSpeed);
+        output.putInt("rc_airburst_release_tick", this.airburstReleaseTick);
+        output.putInt("rc_airburst_volley_id", this.airburstVolleyId);
+        output.putBoolean("rc_active_defense_interceptor", this.activeDefenseInterceptor);
+        output.putBoolean("rc_active_defense_intercepted", this.activeDefenseIntercepted);
+        if (this.activeDefenseTargetId != null) {
+            output.putLong("rc_active_defense_target_msb", this.activeDefenseTargetId.getMostSignificantBits());
+            output.putLong("rc_active_defense_target_lsb", this.activeDefenseTargetId.getLeastSignificantBits());
+        }
+        if (this.activeDefenseProtectedPlayerId != null) {
+            output.putLong("rc_active_defense_protected_msb", this.activeDefenseProtectedPlayerId.getMostSignificantBits());
+            output.putLong("rc_active_defense_protected_lsb", this.activeDefenseProtectedPlayerId.getLeastSignificantBits());
+        }
+        output.putBoolean("rc_airburst_staging", this.isAirburstStaging());
+        if (this.airburstStageOrigin != null) {
+            output.putDouble("rc_airburst_origin_x", this.airburstStageOrigin.x);
+            output.putDouble("rc_airburst_origin_y", this.airburstStageOrigin.y);
+            output.putDouble("rc_airburst_origin_z", this.airburstStageOrigin.z);
+        }
+        if (this.airburstStageDir != null) {
+            output.putDouble("rc_airburst_dir_x", this.airburstStageDir.x);
+            output.putDouble("rc_airburst_dir_y", this.airburstStageDir.y);
+            output.putDouble("rc_airburst_dir_z", this.airburstStageDir.z);
+        }
+        output.putFloat("rc_airburst_stage_speed", this.airburstStageReleaseSpeed);
+        output.putDouble("rc_airburst_stage_radius", this.airburstStageRadius);
+        output.putInt("rc_airburst_stage_ticks", this.airburstStageTicks);
+        output.putInt("rc_airburst_stage_expand", this.airburstStageExpandTicks);
+        output.putInt("rc_airburst_stage_pause", this.airburstStagePauseTicks);
     }
 
     /** 读回 {@link #addAdditionalSaveData} 写下的那些状态（缺字段时用安全默认值） */
@@ -1450,6 +1595,56 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.goldLureUntilTick = input.getLongOr("rc_gold_lure_until", 0L);
         this.creeperBlastBoosted = input.getBooleanOr("rc_creeper_blast_boosted", false);
         this.hiddenHp = input.getIntOr("HiddenHp", -1);   // -1 = 没存过，交给懒初始化
+        this.airburstArmed = input.getBooleanOr("rc_airburst_armed", false);
+        this.airburstSilenced = input.getBooleanOr("rc_airburst_silenced", false);
+        this.durabilityConsumedThisThrow = input.getBooleanOr("rc_durability_consumed", false);
+        this.airburstFlightTicks = input.getIntOr("rc_airburst_ticks", 0);
+        this.airburstInitialToughness = input.getIntOr("rc_airburst_init_tough", BallBehavior.NOT_TOUGH);
+        this.airburstLaunchSpeed = input.getFloatOr("rc_airburst_speed", 0.0F);
+        this.airburstReleaseTick = input.getIntOr("rc_airburst_release_tick", -1);
+        this.airburstVolleyId = input.getIntOr("rc_airburst_volley_id", 0);
+        this.activeDefenseInterceptor = input.getBooleanOr("rc_active_defense_interceptor", false);
+        this.activeDefenseIntercepted = input.getBooleanOr("rc_active_defense_intercepted", false);
+        long targetMsb = input.getLongOr("rc_active_defense_target_msb", 0L);
+        long targetLsb = input.getLongOr("rc_active_defense_target_lsb", 0L);
+        this.activeDefenseTargetId = (targetMsb == 0L && targetLsb == 0L) ? null : new java.util.UUID(targetMsb, targetLsb);
+        long protectedMsb = input.getLongOr("rc_active_defense_protected_msb", 0L);
+        long protectedLsb = input.getLongOr("rc_active_defense_protected_lsb", 0L);
+        this.activeDefenseProtectedPlayerId = (protectedMsb == 0L && protectedLsb == 0L) ? null : new java.util.UUID(protectedMsb, protectedLsb);
+        boolean stageStaging = input.getBooleanOr("rc_airburst_staging", false);
+        double originX = input.getDoubleOr("rc_airburst_origin_x", Double.NaN);
+        double originY = input.getDoubleOr("rc_airburst_origin_y", Double.NaN);
+        double originZ = input.getDoubleOr("rc_airburst_origin_z", Double.NaN);
+        double dirX = input.getDoubleOr("rc_airburst_dir_x", Double.NaN);
+        double dirY = input.getDoubleOr("rc_airburst_dir_y", Double.NaN);
+        double dirZ = input.getDoubleOr("rc_airburst_dir_z", Double.NaN);
+        float stageSpeed = input.getFloatOr("rc_airburst_stage_speed", 0.0F);
+        double stageRadius = input.getDoubleOr("rc_airburst_stage_radius", 0.0D);
+        int stageTicks = input.getIntOr("rc_airburst_stage_ticks", 0);
+        int stageExpand = input.getIntOr("rc_airburst_stage_expand", 1);
+        int stagePause = input.getIntOr("rc_airburst_stage_pause", 0);
+        if (stageStaging && (Double.isNaN(originX) || Double.isNaN(originY) || Double.isNaN(originZ)
+                || Double.isNaN(dirX) || Double.isNaN(dirY) || Double.isNaN(dirZ))) {
+            this.setAirburstStaging(false);
+            this.airburstStageOrigin = null;
+            this.airburstStageDir = null;
+            this.noPhysics = false;
+            this.setNoGravity(false);
+        } else {
+            this.setAirburstStaging(stageStaging);
+            if (stageStaging) {
+                this.airburstStageOrigin = new Vec3(originX, originY, originZ);
+                this.airburstStageDir = new Vec3(dirX, dirY, dirZ);
+                this.airburstStageReleaseSpeed = stageSpeed;
+                this.airburstStageRadius = Math.max(0.0D, stageRadius);
+                this.airburstStageTicks = stageTicks;
+                this.airburstStageExpandTicks = Math.max(1, stageExpand);
+                this.airburstStagePauseTicks = Math.max(0, stagePause);
+            }
+        }
+        this.heat = Math.max(0.0F, input.getFloatOr("rc_heat", this.heat));
+        this.heat = Math.min(this.maxHeat(), BallHeatHelper.hellfireInitialHeat(
+                this.profile().hasHellfire(), this.profile().hellfireThreshold(), this.heat));
     }
 
     /** <b>这颗球当前的热量</b> —— 只读，给 Jade 显示进度条用（作者 2026-12-08） */
@@ -1540,6 +1735,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     /** 出手时把力度倍率乘进初速度（射程与初速平方成正比，故用开方换算） */
     @Override
     public void shoot(double x, double y, double z, float velocity, float inaccuracy) {
+        this.resetThrowTraitFlags();
         super.shoot(x, y, z, velocity * this.launchMultiplier, inaccuracy);
         // 记下「出手速度」—— 命中伤害要按「击中速度 / 出手速度」算（作者 2026-10-07 指定）。
         //
@@ -1596,6 +1792,126 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.entityData.set(TOUGHNESS, toughness);
     }
 
+    /** 空爆球筒标记：记录出膛初始耐久与分身子弹发射初速 */
+    public void armAirburst(int initialToughness, float launchSpeed) {
+        this.airburstArmed = true;
+        this.airburstSilenced = false;
+        this.airburstFlightTicks = 0;
+        this.airburstInitialToughness = initialToughness;
+        this.airburstLaunchSpeed = launchSpeed;
+    }
+
+    public void configureActiveDefenseInterceptor(java.util.UUID targetId, java.util.UUID protectedPlayerId) {
+        this.activeDefenseInterceptor = true;
+        this.activeDefenseIntercepted = false;
+        this.activeDefenseTargetId = targetId;
+        this.activeDefenseProtectedPlayerId = protectedPlayerId;
+    }
+
+    public boolean isActiveDefenseInterceptor() {
+        return this.activeDefenseInterceptor;
+    }
+
+    public boolean isActiveDefenseIntercepted() {
+        return this.activeDefenseIntercepted;
+    }
+
+    public void setActiveDefenseIntercepted(boolean intercepted) {
+        this.activeDefenseIntercepted = intercepted;
+    }
+
+    public java.util.UUID getActiveDefenseTargetId() {
+        return this.activeDefenseTargetId;
+    }
+
+    public java.util.UUID getActiveDefenseProtectedPlayerId() {
+        return this.activeDefenseProtectedPlayerId;
+    }
+
+    public boolean isAirburstStaging() {
+        return this.entityData.get(DATA_AIRBURST_STAGING);
+    }
+
+    private void setAirburstStaging(boolean staging) {
+        this.entityData.set(DATA_AIRBURST_STAGING, staging);
+    }
+
+    /** 空爆子球三阶段：沉默匀速展开 → 顶点停顿 → 解除沉默原速齐射 */
+    public void startAirburstStaging(
+            Vec3 origin, Vec3 dir, float releaseSpeed, double circumradius, int expandTicks, int pauseTicks) {
+        Vec3 unitDir = dir.lengthSqr() > 1.0E-9D ? dir.normalize() : new Vec3(0.0D, 1.0D, 0.0D);
+        int exp = Math.max(1, expandTicks);
+        this.airburstStageOrigin = origin;
+        this.airburstStageDir = unitDir;
+        this.airburstStageReleaseSpeed = releaseSpeed;
+        this.airburstStageRadius = Math.max(0.0D, circumradius);
+        this.airburstStageTicks = 0;
+        this.airburstStageExpandTicks = exp;
+        this.airburstStagePauseTicks = Math.max(0, pauseTicks);
+        this.setAirburstStaging(true);
+        this.noPhysics = true;
+        this.setNoGravity(true);
+        this.setGlowingTag(true);
+        this.xo = origin.x;
+        this.yo = origin.y;
+        this.zo = origin.z;
+        this.setPos(origin.x, origin.y, origin.z);
+        this.setDeltaMovement(unitDir.scale(this.airburstStageRadius / exp));
+        this.needsSync = true;
+    }
+
+    private void triggerAirburst(ServerLevel level) {
+        this.airburstArmed = false;
+        this.airburstSilenced = true;
+        Vec3 burstOrigin = this.position();
+        double circumradius = BallTubeLogic.dodecahedronCircumradius(Config.airburstDodecahedronEdgeLength());
+        int expandTicks = Config.airburstExpandTicks();
+        int pauseTicks = Config.airburstPauseTicks();
+        BallTubeLogic.AirburstPlan plan = BallTubeLogic.computeAirburstPlan(
+                this.getToughness(), Config.airburstToughnessCost());
+        java.util.Random rng = new java.util.Random(this.random.nextLong());
+        List<Vec3> dirs = BallTubeLogic.pickAirburstDirections(plan.projectileCount(), rng);
+        ItemStack templateStack = this.getItem().copyWithCount(1);
+        Entity ownerEntity = this.getOwner();
+        LivingEntity owner = ownerEntity instanceof LivingEntity living ? living : null;
+        for (Vec3 dir : dirs) {
+            BallProjectile child = new BallProjectile(level, owner, templateStack);
+            child.airburstVolleyId = this.getId();
+            child.setMultishotSide(true);
+            child.setToughness(this.airburstInitialToughness);
+            child.setDamage(this.getDamage());
+            child.setWeight(this.getWeight());
+            child.setBounce(this.getBounce());
+            child.setLaunchMultiplier(this.launchMultiplier);
+            child.setPierceLevel(this.getPierceLevel());
+            child.setFromCrossbow(this.isFromCrossbow());
+            Vec3 probeEnd = burstOrigin.add(dir.scale(circumradius + BallTubeLogic.AIRBURST_WALL_MARGIN));
+            net.minecraft.world.phys.BlockHitResult probeHit = level.clip(new net.minecraft.world.level.ClipContext(
+                    burstOrigin, probeEnd, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    net.minecraft.world.phys.shapes.CollisionContext.empty()));
+            boolean hitWall = probeHit.getType() != net.minecraft.world.phys.HitResult.Type.MISS;
+            double hitDist = hitWall ? burstOrigin.distanceTo(probeHit.getLocation()) : circumradius;
+            double safeRadius = BallTubeLogic.clampedAirburstRadius(
+                    circumradius, hitWall, hitDist, BallTubeLogic.AIRBURST_WALL_MARGIN);
+            child.startAirburstStaging(burstOrigin, dir, this.airburstLaunchSpeed, safeRadius, expandTicks, pauseTicks);
+            level.addFreshEntity(child);
+        }
+        level.playSound(null, this.getX(), this.getY(), this.getZ(),
+                ModSounds.BALL_AIRBURST.get(), SoundSource.PLAYERS,
+                1.0F, 0.95F + this.random.nextFloat() * 0.1F);
+        if (plan.destroyParent()) {
+            this.discard();
+        } else {
+            this.setToughness(plan.remainingParentToughness());
+        this.durabilityConsumedThisThrow = true;
+            this.setDeltaMovement(Vec3.ZERO);
+            this.homingBack = false;
+            this.noPhysics = false;
+            this.setNoGravity(false);
+        }
+    }
+
     public boolean isTough() {
         return this.getToughness() != BallBehavior.NOT_TOUGH;
     }
@@ -1630,6 +1946,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 照明 / 熔融 / 引雷 / 滚雪球）全部停摆。</p>
      */
     protected boolean canEnterSettledState() {
+        if (this.isAirburstStaging()) {
+            return false;
+        }
+        if (this.wisdomOrbitTargetId != null || this.getWisdomOrbitTargetEntityId() >= 0) {
+            return false;
+        }
         return true;
     }
 
@@ -1658,6 +1980,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 【一杆清台】一旦进入静止态，「落地前」这一趟就结束了（作者 2026-12-05 指定）。
         if (settled) {
             this.wisdomLockedTargetId = null;
+            this.clearWisdomOrbitState();
             this.wisdomLockedTicks = 0;
             this.wisdomLockedBlockedTicks = 0;
             this.airborneBounceEntityHits = 0;
@@ -2008,7 +2331,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 返回 1.0 就是「完全不衰减」，和下面滚动/静止用的是同一个手法。
         // 为什么只改这一处就够：26.2 的原版 Entity 没有单独的「水中阻力」钩子
         // （fluidInteraction 那条是「被流体推动」，不是减速），在水里走的同样是 getAirDrag()。
-        if (this.tidalSurgeActive) {
+        if (this.isAirburstStaging()) {
+            return 1.0F;
+        }
+        if (this.tidalSurgeActive || this.isWisdomOrbiting()) {
             return 1.0F;
         }
         return (this.isRolling() || this.isSettled()) ? 1.0F : super.getAirDrag();
@@ -2056,6 +2382,21 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         builder.define(TIDAL_SURGE, false);
         builder.define(FIRED_TRAITS, 0);
         builder.define(PHANTOM_REPLAY, false);
+        builder.define(DANDRUFF_SPRAYING, false);
+        builder.define(DATA_WISDOM_ORBIT_TARGET_ID, -1);
+        builder.define(DATA_AIRBURST_STAGING, false);
+    }
+
+        int getWisdomOrbitTargetEntityId() {
+        return this.entityData.get(DATA_WISDOM_ORBIT_TARGET_ID);
+    }
+
+    void setWisdomOrbitTargetEntityId(int id) {
+        this.entityData.set(DATA_WISDOM_ORBIT_TARGET_ID, id);
+    }
+
+    boolean isWisdomOrbiting() {
+        return this.wisdomOrbitTargetId != null || this.getWisdomOrbitTargetEntityId() >= 0;
     }
 
     @Override
@@ -2071,15 +2412,49 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 见 {@link #onHitEntity}。原版 {@code Projectile} 自带的那套
      * 「离开投掷者之后才可命中」逻辑保持不动。</p>
      */
-    private void markEntityHitCooldown(Entity target) {
+    void markEntityHitCooldown(Entity target) {
         if (target != null) {
             this.lastHitEntityId = target.getId();
             this.lastHitEntityUntilTick = this.tickCount + ENTITY_REHIT_COOLDOWN_TICKS;
         }
     }
 
+    void clearEntityRehitCooldown(Entity target) {
+        if (target != null && this.lastHitEntityId == target.getId()) {
+            this.lastHitEntityId = -1;
+            this.lastHitEntityUntilTick = -1;
+        }
+    }
+    boolean isPiercingIgnored(Entity target) {
+        return target != null && this.piercingIgnoreEntityIds != null
+                && this.piercingIgnoreEntityIds.contains(target.getId());
+    }
+
+    /** 【智慧】锁敌/制导统一可命中门控：绝不锁定或持续制导任何 canHitEntity 返回 false 的实体 */
+    boolean canWisdomHitTarget(Entity target) {
+        if (target == null || this.isPiercingIgnored(target)) {
+            return false;
+        }
+        return this.canHitEntity(target);
+    }
+
     @Override
     protected boolean canHitEntity(Entity target) {
+        if (this.isAirburstStaging()) {
+            return false;
+        }
+        if (target instanceof BallPhysicsCore otherStaging && otherStaging.isAirburstStaging()) {
+            return false;
+        }
+        if (this.airburstSilenced) {
+            return false;
+        }
+        if (target instanceof BallPhysicsCore otherSilenced && otherSilenced.airburstSilenced) {
+            return false;
+        }
+        if (BallWisdomHelper.shouldIgnoreOrbitCenterCollision(this, target)) {
+            return false;
+        }
         if (target instanceof LivingEntity protectedTarget
                 && this.level() instanceof net.minecraft.server.level.ServerLevel guardLevel
                 && !com.mcmodworkspace.rotationcraft.ServerProtectionGuard.canHarmOrAffectLiving(
@@ -2089,6 +2464,23 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 作者 2026-12-16：出手前 2 刻只豁免与发射者自己碰撞，不豁免其他目标
         if (ProjectileDamageLogic.spawnGraceBlocksHit(this.tickCount, target == this.getOwner())) {
             return false;
+        }
+        if (target instanceof BallPhysicsCore otherBall) {
+            if (this.isWisdomOrbiting() || otherBall.isWisdomOrbiting()) {
+                return false;
+            }
+            if (otherBall.isDandruffSpraying() || otherBall.isStickActive()) {
+                return false;
+            }
+            boolean sameOwner = this.getOwner() != null && this.getOwner() == otherBall.getOwner();
+            boolean sameAirburstBatch = this.airburstVolleyId != 0 && this.airburstVolleyId == otherBall.airburstVolleyId;
+            boolean keepInterceptor = this.activeDefenseInterceptor || otherBall.activeDefenseInterceptor;
+            int selfAge = ProjectileDamageLogic.effectiveVolleyAge(this.tickCount, this.airburstReleaseTick);
+            int otherAge = ProjectileDamageLogic.effectiveVolleyAge(otherBall.tickCount, otherBall.airburstReleaseTick);
+            if (!keepInterceptor
+                    && ProjectileDamageLogic.sameVolleyGraceBlocksHit(selfAge, otherAge, sameOwner || sameAirburstBatch)) {
+                return false;
+            }
         }
         if (this.isSettled() && !this.homingBack) {
             return false;
@@ -2358,9 +2750,115 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             this.tickCount++;
             return;
         }
+        if (this.isAirburstStaging()) {
+            if (this.level().isClientSide()) {
+                this.setGlowingTag(true);
+                this.noPhysics = true;
+                if (!this.isNoGravity()) {
+                    this.setNoGravity(true);
+                }
+                this.xo = this.getX();
+                this.yo = this.getY();
+                this.zo = this.getZ();
+                Vec3 vel = this.getDeltaMovement();
+                if (vel.lengthSqr() > 1.0E-9D) {
+                    this.setPos(this.getX() + vel.x, this.getY() + vel.y, this.getZ() + vel.z);
+                }
+                this.tickCount++;
+                return;
+            }
+            if (this.airburstStageOrigin == null || this.airburstStageDir == null) {
+                this.setAirburstStaging(false);
+                this.airburstReleaseTick = this.tickCount;
+                this.noPhysics = false;
+                this.setNoGravity(false);
+            } else {
+                this.airburstStageTicks++;
+                BallTubeLogic.AirburstStageStep step = BallTubeLogic.computeAirburstStageStep(
+                        this.airburstStageOrigin, this.airburstStageDir, this.airburstStageRadius,
+                        this.airburstStageTicks, this.airburstStageExpandTicks, this.airburstStagePauseTicks);
+                if (step.phase() != BallTubeLogic.AirburstStagePhase.RELEASE) {
+                    this.setGlowingTag(true);
+                    this.noPhysics = true;
+                    if (!this.isNoGravity()) {
+                        this.setNoGravity(true);
+                    }
+                    this.xo = this.getX();
+                    this.yo = this.getY();
+                    this.zo = this.getZ();
+                    this.setPos(step.position().x, step.position().y, step.position().z);
+                    this.setDeltaMovement(step.velocity());
+                    this.needsSync = true;
+                    this.tickCount++;
+                    return;
+                }
+                Vec3 releaseDir = this.airburstStageDir;
+                float releaseSpeed = this.airburstStageReleaseSpeed;
+                Vec3 releasePos = step.position();
+                net.minecraft.world.entity.EntityDimensions stageDims = this.getDimensions(this.getPose());
+                if (!this.level().noCollision(this, stageDims.makeBoundingBox(releasePos.x, releasePos.y, releasePos.z))) {
+                    Vec3 fallbackPos = releasePos;
+                    boolean foundSafe = false;
+                    for (int i = 0; i < 4; i++) {
+                        fallbackPos = fallbackPos.add(releaseDir.scale(-0.35D));
+                        if (this.level().noCollision(this, stageDims.makeBoundingBox(fallbackPos.x, fallbackPos.y, fallbackPos.z))) {
+                            releasePos = fallbackPos;
+                            foundSafe = true;
+                            break;
+                        }
+                    }
+                    if (!foundSafe) {
+                        releasePos = this.airburstStageOrigin;
+                    }
+                }
+                this.setPos(releasePos.x, releasePos.y, releasePos.z);
+                this.setAirburstStaging(false);
+                this.airburstReleaseTick = this.tickCount;
+                this.noPhysics = false;
+                this.setNoGravity(false);
+                this.airburstStageOrigin = null;
+                this.airburstStageDir = null;
+                this.shoot(releaseDir.x, releaseDir.y, releaseDir.z, releaseSpeed, 0.0F);
+                this.needsSync = true;
+            }
+        }
         // 隐藏血量的受击冷却（作者 2026-12-08）—— 这里只管递减，真正的判定在 hurtServer 里
         if (this.hiddenHpHurtCooldown > 0) {
             this.hiddenHpHurtCooldown--;
+        }
+        // ===== 【头皮屑】喷射期间锚定物理（置于常规 super.tick 之前）=====
+        if (this.isDandruffSpraying()) {
+            if (this.dandruffAnchorPos != null) {
+                this.setPos(this.dandruffAnchorPos);
+            }
+            this.setDeltaMovement(Vec3.ZERO);
+            if (this.level() instanceof ServerLevel dandruffLevel) {
+                BasaltSmokeManager.SprayAction action = BasaltSmokeManager.sprayAction(
+                        true, this.dandruffPendingBurst, dandruffLevel.getGameTime(), this.dandruffSprayEndTick);
+                if (action == BasaltSmokeManager.SprayAction.HOLD) {
+                    this.tickCount++;
+                    if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_FLUORESCENCE)
+                            && this.traitFired(TRAIT_FLUORESCENCE)) {
+                        BallLightManager.tickFluorescence(this, dandruffLevel);
+                    }
+                    return;
+                }
+                this.setDandruffSpraying(false);
+                this.dandruffAnchorPos = null;
+        this.dandruffStickStacks = 0;
+                this.setNoGravity(false);
+                if (action == BasaltSmokeManager.SprayAction.BURST) {
+                    this.dandruffPendingBurst = false;
+                    this.burst();
+                    return;
+                }
+                this.dandruffPendingBurst = false;
+                if (BasaltSmokeManager.shouldDetachAfterSpray(false, this.stickSilenced)) {                     BallStickHelper.applyStickDetachImpulse(this);                     return;                 }
+                this.enterSettledState(null);
+                return;
+            }
+            this.tickCount++;
+            return;
         }
         // ===== 【粘附】吸附期驱动（作者 2026-12-05）=====
         //
@@ -2371,10 +2869,43 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             this.stickTick();
             return;
         }
+        // ===== 【空爆】引信与近炸检测 =====
+        if (this.level() instanceof ServerLevel airburstLevel
+                && this.airburstArmed && !this.airburstSilenced
+                && !this.homingBack && !this.shriekDone
+                && !this.isRemoved() && !this.isSettled()
+                && !this.isStickActive() && !this.isDandruffSpraying()) {
+            this.airburstFlightTicks++;
+            boolean shouldTrigger = this.airburstFlightTicks >= Config.airburstFuseTicks();
+            if (!shouldTrigger) {
+                double radius = Config.airburstProximityRadius();
+                net.minecraft.world.phys.AABB scanBox = this.getBoundingBox().inflate(radius);
+                for (LivingEntity target : airburstLevel.getEntitiesOfClass(LivingEntity.class, scanBox)) {
+                    if (!target.isAlive() || target == this.getOwner()) {
+                        continue;
+                    }
+                    if (target instanceof Player playerTarget && playerTarget.isSpectator()) {
+                        continue;
+                    }
+                    if (this.getBoundingBox().distanceToSqr(target.getBoundingBox()) <= radius * radius) {
+                        shouldTrigger = true;
+                        break;
+                    }
+                }
+            }
+            if (shouldTrigger) {
+                this.triggerAirburst(airburstLevel);
+                if (this.isRemoved()) {
+                    return;
+                }
+            }
+        }
         // 作者 2026-10-18：世界里的球实体一直带「发光」轮廓（无限时长）。
         // 用 setGlowingTag 而不是 GLOWING 药水效果 —— 药水有持续时间要每 tick 续期，
         // 而发光标记是实体上的布尔状态，设置一次就是永久的。
         this.setGlowingTag(true);
+
+        this.tickNetherTraitFx();
 
         ballTickPre();
         // 若刚才的尖啸触发了【粘附】把球吸住，本刻到此为止（作者 2026-12-09 热修）——
@@ -2395,7 +2926,10 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    **那个判断是错的** —— 回归本来就靠 `noPhysics = true` + 正常 `super.tick()`
         //    一直飞得很顺（这段代码从空气动力球那一版起就是这样），
         //    绕过父类反而把手感改坏了。已经撤掉，恢复成直接 super.tick()。
-        super.tick();
+super.tick();
+        if (BasaltSmokeManager.shouldSkipPostTick(this.stickActive, this.isDandruffSpraying(), this.isRemoved())) {
+            return;
+        }
         ballTickPost();
 
         // ⚠️ **主 tick 也要补一次「这一步的位移」判定**（作者 2026-10-17 报「路径上的音波消失了」）。
@@ -2417,10 +2951,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             int steps = this.shriekExtraSteps;
             this.shriekExtraSteps = 0;   // 只在起飞那一 tick 用一次，之后恢复普通飞行
             for (int i = 0; i < steps; i++) {
-                if (this.isRemoved() || this.isSettled()) {
+                if (this.isRemoved() || this.isSettled() || this.stickActive || this.isDandruffSpraying()) {
                     break;
                 }
                 super.tick();
+                if (BasaltSmokeManager.shouldSkipPostTick(this.stickActive, this.isDandruffSpraying(), this.isRemoved())) {
+                    break;
+                }
                 ballTickPost();
                 shriekFlightStep();
             }
@@ -2469,10 +3006,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    锤头蓄力时位置每 tick 由公式算出再 setPos，等于不停瞬移，
         //    尖啸的轨迹射线会每刻重算一遍 ⇒ 特效刷屏 + 落点反复生成掉落物。
         //    球永远返回 true，行为一个字不变。
-        if (this.shriekAllowed() && this.traitFired(TRAIT_SHRIEK)
+        if (this.shriekAllowed() && !this.airburstSilenced && this.traitFired(TRAIT_SHRIEK)
                 && this.level() instanceof ServerLevel shriekLevel) {
             if (!this.shriekFired) {
                 this.shriekFired = true;
+                this.lastShriekTriggerTick = shriekLevel.getGameTime();
                 this.shriekWaveFrames = BallExtraTraits.shriek(this, shriekLevel,
                         this.traitFired(TRAIT_PIERCE));
                 // ⚠️⚠️ **无条件**置位（作者 2026-12-09 热修）——
@@ -2482,6 +3020,13 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 //    shriekPathActive() 恒真 ⇒ 每刻重复尖啸，且 effectiveSpeed() 一直卡在 256
                 //    造成粘附期间异常增伤。
                 this.shriekDone = true;
+                this.wisdomLockedTargetId = null;
+                this.wisdomLockedTicks = 0;
+                this.wisdomLockedBlockedTicks = 0;
+                if (this.airburstArmed && !this.airburstSilenced
+                        && !this.isRemoved() && !this.stickActive) {
+                    this.triggerAirburst(shriekLevel);
+                }
             } else if (this.shriekWaveFrames > 0) {
                 BallExtraTraits.shriekWaves(this, shriekLevel, this.shriekWaveFrames--);
             }
@@ -2562,7 +3107,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 于是永远等不到落定、也就永远不启动回归，看起来就是「最后几发没回来」。
         //
         // 判据是 returnToOwner（= 武器带空气动力球附魔），普通球不参与，不浪费加载。
-        if (this.returnToOwner && this.level() instanceof ServerLevel ticketLevel) {
+        if (this.returnToOwner && !this.multishotSide && this.level() instanceof ServerLevel ticketLevel) {
             Entity ticketOwner = this.getOwner();
             boolean ownerValid = ticketOwner instanceof LivingEntity ticketLiving
                     && ticketLiving.isAlive() && ticketLiving.level() == this.level();
@@ -2580,6 +3125,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** tick 的后半段：回归补位、落定、磁吸、粒子等 */
     private void ballTickPost() {
+        if (BasaltSmokeManager.shouldSkipPostTick(this.stickActive, this.isDandruffSpraying(), this.isRemoved())) {
+            return;
+        }
         Vec3 tickStartPos = this.tickTickStartPos;
         Vec3 tickStartVel = this.tickTickStartVel;
 
@@ -2646,16 +3194,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // 那一次锁定几乎不改变弹道，之后再也不会拐弯 —— 表现就是「智慧不生效」。
         // 改成周期性重锁：持续跟踪目标，直到球失效。
         if (this.profile().wisdom() > 0) {
-            // 首次初始化剩余次数
-            if (this.wisdomUsesLeft < 0) {
-                this.wisdomUsesLeft = this.profile().wisdom();
-                // ⚠️ 这里**必须写 false，不能记当时的 isNoGravity()**（作者 2026-10-16 报的悬空球成因之一）：
-                //    `ballTickPre()` 里先跑了 `tickTidalSurge()`，带【潮涌】的球那一刻**已经**是无重力了，
-                //    于是「最初的重力状态」被记成 true ⇒ 之后每刻 `setNoGravity(true)` 还原回来，
-                //    出水以后仍然无重力 ⇒ 永久悬空。
-                //    球出厂时本来就是受重力的，这里直接以 false 为基准最稳。
-                this.wisdomGravityBefore = false;
-            }
+            this.ensureWisdomUsesInitialized();
             // 【智慧x】的三段式重力（作者 2026-10-09 修正）：
             //   第一次命中**之前** —— 照常受重力（正常弹道，扔出去该抛就该抛）
             //   命中一次之后、次数未耗尽 —— **无视重力**，锁定目标追过去
@@ -2669,11 +3208,15 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             if (this.wisdomHitGrace > 0) {
                 this.wisdomHitGrace--;
             }
-            if (!this.isSettled() && this.wisdomLockedTargetId != null
+            if (!this.isSettled() && this.wisdomOrbitTargetId != null
+                    && this.level() instanceof ServerLevel wisdomOrbitLevel) {
+                BallWisdomHelper.tickOrbit(this, wisdomOrbitLevel);
+            } else if (!this.isSettled() && this.wisdomLockedTargetId != null
                     && this.level() instanceof ServerLevel wisdomSteerLevel) {
                 BallWisdomHelper.steerLockedTarget(this, wisdomSteerLevel);
             }
-            if (!this.isSettled() && this.wisdomUsesLeft > 0 && this.wisdomLockedTargetId == null) {
+            if (!this.isSettled() && this.wisdomUsesLeft > 0 && this.wisdomLockedTargetId == null
+                    && this.wisdomOrbitTargetId == null) {
                 if (this.wisdomRelockCooldown-- <= 0) {
                     int interval = BallWisdomHelper.effectiveRelockInterval(
                             this.getDeltaMovement().length(), Config.wisdomRelockInterval(), Config.wisdomRadius());
@@ -2699,7 +3242,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             }
             //    只判「命中过至少一次」的话无重力追踪开不起来 —— 所以把「正锁着发光目标」也算进去。
             //    仍受下面 WISDOM_GLOW_CHASE_MAX_TICKS（400 刻）硬上限约束，不会无限悬空。
-            boolean hasActiveLock = this.wisdomLockedTargetId != null;
+            boolean hasActiveLock = this.wisdomLockedTargetId != null || this.wisdomOrbitTargetId != null;
             boolean glowChasing = this.wisdomTargetGlowing
             && this.wisdomGlowChaseTicks < Config.wisdomGlowChaseMaxTicks();
             if (this.wisdomTargetGlowing) {
@@ -2741,6 +3284,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         //    会把它直接挡回去，挂在后面的照明逻辑永远执行不到。
         //    这两个词条与「坚固与否」无关，本来就该放在早退之前。
         if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE)
+                && !this.isSettled()
                 && this.level() instanceof ServerLevel illuminateLevel) {
             // 【照明】本趟是否生效 —— 由 rollTraitsOnce() 在第一个 tick 掷定
             if (this.traitFired(TRAIT_ILLUMINATE)) {
@@ -2753,6 +3297,11 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             if (this.traitFired(TRAIT_LENS)) {
                 BallLens.tick(lensLevel, this.position());
             }
+        }
+        if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_FLUORESCENCE)
+                && this.level() instanceof ServerLevel fluorescenceLevel
+                && this.traitFired(TRAIT_FLUORESCENCE)) {
+            BallLightManager.tickFluorescence(this, fluorescenceLevel);
         }
         // 【照明】的飞行拖尾：红色粒子，每颗滞留约 1 秒（不坚固的雪球也有）
         this.redstoneTrailTick();
@@ -2773,8 +3322,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // ⚠️ **静止的球也必须参与**（作者 2026-10-09 明确）：停在地上的球正是需要
         //    被别的球撞动的那个 —— 曾经试过「静止就跳过」，结果是
         //    「停着的球怎么撞都不动」。这条不能按静止裁剪，只能靠间隔限流。
-        if (this.level().getGameTime() + this.getId() != 0L
-                && (this.level().getGameTime() + this.getId()) % BALL_COLLIDE_INTERVAL == 0L) {
+        boolean forceCollide = (this.activeDefenseInterceptor && !this.activeDefenseIntercepted)
+                || this.getDeltaMovement().lengthSqr() > 4.0D;
+        if (!this.isWisdomOrbiting()
+                && (forceCollide
+                        || (this.level().getGameTime() + this.getId() != 0L
+                                && (this.level().getGameTime() + this.getId()) % BALL_COLLIDE_INTERVAL == 0L))) {
             this.collideBallsTick();   // 球特有的钩子（锤头不是球，不参与）
         }
         // 「磁吸」拆两档（作者 2026-12-16）：
@@ -2948,14 +3501,23 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      *
      * <p>隔刻撒即可 —— 逐刻撒会连成一条实心红线，反而看不出是拖尾。</p>
      */
+    /** 拖尾颜色：带【荧光】的球/组合球为明黄色系，其余保持红石红色系（纯逻辑在 BallIlluminate） */
+    public static int illuminateTrailColor(boolean hasFluorescence, int tint) {
+        return BallIlluminate.illuminateTrailColor(hasFluorescence, tint);
+    }
+
     private void redstoneTrailTick() {
         if (!(this.level() instanceof ServerLevel level)) {
+            return;
+        }
+        if (this.isSettled()) {
             return;
         }
         if (!this.profile().hasFlag(BallBehavior.BallProfile.FLAG_ILLUMINATE)) {
             return;   // 只有雪球-红石有拖尾
         }
-        if (this.tickCount % 2 != 0) {
+        int trailInterval = this.isMultishotSide() ? 6 : 2;
+        if (this.tickCount % trailInterval != 0) {
             return;
         }
 
@@ -2967,11 +3529,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 : Vec3.ZERO;
 
         int tint = random.nextInt(3);
-        int color = switch (tint) {
-            case 0 -> 0xFF2020;
-            case 1 -> 0xFF4020;
-            default -> 0xE01010;
-        };
+        int color = illuminateTrailColor(
+                this.profile().hasFlag(BallBehavior.BallProfile.FLAG_FLUORESCENCE), tint);
         level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(color, 1.0F),
                 this.getX() + back.x + (random.nextDouble() - 0.5D) * 0.15D,
                 this.getY() + 0.1D + back.y + (random.nextDouble() - 0.5D) * 0.15D,
@@ -3145,12 +3704,59 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     }
 
     /** 统一落定入口（作者 2026-12-17）：精确贴到支撑面顶面 + 速度归零 + 退出滚动 + 进入静止态 */
+    boolean ensureMinimumThrowDurabilityCost() {
+        if (this.level().isClientSide()) {
+            return false;
+        }
+        if (!ProjectileDamageLogic.shouldApplyMinimumThrowCost(
+                this.getToughness(),
+                this.durabilityConsumedThisThrow,
+                this.airburstSilenced,
+                this.phantomOwned,
+                this instanceof FlailHeadEntity)) {
+            return false;
+        }
+        this.consumeDurability("投掷保底", 1);
+        return this.isRemoved();
+    }
     private void enterSettledState(@Nullable Double supportTopY) {
+        if (this.stickActive) {
+            return;
+        }
         if (supportTopY != null) {
             this.setPos(this.getX(), supportTopY + BallGroundLogic.GROUND_CLEARANCE, this.getZ());
         }
+        if (this.isDandruffSpraying() && this.level() instanceof ServerLevel dandruffLevel
+                && dandruffLevel.getGameTime() < this.dandruffSprayEndTick) {
+            if (this.dandruffAnchorPos != null) {
+                this.setPos(this.dandruffAnchorPos);
+            }
+            this.setDeltaMovement(Vec3.ZERO);
+            this.setRolling(false);
+            return;
+        }
+        this.setDandruffSpraying(false);
+        BallBehavior.BallProfile dandruffProfile = this.profile();
+        if (BasaltSmokeManager.shouldStartDandruffSpray(this.dandruffTriggered,
+                dandruffProfile.hasFlag(BallBehavior.BallProfile.FLAG_DANDRUFF),
+                this.traitFired(TRAIT_DANDRUFF), this.stickSilenced)
+                && this.level() instanceof ServerLevel smokeLevel) {
+            this.dandruffTriggered = true;
+            this.setDandruffSpraying(true);
+            this.dandruffPendingBurst = false;
+            this.dandruffAnchorPos = this.position();
+            this.dandruffSprayEndTick = smokeLevel.getGameTime() + Config.basaltSmokeSprayTicks();
+            this.setDeltaMovement(Vec3.ZERO);
+            this.setRolling(false);
+            this.setNoGravity(true);
+            BasaltSmokeManager.startSpray(smokeLevel, this.position(), this, this.getId());
+            return;
+        }
         this.setDeltaMovement(Vec3.ZERO);
         this.setRolling(false);
+        if (this.ensureMinimumThrowDurabilityCost()) {
+            return;
+        }
         this.setSettled(true);
         this.settledTicks = 0;
     }
@@ -3167,6 +3773,12 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 已经在分离的两球不重复处理，所以同一次接触只会处理一次。</p>
      */
     protected void collideWithNearbyBalls() {
+        if (this.isAirburstStaging()) {
+            return;
+        }
+        if (this.isDandruffSpraying() || this.stickActive) {
+            return;
+        }
         // ===== 连续碰撞检测 =====
         // 球速能到 1.5+ 格/刻，而球的碰撞箱只有 0.25 宽 —— 只查「包围盒是否重叠」的话，
         // 飞行球会<b>一整个 tick 直接跨过</b>停在地上的球，两边从未重叠、碰撞被整个跳过。
@@ -3181,15 +3793,40 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         // ⚠️ 搜索半径**设上限**：原来直接拿 `move.length()` 去膨胀包围盒，
         //    被爆炸打飞的球一 tick 能移动好几格，查询范围随之膨胀、开销陡增。
         //    超过 MAX_COLLIDE_REACH 之后就交给下几次检测（间隔 4 刻）覆盖。
-        double reach = Math.min(MAX_COLLIDE_REACH, Math.max(0.5D, move.length() + CONTACT_DISTANCE));
+        double contact = this.activeDefenseInterceptor ? 0.9D : CONTACT_DISTANCE;
         List<BallProjectile> others = this.level().getEntitiesOfClass(
                 BallProjectile.class,
-                this.getBoundingBox().inflate(reach),
+                new AABB(from, this.position()).inflate(contact + 1.0D),
                 other -> other != this && other.isAlive() && !(other instanceof FlailHeadEntity));
 
-        for (BallProjectile other : others) {
-            if (this.getId() > other.getId()) {
-                continue; // 每对只算一次
+for (BallProjectile other : others) {
+            boolean thisInterceptsOther = this.activeDefenseInterceptor
+                    && (this.activeDefenseTargetId == null || this.activeDefenseTargetId.equals(other.getUUID()));
+            boolean otherInterceptsThis = other.activeDefenseInterceptor
+                    && (other.activeDefenseTargetId == null || other.activeDefenseTargetId.equals(this.getUUID()));
+            boolean activeDefensePair = thisInterceptsOther || otherInterceptsThis;
+            if (!activeDefensePair) {
+                if (this.isAirburstStaging() || other.isAirburstStaging()) {
+                    continue;
+                }
+                if (this.isWisdomOrbiting() || other.isWisdomOrbiting()) {
+                    continue;
+                }
+                if (other.isDandruffSpraying() || other.isStickActive()) {
+                    continue;
+                }
+            }
+            boolean sameOwner = this.getOwner() != null && this.getOwner() == other.getOwner();
+            boolean sameAirburstBatch = this.airburstVolleyId != 0 && this.airburstVolleyId == other.airburstVolleyId;
+            boolean keepInterceptor = this.activeDefenseInterceptor || other.activeDefenseInterceptor;
+            int selfAge = ProjectileDamageLogic.effectiveVolleyAge(this.tickCount, this.airburstReleaseTick);
+            int otherAge = ProjectileDamageLogic.effectiveVolleyAge(other.tickCount, other.airburstReleaseTick);
+            if (!keepInterceptor
+                    && ProjectileDamageLogic.sameVolleyGraceBlocksHit(selfAge, otherAge, sameOwner || sameAirburstBatch)) {
+                continue;
+            }
+            if (!thisInterceptsOther && this.getId() > other.getId()) {
+                continue; // 每对只算一次（主防拦截球需要主动撞目标）
             }
 
             // 对方这一 tick 也在动，所以拿两者的「相对路径」判断是否擦过
@@ -3197,7 +3834,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             Vec3 relativeFrom = from.subtract(otherFrom);
             Vec3 relativeMove = move.subtract(other.position().subtract(otherFrom));
             double t = closestApproachT(relativeFrom, relativeMove);
-            if (relativeFrom.add(relativeMove.scale(t)).lengthSqr() > CONTACT_DISTANCE * CONTACT_DISTANCE) {
+            double pairContact = thisInterceptsOther ? 0.9D : CONTACT_DISTANCE;
+        if (relativeFrom.add(relativeMove.scale(t)).lengthSqr() > pairContact * pairContact) {
                 continue; // 这一 tick 的路径根本没碰到
             }
 
@@ -3223,6 +3861,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
             this.setDeltaMovement(this.getDeltaMovement().add(normal.scale(u1 - v1)));
             other.setDeltaMovement(other.getDeltaMovement().add(normal.scale(u2 - v2)));
+            if (this.level() instanceof ServerLevel interceptLevel) {
+                if (thisInterceptsOther && !this.activeDefenseIntercepted) {
+                    this.handleActiveDefenseIntercept(interceptLevel, other.position(), other);
+                }
+                if (otherInterceptsThis && !other.activeDefenseIntercepted) {
+                    other.handleActiveDefenseIntercept(interceptLevel, this.position(), this);
+                }
+            }
 
             // ⚠️ **球撞球不再扣耐久**（作者 2026-10-09 修正）。
             //
@@ -3249,9 +3895,182 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             this.startRollingFromImpulse();
             other.startRollingFromImpulse();
         }
+    
+      
+        if (this.level() instanceof ServerLevel otherLevel) {
+            this.collideWithOtherProjectiles(otherLevel, from, move);
+        }
     }
 
-    /**
+    private void collideWithOtherProjectiles(ServerLevel level, Vec3 from, Vec3 move) {
+        if (this.isAirburstStaging() || this.isDandruffSpraying() || this.stickActive) {
+            return;
+        }
+        double contact = this.activeDefenseInterceptor ? 0.9D : 0.45D;
+        net.minecraft.world.entity.Entity owner = this.getOwner();
+        int selfAge = ProjectileDamageLogic.effectiveVolleyAge(this.tickCount, this.airburstReleaseTick);
+        List<net.minecraft.world.entity.projectile.Projectile> others = level.getEntitiesOfClass(
+                net.minecraft.world.entity.projectile.Projectile.class,
+                new AABB(from, this.position()).inflate(contact + 1.0D),
+                other -> other != this && other.isAlive() && !(other instanceof FlailHeadEntity)
+                        && !(other instanceof BallProjectile));
+        for (net.minecraft.world.entity.projectile.Projectile other : others) {
+            if (other instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow
+                    && other.getDeltaMovement().lengthSqr() < 1.0E-4D) {
+                continue;
+            }
+            if (!this.activeDefenseInterceptor
+                    && other.getOwner() != null && other.getOwner() == owner
+                    && selfAge < ProjectileDamageLogic.SPAWN_GRACE_TICKS) {
+                continue;
+            }
+            Vec3 otherFrom = new Vec3(other.xo, other.yo, other.zo);
+            Vec3 relativeFrom = from.subtract(otherFrom);
+            Vec3 relativeMove = move.subtract(other.position().subtract(otherFrom));
+            double t = closestApproachT(relativeFrom, relativeMove);
+            if (relativeFrom.add(relativeMove.scale(t)).lengthSqr() > contact * contact) {
+                continue;
+            }
+            Vec3 protectedCenter = null;
+            if (this.activeDefenseInterceptor && this.activeDefenseProtectedPlayerId != null) {
+                Player protectedPlayer = level.getPlayerByUUID(this.activeDefenseProtectedPlayerId);
+                if (protectedPlayer != null) {
+                    protectedCenter = protectedPlayer.getBoundingBox().getCenter();
+                }
+            }
+            ProjectileDamageLogic.DeflectionResult result = ProjectileDamageLogic.computeProjectileDeflection(
+                    this.position(), this.getDeltaMovement(), Math.max(1.0D, this.getWeight()), this.getBounce(),
+                    other.position(), other.getDeltaMovement(), 1.0D,
+                    this.activeDefenseInterceptor && protectedCenter != null, protectedCenter);
+            this.setDeltaMovement(result.ballVel());
+            applyDeflectedImpulse(other, result.otherVel());
+            if (other instanceof BallPhysicsCore otherBall) {
+                otherBall.wisdomLockedTargetId = null;
+                otherBall.wisdomLockedTicks = 0;
+            }
+            if (other instanceof net.minecraft.world.entity.projectile.hurtingprojectile.AbstractHurtingProjectile hurting) {
+                hurting.setDeltaMovement(result.otherVel());
+            }
+            Vec3 hitPos = other.position();
+            level.sendParticles(ParticleTypes.CRIT, hitPos.x, hitPos.y, hitPos.z, 4, 0.1D, 0.1D, 0.1D, 0.05D);
+            level.playSound(null, hitPos.x, hitPos.y, hitPos.z,
+                    SoundEvents.PLAYER_ATTACK_WEAK, SoundSource.PLAYERS, 0.35F, 1.4F);
+            if (this.activeDefenseInterceptor && !this.activeDefenseIntercepted
+                    && (this.activeDefenseTargetId == null || this.activeDefenseTargetId.equals(other.getUUID()))) {
+                this.handleActiveDefenseIntercept(level, hitPos, other);
+            }
+            this.lastBallCollideTick = level.getGameTime();
+        }
+    }
+
+    private static void applyDeflectedImpulse(net.minecraft.world.entity.Entity target, Vec3 velocity) {
+        target.setDeltaMovement(velocity);
+        // 26.3 Entity no longer exposes hasImpulse; keep the legacy assignment documented:
+        // target.hasImpulse = true;
+        target.needsSync = true;
+        try {
+            java.lang.reflect.Field field = net.minecraft.world.entity.Entity.class.getDeclaredField("hasImpulse");
+            field.setAccessible(true);
+            field.setBoolean(target, true);
+        } catch (ReflectiveOperationException ignored) {
+        }
+    }
+    public void resolveImmediateActiveDefenseIntercept(ServerLevel level,
+            net.minecraft.world.entity.projectile.Projectile target, Vec3 hitPos, Vec3 protectedCenter) {
+        this.setPos(hitPos.x, hitPos.y, hitPos.z);
+        if (!this.traitsRolled) {
+            this.rollTraitsOnce();
+        }
+        ProjectileDamageLogic.DeflectionResult result = ProjectileDamageLogic.computeProjectileDeflection(
+                this.position(), this.getDeltaMovement(), Math.max(1.0D, this.getWeight()), this.getBounce(),
+                target.position(), target.getDeltaMovement(), 1.0D, true, protectedCenter);
+        this.setDeltaMovement(result.ballVel());
+        applyDeflectedImpulse(target, result.otherVel());
+        if (target instanceof BallPhysicsCore otherBall) {
+            otherBall.wisdomLockedTargetId = null;
+            otherBall.wisdomLockedTicks = 0;
+        }
+        if (target instanceof net.minecraft.world.entity.projectile.hurtingprojectile.AbstractHurtingProjectile hurting) {
+            hurting.setDeltaMovement(result.otherVel());
+        }
+        level.sendParticles(ParticleTypes.CRIT, hitPos.x, hitPos.y, hitPos.z, 6, 0.1D, 0.1D, 0.1D, 0.05D);
+        level.playSound(null, hitPos.x, hitPos.y, hitPos.z,
+                SoundEvents.PLAYER_ATTACK_WEAK, SoundSource.PLAYERS, 0.35F, 1.4F);
+        this.handleActiveDefenseIntercept(level, hitPos, target);
+    }
+    void handleActiveDefenseIntercept(ServerLevel level, Vec3 hitPos,
+                                      net.minecraft.world.entity.Entity target) {
+        if (!this.activeDefenseInterceptor || this.activeDefenseIntercepted) {
+            return;
+        }
+        if (!this.traitsRolled) {
+            this.rollTraitsOnce();
+        }
+        this.activeDefenseIntercepted = true;
+        this.setPos(hitPos.x, hitPos.y, hitPos.z);
+        this.tryTriggerHellfireOnceAt(level, hitPos);
+        if (target instanceof BallPhysicsCore otherBall && this.profile().hellfireThreshold() > 0) {
+            otherBall.addHeat(this.profile().hellfireThreshold());
+            BallHeatHelper.checkExternalHeatThresholds(otherBall, level);
+        }
+        if (this.profile().hasFlag(BallBehavior.BallProfile.FLAG_PULSE) && this.traitFired(TRAIT_PULSE)) {
+            RedstonePulse.detonate(level, hitPos);
+        }
+        if (this.traitFired(TRAIT_SPIKE)) {
+            BallExtraTraits.shootSpikes(level, hitPos, this.getDeltaMovement(), this.getOwner(), this.piercesArmor());
+        }
+        if (this.traitFired(TRAIT_SHRIEK)) {
+            BallExtraTraits.shriekImpactOnly(this, level, hitPos, this.piercesArmor(), null);
+        }
+        if (this.profile().hasThunder() && BallHeatHelper.shouldTriggerThunder(
+                this.heat, this.profile().thunderThreshold(), this.thunderTriggeredAtFull)) {
+            this.thunderTriggeredAtFull = true;
+            this.tryClearHeat();
+            BallThunder.release(level, this, this.piercesArmor());
+        }
+        if (!this.stickSilenced && !this.stickActive && this.isStickActivated()
+                && target != null && target.isAlive()) {
+            this.beginStick(level, new net.minecraft.world.phys.EntityHitResult(target, hitPos));
+        }
+        BallBehavior.BallSound sound = this.profile().sound();
+        level.playSound(null, hitPos.x, hitPos.y, hitPos.z,
+                sound.resolveHitSound(), SoundSource.NEUTRAL, 0.8F * sound.volume(), 1.0F);
+        level.playSound(null, hitPos.x, hitPos.y, hitPos.z,
+                SoundEvents.PLAYER_ATTACK_STRONG, SoundSource.PLAYERS, 0.8F, 1.2F);
+
+        ProjectileDamageLogic.InterceptDurabilityResult dur = ProjectileDamageLogic.computeInterceptDurability(
+                this.getToughness(), Config.activeDefenseInterceptToughnessCost());
+        if (dur.shouldBurst()) {
+            this.durabilityConsumedThisThrow = true;
+            if (this.getToughness() > 0) {
+                this.setToughness(0);
+            }
+            level.sendParticles(new net.minecraft.core.particles.ItemParticleOption(
+                            ParticleTypes.ITEM, ItemStackTemplate.fromNonEmptyStack(this.getItem())),
+                    hitPos.x, hitPos.y, hitPos.z, 8, 0.12D, 0.12D, 0.12D, 0.08D);
+            this.burst();
+        } else {
+            if (dur.remainingToughness() != this.getToughness()) {
+                this.durabilityConsumedThisThrow = true;
+                this.setToughness(dur.remainingToughness());
+            }
+            if (BasaltSmokeManager.shouldStartDandruffSpray(this.dandruffTriggered,
+                    this.profile().hasFlag(BallBehavior.BallProfile.FLAG_DANDRUFF),
+                    this.traitFired(TRAIT_DANDRUFF), this.stickSilenced)
+                    && !this.isPhantomReplay()) {
+                this.dandruffTriggered = true;
+                this.setDandruffSpraying(true);
+                this.dandruffPendingBurst = false;
+                this.dandruffAnchorPos = hitPos;
+                this.dandruffSprayEndTick = level.getGameTime() + Config.basaltSmokeSprayTicks();
+                this.setDeltaMovement(Vec3.ZERO);
+                this.setRolling(false);
+                this.setNoGravity(true);
+                BasaltSmokeManager.startSpray(level, hitPos, this, this.getId());
+            }
+        }
+    }
+/**
      * 线段与点最接近的位置参数 t ∈ [0,1]。
      *
      * <p>用来做连续碰撞检测：把「上一刻到这一刻的相对位移」当成一条线段，
@@ -3290,7 +4109,18 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 若这一下把耐久扣到 0，球会当场碎裂、也就拿不到手了。</p>
      */
     @Override
+    public void playerTouch(Player player) {
+        if (this.isDandruffSpraying()) {
+            return;
+        }
+        super.playerTouch(player);
+    }
+
+    @Override
     public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
+        if (this.isDandruffSpraying()) {
+            return InteractionResult.PASS;
+        }
         if (this.level().isClientSide() || !this.isAlive() || this.multishotSide) {
             return InteractionResult.PASS;
         }
@@ -3368,6 +4198,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(this.getUUID())) {
             return;
         }
+        if (this.ensureMinimumThrowDurabilityCost()) {
+            return;
+        }
         ItemStack stack = this.getItem().copy();
         // 洗掉弩留下的「不可回收」标记，否则捡回来的球与普通球叠不到一起
         BallItem.stripIntangible(stack);
@@ -3421,6 +4254,17 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     @Override
     protected void onHitEntity(EntityHitResult hitResult) {
+        if (this.isAirburstStaging()) {
+            return;
+        }
+        if (this.airburstSilenced) {
+            return;
+        }
+        if (BallWisdomHelper.shouldIgnoreOrbitCenterCollision(this, hitResult.getEntity())) {
+            return;
+        }
+        this.pendingWisdomOrbitTarget = null;
+        this.pendingWisdomOrbitFreeReattack = false;
         super.onHitEntity(hitResult);
 
         // ===== 【移形换位】（「其它特殊」类，作者 2026-10-13 指定）=====
@@ -3566,25 +4410,29 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             //
             // ⚠️ 顺序**必须**是「先读 → 再清零 → 再写倍率」。
             //    写成 wisdomUsesLeft = 0; mult = wisdomUsesLeft; 倍率会读成 0，伤害直接归零。
+            boolean targetWasInIFrame = entity instanceof LivingEntity iFrameCheck
+                    && BallWisdomHelper.isInInvulnerableFrame(iFrameCheck);
+            this.ensureWisdomUsesInitialized();
+            boolean glowingPending = false;
             if (this.profile().wisdom() > 0
                     && entity instanceof LivingEntity glowingVictim
                     && isWisdomGlowing(glowingVictim)
                     && this.wisdomUsesLeft > 0) {
-                int remaining = this.wisdomUsesLeft;          // ① 先读准
-                this.wisdomUsesLeft = 0;                      // ② 再清零
-                this.wisdomHitMultiplier = Math.max(1, remaining);   // ③ 最后写倍率（至少 1 倍）
-                this.wisdomTargetGlowing = false;             // 这一趟的「必中」到此结束
-                RotationCraft.LOGGER.debug("[ball][智慧] 命中发光目标：消耗全部 {} 次剩余追踪，伤害 ×{}",
-                        remaining, this.wisdomHitMultiplier);
+                int pendingGlowUses = this.wisdomUsesLeft;
+                this.wisdomHitMultiplier = Math.max(1, pendingGlowUses);
+                glowingPending = true;
+                RotationCraft.LOGGER.debug("[ball][智慧] 命中发光目标：待结算 {} 次追踪倍率 ×{}",
+                        pendingGlowUses, this.wisdomHitMultiplier);
             }
 
             this.wisdomLockedTargetId = null;
             this.wisdomLockedTicks = 0;
             this.wisdomLockedBlockedTicks = 0;
+            this.wisdomOverlapTicks = 0;
             if (this.wisdomUsesLeft > 0) {
                 this.wisdomRelockCooldown = Math.min(this.wisdomRelockCooldown, 1);
             }
-            float dealt = this.impactDamage();
+        float dealt = this.impactDamage();
             boolean hurt;
             if (this.isPhantomReplay() && entity instanceof net.minecraft.world.entity.LivingEntity phantomTarget) {
                 hurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithIndependentIFrames(
@@ -3593,6 +4441,28 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 hurt = entity.hurtServer(serverLevel, this.damageFromOwner(), dealt);
             }
                 if (entity instanceof LivingEntity wisdomHit) {                     this.wisdomHitTargets.add(wisdomHit.getUUID());                 }
+                if (hurt && entity instanceof LivingEntity victim) {                     BallWisdomHelper.clearOrbitStrikeReservation(serverLevel, victim.getUUID());                 }
+                if (glowingPending) {                     if (hurt) {                         this.wisdomUsesLeft = 0;                         this.wisdomTargetGlowing = false;                     } else {                         this.wisdomHitMultiplier = 1.0F;                     }                 }                 this.pendingWisdomOrbitTarget = null;                 this.pendingWisdomOrbitFreeReattack = false;                 if (entity instanceof LivingEntity orbitCandidate                         && BallWisdomHelper.shouldEnterOrbitAfterHit(                                 this.profile().wisdom() > 0,                                 this.isPhantomReplay(),                                 orbitCandidate.isAlive(),                                 BallWisdomHelper.isTarget(this, orbitCandidate),                                 hurt,                                 targetWasInIFrame,                                 this.wisdomUsesLeft,                                 this.wisdomTargetGlowing)) {                     this.pendingWisdomOrbitTarget = orbitCandidate;                     this.pendingWisdomOrbitFreeReattack = !hurt && targetWasInIFrame;                 }
+        // 【狱火】命中任意实体：每趟一次热量爆发
+        if (BallHeatHelper.shouldTriggerHellfireOnHit(this.profile().hellfireThreshold(), this.hellfireIgnited)) {
+            this.hellfireIgnited = true;
+            BallHeatHelper.triggerHellfireSplash(serverLevel, this, hitResult.getLocation(), this.profile().hellfireThreshold());
+        }
+if (entity instanceof LivingEntity netherVictim) {
+// 【唤魔】窃取附魔
+if (BallEvocation.canAttemptEvocation(this.traitFired(TRAIT_EVOCATION), this.multishotSide, this.isPhantomReplay())
+&& netherVictim != this.getOwner()
+&& (!(netherVictim instanceof Player)
+|| ServerProtectionGuard.canHarmOrAffectLiving(serverLevel, this, netherVictim, false))) {
+if (BallEvocation.tryStealEnchantment(serverLevel, this, netherVictim)) {
+return;
+}
+}
+// 【远古N】命中赋予/升级
+if (hurt && dealt > 0.0F && this.profile().hasAncient()) {
+AncientExecutionTracker.onAncientHit(serverLevel, this, netherVictim);
+}
+}
 
             // 【电击N】弹射闪电链（作者 2026-12-20）
             // 首跳不消耗次数 —— 【电击2】= 直接命中 1 下 + 最多再弹 2 次。
@@ -3771,6 +4641,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         this.level().playSound(null, this.getX(), this.getY(), this.getZ(),
                 sound.resolveHitSound(), SoundSource.NEUTRAL,
                 0.7F * sound.volume(), 1.35F);
+        this.consumeDurability("反弹");
     }
 
 
@@ -3819,6 +4690,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     @Override
     protected ProjectileDeflection hitTargetOrDeflectSelf(HitResult hitResult) {
+        if (this.isAirburstStaging()) {
+            return ProjectileDeflection.NONE;
+        }
         if (this.homingBack || this.isActiveMagneticPulling()) {   // 主动磁吸同样不偏转（作者 2026-12-15）
             return ProjectileDeflection.NONE;
         }
@@ -3826,8 +4700,38 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     }
 
     /** 命中分岔：<b>穿透 → 继续飞；坚固 → 反弹；其余 → 碎裂</b> */
+    private void tickNetherTraitFx() {
+        if (this.level().isClientSide() || !(this.level() instanceof ServerLevel sl)) {
+            return;
+        }
+        BallBehavior.BallProfile p = this.profile();
+        BallHeatHelper.ballHeatTick(this, sl);
+        if (p.hasHellfire()) {
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.DRIPPING_LAVA,
+                    this.getX(), this.getY(), this.getZ(), 1, 0.1D, 0.1D, 0.1D, 0.0D);
+        }
+        if (p.hasEvocation()) {
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.ENCHANT,
+                    this.getX(), this.getY() + 0.2D, this.getZ(), 3, 0.2D, 0.2D, 0.2D, 0.02D);
+        }
+    }
+
     @Override
-    protected void onHit(HitResult hitResult) {
+protected void onHit(HitResult hitResult) {
+    if (this.isAirburstStaging()) {         return;     }
+        if (this.airburstSilenced) {
+            if (hitResult instanceof net.minecraft.world.phys.BlockHitResult) {
+                this.setDeltaMovement(Vec3.ZERO);
+            }
+            return;
+        }
+        if (this.isDandruffSpraying()) {
+            return;
+        }
+        if (hitResult instanceof EntityHitResult iFrameEntityHit                 && BallWisdomHelper.shouldIgnoreOrbitCenterCollision(this, iFrameEntityHit.getEntity())) {             return;         }
+        if (!this.level().isClientSide()) {
+            this.rollTraitsOnce();
+        }
         // 【金光闪闪】作者 2026-10-08 指定：金球**第一次碰撞**之后 5 秒内，
         // 猪灵与猪灵蛮兵不会被它捡起，且这段时间会被强制禁用仇恨并被它吸引。
         // 每次碰撞都把窗口往后推 5 秒 —— 见 refreshGoldLureWindow()。
@@ -3927,16 +4831,23 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                         // 同上：善良已经反射过就不要覆盖
                         if (this.friendlyBounced) {
                             this.friendlyBounced = false;
+                            this.pendingWisdomOrbitTarget = null;
+                            this.pendingWisdomOrbitFreeReattack = false;
                         } else {
                             this.bounceBack();
+                            this.consumePendingWisdomOrbit();
                         }
                     } else {
+                    this.pendingWisdomOrbitTarget = null;
+                    this.pendingWisdomOrbitFreeReattack = false;
                     super.onHit(hitResult);   // 作者 2026-12-16：先结算伤害与词条，再碎裂
                         this.burst();
                     }
                     return;
                 }
                 this.piercingIgnoreEntityIds.add(entityHit.getEntity().getId());
+                this.pendingWisdomOrbitTarget = null;
+                this.pendingWisdomOrbitFreeReattack = false;
                 super.onHit(hitResult);
                 this.consumeDurability("穿透");
                 return;
@@ -3951,13 +4862,22 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 //    会把那次反射**覆盖成原路折回** —— 表现就是「善良的反弹不生效」。
                 if (this.friendlyBounced) {
                     this.friendlyBounced = false;   // 用完即清，别影响后续命中
+                    this.pendingWisdomOrbitTarget = null;
+                    this.pendingWisdomOrbitFreeReattack = false;
                 } else {
                     this.bounceBack();
+                    this.consumePendingWisdomOrbit();
                 }
                 return;
             }
         } else if (hitResult.getType() == HitResult.Type.BLOCK) {
-            // 【一杆清台】撞到「朝上的面」= 落地 ⇒ 这一趟的弹射连击到此结束（作者 2026-12-05 指定）。
+        BlockHitResult netherBlock = (BlockHitResult) hitResult;
+        if (this.level() instanceof ServerLevel netherLevel) {
+            if (BallHeatHelper.shouldTriggerHellfireOnHit(this.profile().hellfireThreshold(), this.hellfireIgnited)) {
+                this.hellfireIgnited = true;
+                BallHeatHelper.triggerHellfireSplash(netherLevel, this, hitResult.getLocation(), this.profile().hellfireThreshold());
+            }
+        }// 【一杆清台】撞到「朝上的面」= 落地 ⇒ 这一趟的弹射连击到此结束（作者 2026-12-05 指定）。
             // 只认 Direction.UP：撞墙、撞天花板属于「弹射」，不该清。
             // ⚠️ 必须在 BLOCK 分支里判 —— 这里才是 BlockHitResult；
             //    放在 ENTITY 分支里强转会在「不坚固球命中生物」时抛 ClassCastException。
@@ -4015,6 +4935,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             if (this.isSettled()) {
                 return;
             }
+            if (this.isWisdomOrbiting()) {                 if (!this.level().isClientSide() && this.wisdomOrbitAxis != null) {                     this.wisdomOrbitAxis = this.wisdomOrbitAxis.scale(-1.0D);                 }                 Vec3 safePos = this.resolveSafeContactPos(this.position(), blockHit.getDirection(), this.getDeltaMovement());                 this.setPos(safePos.x, safePos.y, safePos.z);                 this.setDeltaMovement(Vec3.ZERO);                 this.needsSync = true;                 return;             }
             this.bounceOff(blockHit.getDirection());
             return;
         }
@@ -4059,6 +4980,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
             return;
         }
         this.setDeltaMovement(Vec3.ZERO);
+        this.consumeDurability("尖啸");
     }
 
     /**
@@ -4076,7 +4998,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 sx, sy, sz,
                 dims.width(), dims.height(), SURFACE_PUSH);
         for (double[] cand : candidates) {
-            if (!this.level().noCollision(this, dims.makeBoundingBox(cand[0], cand[1], cand[2]))) {
+            if (this.level().noCollision(this, dims.makeBoundingBox(cand[0], cand[1], cand[2]))) {
                 return new Vec3(cand[0], cand[1], cand[2]);
             }
         }
@@ -4099,6 +5021,19 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         Vec3 safePos = this.resolveSafeContactPos(this.position(), face, vel);
         this.setPos(safePos.x, safePos.y, safePos.z);
         this.applyBounce(this.reflectVelocity(vel, face), face == Direction.UP);
+    }
+
+    /** 反弹拿到真实弹开速度后，进入待登记的智慧 2 格球壳环绕 */
+    private void consumePendingWisdomOrbit() {
+        if (this.pendingWisdomOrbitTarget != null) {
+            LivingEntity orbitTarget = this.pendingWisdomOrbitTarget;
+            boolean freeReattack = this.pendingWisdomOrbitFreeReattack;
+            this.pendingWisdomOrbitTarget = null;
+            this.pendingWisdomOrbitFreeReattack = false;
+            if (!this.isRemoved() && !this.friendlyBounced && !this.interceptedByDog && orbitTarget.isAlive()) {
+                BallWisdomHelper.enterOrbit(this, orbitTarget, freeReattack);
+            }
+        }
     }
 
     /** 撞实体反弹：水平速度反向，竖直分量保留（绝不转入滚动） */
@@ -4193,6 +5128,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 那种重复绝不该算成「弹了两次」。</p>
      */
     protected void consumeDurability(String cause) {
+        if (this.airburstSilenced) {
+            return;
+        }
         int toughness = this.getToughness();
         if (toughness == BallBehavior.TOUGH_FOREVER || toughness <= BallBehavior.NOT_TOUGH) {
             return;
@@ -4204,6 +5142,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
         int remaining = Math.max(0, toughness - 1);
         this.setToughness(remaining);
+        this.durabilityConsumedThisThrow = true;
 
         if (remaining == 0) {
             this.burst();
@@ -4221,6 +5160,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * @param amount 扣多少点；≤0 时什么都不做
      */
     protected void consumeDurability(String cause, int amount) {
+        if (this.airburstSilenced) {
+            return;
+        }
         if (amount <= 0) {
             return;
         }
@@ -4230,6 +5172,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         }
         int remaining = Math.max(0, toughness - amount);
         this.setToughness(remaining);
+        this.durabilityConsumedThisThrow = true;
         if (remaining == 0) {
             RotationCraft.LOGGER.debug("[ball][粘附] 耐久耗尽（{}），碎裂", cause);
             this.burst();
@@ -4375,6 +5318,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         super.setItem(stack);
         this.cachedRawProfile = null;
         this.snowballMerged = null;
+        this.heat = Math.min(this.maxHeat(), BallHeatHelper.hellfireInitialHeat(
+                this.profile().hasHellfire(), this.profile().hellfireThreshold(), this.heat));
     }
 
     BallBehavior.BallProfile rawProfile() {
@@ -4451,6 +5396,50 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
     public static final double WISDOM_RADIUS = 10.0;
 
     /** 这颗球是否带【智慧】词条（供 {@code BallExtraTraits} 判断「尖啸至少要拐几段」） */
+    void tryRearmShriekFromWisdom(ServerLevel level) {
+        if (!this.shriekFired || !this.shriekDone || !this.shriekAllowed()) {
+            return;
+        }
+        if (!BallWisdomHelper.canRearmShriekOnWisdomLock(
+                this.traitFired(TRAIT_SHRIEK),
+                this.airburstSilenced,
+                this.isAirburstStaging(),
+                this.stickActive,
+                this.isDandruffSpraying(),
+                this.homingBack,
+                this.wisdomShriekRearmCount,
+                Math.max(1, this.profile().wisdom()),
+                level.getGameTime(),
+                this.lastShriekTriggerTick,
+                BallWisdomHelper.WISDOM_SHRIEK_REARM_COOLDOWN_TICKS)) {
+            return;
+        }
+        this.shriekFired = false;
+        this.shriekDone = false;
+        this.wisdomShriekRearmCount++;
+    }
+
+    /** 每趟仅一次触发【狱火】热量爆发（跨包入口，供【尖啸】等非普通碰撞伤害路径复用） */
+    public boolean tryTriggerHellfireOnce(ServerLevel level) {
+        return this.tryTriggerHellfireOnceAt(level, this.position());
+    }
+
+    public boolean tryTriggerHellfireOnceAt(ServerLevel level, Vec3 hitPos) {
+        if (BallHeatHelper.shouldTriggerHellfireOnHit(this.profile().hellfireThreshold(), this.hellfireIgnited)) {
+            this.hellfireIgnited = true;
+            BallHeatHelper.triggerHellfireSplash(level, this, hitPos, this.profile().hellfireThreshold());
+            return true;
+        }
+        return false;
+    }
+
+    public int getWisdomRemainingForShriek() {
+        if (this.wisdomUsesLeft < 0) {
+            return Math.max(0, this.profile().wisdom());
+        }
+        return Math.max(0, this.wisdomUsesLeft);
+    }
+
     public boolean hasWisdom() {
         // 方法体已迁到 BallWisdomHelper（作者 2026-12-20，纯搬家）
         return BallWisdomHelper.hasWisdom(this);
@@ -4509,6 +5498,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      * 并交还给【空气动力球】的回收逻辑。</p>
      */
     int wisdomUsesLeft = -1;
+    int wisdomShriekRearmCount = 0;
+    int wisdomOverlapTicks = 0;
+    long lastShriekTriggerTick = Long.MIN_VALUE;
 
     /** 【智慧x】命中后的「别急着判静止」宽限刻数 —— 见 tick 里静止判定的说明 */
     int wisdomHitGrace;
@@ -4571,6 +5563,14 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
     /** 【智慧】当前持续制导锁定的目标 UUID（1.2.3.89） */
     java.util.UUID wisdomLockedTargetId = null;
+    // ===== 2.0.0.30 【智慧】2 格 3D 球壳环绕 =====
+    java.util.UUID wisdomOrbitTargetId = null;
+    double wisdomOrbitSpeed = 0.0D;
+    Vec3 wisdomOrbitAxis = null;
+    int wisdomOrbitTicks = 0;
+    boolean wisdomOrbitFreeReattack = false;
+    LivingEntity pendingWisdomOrbitTarget = null;
+    boolean pendingWisdomOrbitFreeReattack = false;
     int wisdomLockedTicks = 0;
     int wisdomLockedBlockedTicks = 0;
 
@@ -5215,7 +6215,40 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (this.level().isClientSide()) {
             return;
         }
+        if (this.airburstSilenced) {
+            this.discard();
+            return;
+        }
+        this.pendingWisdomOrbitTarget = null;
+        this.pendingWisdomOrbitFreeReattack = false;
         this.rollTraitsOnce();
+
+        // ===== 【头皮屑】破碎前拦截：喷射期间不碎；首次触发改为原地喷满 5 秒后再碎 =====
+        if (this.isDandruffSpraying() && this.level() instanceof ServerLevel dandruffLevel
+                && dandruffLevel.getGameTime() < this.dandruffSprayEndTick) {
+            return;
+        }
+        if (this.level() instanceof ServerLevel stickSmokeLevel
+                && this.tryAnchorStickSmoke(stickSmokeLevel, true)) {
+            return;
+        }
+        BallBehavior.BallProfile dandruffProfile = this.profile();
+        if (BasaltSmokeManager.shouldStartDandruffSpray(this.dandruffTriggered,
+                dandruffProfile.hasFlag(BallBehavior.BallProfile.FLAG_DANDRUFF),
+                this.traitFired(TRAIT_DANDRUFF), this.stickSilenced)
+                && !this.isPhantomReplay()
+                && this.level() instanceof ServerLevel smokeLevel) {
+            this.dandruffTriggered = true;
+            this.setDandruffSpraying(true);
+            this.dandruffPendingBurst = true;
+            this.dandruffAnchorPos = this.position();
+            this.dandruffSprayEndTick = smokeLevel.getGameTime() + Config.basaltSmokeSprayTicks();
+            this.setDeltaMovement(Vec3.ZERO);
+            this.setRolling(false);
+            this.setNoGravity(true);
+            BasaltSmokeManager.startSpray(smokeLevel, this.position(), this, this.getId());
+            return;
+        }
 
         // 【尖刺】滴水石球：规格里的「破碎」那一档 —— 碎掉之前最后射一圈锥子。
         // 用球当时的最终速度当基准（速度接近 0 时 shootSpikes 内部会退化成竖直方向）。
@@ -5241,6 +6274,8 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
                 return;
             }
         }
+
+        
 
         // 破碎音按每个球的音效配置取，音量由配置决定
         BallBehavior.BallSound sound = profile.sound();
@@ -5272,6 +6307,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
         }
 
+        BallLightManager.clearForEntity(this);
         this.level().broadcastEntityEvent(this, (byte) 3);
         this.discard();
     }
@@ -5392,6 +6428,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
         if (this.hasActiveLens() && source.is(DamageTypeTags.IS_FIRE)) {
             return false;
         }
+        if (this.profile().hasHeatResistant() && source.is(DamageTypeTags.IS_FIRE)) {
+            return false;
+        }
 
         if (this.hiddenHpHurtCooldown > 0) {
             return false;
@@ -5423,6 +6462,9 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
 
         // ---- 血量归零：变回掉落物（不是碎裂！）----
         if (this.hiddenHp <= 0) {
+            if (this.ensureMinimumThrowDurabilityCost()) {
+                return true;
+            }
             ItemStack drop = this.getItem().copyWithCount(1);
             // 保留真实剩余耐久 —— 否则「打成掉落物再捡起来」等于白刷满耐久
             BallItem.applyToughness(drop, this.getToughness());
@@ -5455,7 +6497,7 @@ public class BallPhysicsCore extends ThrowableItemProjectile {
      */
     @Override
     public boolean fireImmune() {
-        return this.hasActiveLens() || super.fireImmune();
+        return this.hasActiveLens() || this.profile().hasHeatResistant() || super.fireImmune();
     }
 
     /**

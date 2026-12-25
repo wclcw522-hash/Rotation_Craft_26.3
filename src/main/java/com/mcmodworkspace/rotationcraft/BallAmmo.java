@@ -44,7 +44,13 @@ public final class BallAmmo {
 
     /** 是否为本模组认可的「球」类弹药 */
     public static boolean isBall(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.is(ModTags.Items.BALLS);
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        if (BallEvocation.isEnchantedBookMode(stack)) {
+            return false;
+        }
+        return stack.is(ModTags.Items.BALLS);
     }
 
     /**
@@ -347,6 +353,11 @@ public final class BallAmmo {
      * @return 尚未加入世界的投射物实体
      */
     public static Projectile createProjectile(Level level, LivingEntity shooter, ItemStack weapon, ItemStack ammo) {
+return createProjectile(level, shooter, weapon, ammo, claimSideProjectile());
+}
+
+/** 指定是否为多重射击附属弹的创建入口（球筒真球 false、外侧分身球 true） */
+public static Projectile createProjectile(Level level, LivingEntity shooter, ItemStack weapon, ItemStack ammo, boolean forceMultishotSide) {
         // 原版物品：射出去的还是它原来的东西（雪球碎裂 / 末影珍珠传送）
         BallBehavior.VanillaProjectileFactory vanilla = BallBehavior.vanillaProjectileFor(ammo);
         if (vanilla != null) {
@@ -394,7 +405,7 @@ public final class BallAmmo {
 
         // 多重射击的附属弹：落定即碎、碎裂无掉落，也不享受【空气动力球】。
         // 序号由 CrossbowItemMixin 在 performShooting 期间维护
-        boolean side = claimSideProjectile();
+        boolean side = forceMultishotSide;
         ball.setMultishotSide(side);
 
         // 【三军听令】：本次发射出现了多重射击的附属弹 ⇒ 给射手发成就。

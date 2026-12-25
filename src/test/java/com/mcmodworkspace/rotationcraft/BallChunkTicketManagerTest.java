@@ -87,6 +87,6 @@ class BallChunkTicketManagerTest {
         assertEquals(30L, ProspectingHeatData.findOldestKey(ticks));
         ticks.clear();
         assertNull(ProspectingHeatData.findOldestKey(ticks));
-        assertEquals(8192, ProspectingHeatData.MAX_ENTRIES);
+        assertEquals(16384, ProspectingHeatData.MAX_ENTRIES);
     }
 }

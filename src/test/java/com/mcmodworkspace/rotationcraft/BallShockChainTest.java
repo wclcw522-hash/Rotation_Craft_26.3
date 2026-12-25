@@ -115,7 +115,7 @@ class BallShockChainTest {
         return new BallFragments.Fragment(0, 0, 0, 0, 0, 0,
                 false, false, false, 0, false, false,
                 false, shock, 0, 0, 0,
-                false, false, false, 0, 0, 0, 0);
+                false, false, false, 0, 0, 0, 0, 0, 0);
     }
 
     @Test

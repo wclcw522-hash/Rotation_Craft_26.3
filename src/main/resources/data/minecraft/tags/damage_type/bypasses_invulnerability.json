@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "rotation_craft:annihilation"
-  ]
+    "rotation_craft:annihilation",
+      "rotation_craft:ancient_execution"
+    ]
 }

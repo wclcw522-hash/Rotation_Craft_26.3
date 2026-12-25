@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "M": "minecraft:magma_block",
+    "N": "minecraft:netherrack"
+  },
+  "pattern": [
+    "MNM",
+    "NMN",
+    "MNM"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotation_craft:hellfire_ball"
+  },
+  "show_notification": false
+}

@@ -29,7 +29,12 @@
               { "when": "talisman_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_talisman" } },
               { "when": "echo_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_echo" } },
               { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_ice" } },
-              { "when": "invert_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_invert" } }
+              { "when": "invert_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_invert" } },
+                { "when": "hellfire_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_hellfire" } },
+                { "when": "magic_quartz_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_magic_quartz" } },
+                { "when": "netherite_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_netherite" } },
+{ "when": "basalt_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_basalt" } },
+{ "when": "glowstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_glowstone" } }
           ],
           "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_iron" }
         }
@@ -68,7 +73,12 @@
               { "when": "talisman_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_talisman" } },
               { "when": "echo_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_echo" } },
         { "when": "ice_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_ice" } },
-        { "when": "invert_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_invert" } }
+        { "when": "invert_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_invert" } },
+                { "when": "hellfire_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_hellfire" } },
+                { "when": "magic_quartz_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_magic_quartz" } },
+                { "when": "netherite_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_netherite" } },
+{ "when": "basalt_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_basalt" } },
+{ "when": "glowstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_glowstone" } }
         ],
         "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_iron" }
       }

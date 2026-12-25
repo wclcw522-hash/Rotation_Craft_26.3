@@ -4,6 +4,7 @@ import com.mcmodworkspace.rotationcraft.BallClusterItem;
 import com.mcmodworkspace.rotationcraft.BallAmmo;
 import com.mcmodworkspace.rotationcraft.BallPouchHelper;
 import com.mcmodworkspace.rotationcraft.BallAmmoSelection;
+import com.mcmodworkspace.rotationcraft.BallTubeItem;
 import com.mcmodworkspace.rotationcraft.RotationCraft;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -100,7 +101,8 @@ public final class BallPouchHud implements GuiLayer {
         renderHotbarClusterCounts(graphics, minecraft, player);
 
         // 只用弩时才显示 —— 这个格子本来就是给「用弩选弹」服务的
-        if (!(player.getMainHandItem().getItem() instanceof CrossbowItem)) {
+        if (!(player.getMainHandItem().getItem() instanceof CrossbowItem)
+                && !(player.getMainHandItem().getItem() instanceof BallTubeItem)) {
             return;
         }
 

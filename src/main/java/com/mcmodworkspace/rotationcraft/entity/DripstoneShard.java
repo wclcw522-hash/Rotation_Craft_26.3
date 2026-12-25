@@ -167,10 +167,13 @@ public class DripstoneShard extends ThrowableItemProjectile {
         if (com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hasActiveChannel()) {
             com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithContext(
                     serverLevel, living, "dripstone", source, Config.dripstoneBaseDamage());
-        } else if (living.getInvulnerableTime() > 0) {
+        } else if (living.damageCooldownTime > 0 || living.getInvulnerableTime() > 0) {
+            int savedCooldown = living.damageCooldownTime;
             int saved = living.getInvulnerableTime();
+            living.damageCooldownTime = 0;
             living.setInvulnerableTime(0);
             if (!living.hurtServer(serverLevel, source, Config.dripstoneBaseDamage())) {
+                living.damageCooldownTime = savedCooldown;
                 living.setInvulnerableTime(saved);   // 没打中 → 原样还回去
             }
         } else {

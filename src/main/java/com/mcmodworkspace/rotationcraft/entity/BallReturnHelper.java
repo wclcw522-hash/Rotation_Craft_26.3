@@ -405,6 +405,9 @@ public final class BallReturnHelper {
             }
         }
 
+        if (ball.ensureMinimumThrowDurabilityCost()) {
+            return;
+        }
         ItemStack stack = ball.getItem().copy();
         BallItem.stripIntangible(stack);
         BallItem.applyToughness(stack, ball.getToughness());

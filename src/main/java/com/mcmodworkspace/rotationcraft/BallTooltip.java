@@ -447,6 +447,30 @@ public record Entry(Component text, Kind kind, List<Component> extraLines, List<
         if (profile.hasFlag(BallBehavior.BallProfile.FLAG_LOOSE)) {
             out.add(Entry.of(line("tooltip.rotation_craft.entry.loose"), Kind.TRAIT));
         }
+        if (profile.hasHellfire()) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.hellfire", String.valueOf(profile.hellfireThreshold())), Kind.TRAIT));
+        }
+        if (profile.hasEvocation()) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.evocation"), Kind.TRAIT));
+        }
+        if (profile.hasHeatResistant()) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.heat_resistant"), Kind.TRAIT,
+                    line("tooltip.rotation_craft.desc.heat_resistant")));
+        }
+        if (profile.hasFlag(BallBehavior.BallProfile.FLAG_DANDRUFF)) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.dandruff"), Kind.TRAIT,
+                    line("tooltip.rotation_craft.desc.dandruff")));
+        }
+        if (profile.hasFlag(BallBehavior.BallProfile.FLAG_FLUORESCENCE)) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.fluorescence"), Kind.TRAIT));
+        }
+
+        if (profile.hasAncient()) {
+Component text = line("tooltip.rotation_craft.entry.ancient",
+String.valueOf(profile.ancientThreshold()),
+effectWithDuration(ModEffects.ANCIENT, Config.ancientDurationTicks(), 0));
+out.add(Entry.of(text, Kind.TRAIT));
+}
 
 // 【招蜂引蝶N】—— 蜜饯球（**数值类特性**）：击中时召唤 N 只蜜蜂
         // （血量走常量 BallExtraTraits.BEE_HEALTH，别在文案里写死）

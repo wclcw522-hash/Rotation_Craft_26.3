@@ -82,6 +82,26 @@ public final class BallSnowballHelper {
      *
      * <p>结果缓存在 {@code ball.snowballMerged} —— 子球是 UUID 稳定选定的，算一次就够。</p>
      */
+    public static boolean hasMergeableSpecialTraits(BallBehavior.BallProfile sub) {
+        return sub.flags() != 0 || sub.sense() != 0 || sub.wisdom() != 0 || sub.penetration() != 0
+                || sub.breaker() != 0 || sub.beeCount() != 0 || sub.snowballRolls() != 0
+                || sub.magnetic() || sub.kindness() || sub.conduction()
+                || sub.shock() != 0 || sub.transpose() || sub.tidalSurge()
+                || sub.loyalty() || sub.magnetRadius() > 0.0D
+                || sub.transmuteChance() > 0.0F || sub.morphBlock() != null
+                || sub.nurture() > 0.0D || sub.stickChance() > 0.0D
+                || sub.thunderThreshold() > 0 || sub.moltenThreshold() > 0
+                || sub.hellfireThreshold() > 0 || sub.ancientThreshold() > 0;
+    }
+
+    public static int mergeHellfire(int base, int sub) {
+        return Math.max(0, base) + Math.max(0, sub);
+    }
+
+    public static int mergeAncientThreshold(int base, int sub) {
+        return Math.max(Math.max(0, base), Math.max(0, sub));
+    }
+
     static BallBehavior.BallProfile mergedProfile(BallPhysicsCore ball) {
         int rolls = ball.snowballRolls();
         if (rolls <= 0) {
@@ -97,17 +117,9 @@ public final class BallSnowballHelper {
                 continue;
             }
             BallBehavior.BallProfile sub = BallBehavior.profileFor(orb);
-            if (sub.flags() == 0 && sub.sense() == 0 && sub.wisdom() == 0 && sub.penetration() == 0
-                    && sub.breaker() == 0 && sub.beeCount() == 0 && sub.snowballRolls() == 0
-                    && !sub.magnetic() && !sub.kindness() && !sub.conduction()
-                    && sub.shock() == 0 && !sub.transpose() && !sub.tidalSurge()
-                    && !sub.loyalty() && sub.magnetRadius() <= 0.0D
-                    && sub.transmuteChance() <= 0.0F && sub.morphBlock() == null
-                    && sub.nurture() <= 0.0D
-                    // 【粘附】也是概率字段 —— 漏了它，滚雪球滚入纯粘液球时会被当成「没有可叠加的词条」跳过
-                    && sub.stickChance() <= 0.0D) {
-                continue;   // 这颗子球没有任何可叠加的词条，跳过
-            }
+if (!hasMergeableSpecialTraits(sub)) {
+    continue;
+}
             base = base
                     .withSense(base.sense() + sub.sense())
                     .withWisdom(base.wisdom() + sub.wisdom())
@@ -132,7 +144,9 @@ public final class BallSnowballHelper {
                     .withFlags(base.flags() | sub.flags())
                     // 阈值类取最高
                     .withThunder(Math.max(base.thunderThreshold(), sub.thunderThreshold()))
-                    .withMolten(Math.max(base.moltenThreshold(), sub.moltenThreshold()));
+                    .withMolten(Math.max(base.moltenThreshold(), sub.moltenThreshold()))
+                    .withHellfire(mergeHellfire(base.hellfireThreshold(), sub.hellfireThreshold()))
+                    .withAncient(mergeAncientThreshold(base.ancientThreshold(), sub.ancientThreshold()));
             // 变形：母球没有才取子球的
             if (base.morphBlock() == null && sub.morphBlock() != null) {
                 base = base.withMorph(sub.morphBlock());

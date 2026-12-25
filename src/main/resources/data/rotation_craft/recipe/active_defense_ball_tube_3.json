@@ -1,0 +1,6 @@
+{
+  "type": "rotation_craft:ball_tube_upgrade",
+  "side": "rotation_craft:active_defense_ball_tube",
+  "center": "rotation_craft:active_defense_ball_tube",
+  "result": "rotation_craft:active_defense_ball_tube_3"
+}
