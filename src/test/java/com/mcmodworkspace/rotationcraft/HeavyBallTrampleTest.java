@@ -50,6 +50,48 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.16：高空初始蓄力与蓄力等级衔接、2倍反向回收与3.6上限")
+    void highAirChargeAndDoublePull() {
+        assertEquals(10, BallTrampleHelper.initialChargeFromAir(40, 20, 20, 4));
+        assertEquals(20, BallTrampleHelper.initialChargeFromAir(80, 20, 20, 4));
+        int init = BallTrampleHelper.initialChargeFromAir(80, 20, 20, 4);
+        assertEquals(20, BallCharge.levelAt(BallCharge.ticksForLevel(init), 20));
+        int ten = BallTrampleHelper.initialChargeFromAir(40, 20, 20, 4);
+        assertEquals(10, BallCharge.levelAt(BallCharge.ticksForLevel(ten), 20));
+        net.minecraft.world.phys.Vec3 doubled = BallTrampleHelper.computeHeavyPullVelocity(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(10, 0, 0),
+                1.07D * 2.0D, 3.6D, false, false);
+        assertEquals(2.14D, doubled.length(), 1.0E-9D);
+        net.minecraft.world.phys.Vec3 capped = BallTrampleHelper.computeHeavyPullVelocity(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(10, 0, 0),
+                99.0D, 3.6D, false, false);
+        assertEquals(3.6D, capped.length(), 1.0E-9D);
+    }
+
+    @Test
+    @DisplayName("2.0.1.16：双端缓存、无碰撞扫描与入口源码契约")
+    void trampleEntryContracts() throws Exception {
+        String helper = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTrampleHelper.java");
+        assertTrue(helper.contains("CLIENT_INITIAL_CHARGE"));
+        assertTrue(helper.contains("SERVER_INITIAL_CHARGE"));
+        assertTrue(helper.contains("getCollisionShape(player.level(), pos).isEmpty()"));
+        assertTrue(helper.contains("heavyPullSpeedMultiplier()"));
+        assertTrue(helper.contains("PlayerLoggedOutEvent"));
+        String thrower = read("src/main/java/com/mcmodworkspace/rotationcraft/BallThrowHandler.java");
+        assertTrue(thrower.contains("__clusterPlayer"));
+        assertTrue(thrower.contains("__flailPlayer"));
+        assertTrue(thrower.contains("onFinishCleanup"));
+        String flail = read("src/main/java/com/mcmodworkspace/rotationcraft/FlailItem.java");
+        assertTrue(flail.contains("captureInitialCharge(player, profileOf(stack));"));
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("protected void onHitBlock("));
+        String stick = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallStickHelper.java");
+        assertTrue(stick.contains("triggerTrample(ball, level, ball.position(), ball.impactDamage())"));
+        String config = read("src/main/java/com/mcmodworkspace/rotationcraft/Config.java");
+        assertTrue(config.contains(".defineInRange(\"heavyPullMaxSpeed\", 3.6D"));
+        assertTrue(config.contains(".defineInRange(\"heavyPullSpeedMultiplier\", 2.0D"));
+    }
+    @Test
     @DisplayName("2.0.1.15：沉重牵引速度向量（平地抬升、上限、非平地、零向量）")
     void heavyPullVelocityMath() {
         net.minecraft.world.phys.Vec3 flat = BallTrampleHelper.computeHeavyPullVelocity(

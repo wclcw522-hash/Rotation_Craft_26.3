@@ -85,9 +85,21 @@ public final class BallThrowHandler {
                 return;
             }
             event.setDuration(BallCharge.USE_DURATION);
+            if (event.getEntity() instanceof Player __clusterPlayer) {
+                BallTrampleHelper.captureInitialCharge(__clusterPlayer, BallBehavior.profileFor(probe));
+            }
             return;
         }
 
+                // ===== 流星锤：锤头在手蓄力时同样读取滞空初始蓄力 =====
+        if (FlailItem.isFlail(stack) && !FlailItem.isRetrieving(stack)
+                && !FlailItem.isRecovered(stack) && FlailItem.profileOf(stack).chargeLevels() > 0) {
+            event.setDuration(BallCharge.USE_DURATION);
+            if (event.getEntity() instanceof Player __flailPlayer) {
+                BallTrampleHelper.captureInitialCharge(__flailPlayer, FlailItem.profileOf(stack));
+            }
+            return;
+        }
         if (!BallBehavior.handles(stack)) {
             return;
         }
@@ -263,6 +275,12 @@ public final class BallThrowHandler {
         // 默认 profile 的冷却为 0，即完全不进冷却队列
         if (profile.cooldownTicks() > 0) {
             player.getCooldowns().addCooldown(stack, profile.cooldownTicks());
+        }
+    }
+    @net.neoforged.bus.api.SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void onFinishCleanup(LivingEntityUseItemEvent.Finish event) {
+        if (event.getEntity() instanceof Player player) {
+            BallTrampleHelper.clearInitialCharge(player);
         }
     }
 }

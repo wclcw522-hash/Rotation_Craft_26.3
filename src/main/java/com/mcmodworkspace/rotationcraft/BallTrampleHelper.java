@@ -21,13 +21,17 @@ import java.util.concurrent.ConcurrentHashMap;
 @net.neoforged.fml.common.EventBusSubscriber(modid = RotationCraft.MOD_ID)
 public final class BallTrampleHelper {
 
-    private static final Map<UUID, Integer> INITIAL_CHARGE = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> CLIENT_INITIAL_CHARGE = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> SERVER_INITIAL_CHARGE = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> HEAVY_FALL_PROTECT = new ConcurrentHashMap<>();
     public static final long HEAVY_FALL_PROTECT_TICKS = 100L;
 
     private BallTrampleHelper() {
     }
 
+    private static Map<UUID, Integer> initialChargeMap(Player player) {
+        return player.level().isClientSide() ? CLIENT_INITIAL_CHARGE : SERVER_INITIAL_CHARGE;
+    }
     public static int initialChargeFromAir(int airBlocks, int maxInitial, int chargeLevels, int blocksPerLevel) {
         int per = Math.max(1, blocksPerLevel);
         int cap = Math.min(Math.max(0, maxInitial), Math.max(0, chargeLevels));
@@ -43,20 +47,22 @@ public final class BallTrampleHelper {
             return;
         }
         if (!profile.hasTrample() || profile.chargeLevels() <= 0) {
-            INITIAL_CHARGE.remove(player.getUUID());
+            initialChargeMap(player).remove(player.getUUID());
             return;
         }
         int per = Math.max(1, Config.trampleAirBlocksPerLevel());
         int cap = Math.min(Config.trampleMaxInitialCharge(), profile.chargeLevels());
         int maxScan = cap * per + 1;
         int air = 0;
-        BlockPos pos = BlockPos.containing(player.getX(), player.getY() - 1.0D, player.getZ());
+        BlockPos pos = BlockPos.containing(net.minecraft.util.Mth.floor(player.getX()),
+                net.minecraft.util.Mth.floor(player.getY()) - 1,
+                net.minecraft.util.Mth.floor(player.getZ()));
         while (air < maxScan && pos.getY() >= player.level().getMinY()
-                && player.level().getBlockState(pos).isAir()) {
+                && player.level().getBlockState(pos).getCollisionShape(player.level(), pos).isEmpty()) {
             air++;
             pos = pos.below();
         }
-        INITIAL_CHARGE.put(player.getUUID(),
+        initialChargeMap(player).put(player.getUUID(),
                 initialChargeFromAir(air, cap, profile.chargeLevels(), per));
     }
 
@@ -64,7 +70,7 @@ public final class BallTrampleHelper {
         if (player == null) {
             return 0;
         }
-        Integer value = INITIAL_CHARGE.get(player.getUUID());
+        Integer value = initialChargeMap(player).get(player.getUUID());
         return value == null ? 0 : value;
     }
 
@@ -74,12 +80,13 @@ public final class BallTrampleHelper {
 
     public static void clearInitialCharge(Player player) {
         if (player != null) {
-            INITIAL_CHARGE.remove(player.getUUID());
+            initialChargeMap(player).remove(player.getUUID());
         }
     }
 
     public static void clearAll() {
-        INITIAL_CHARGE.clear();
+        CLIENT_INITIAL_CHARGE.clear();
+        SERVER_INITIAL_CHARGE.clear();
         HEAVY_FALL_PROTECT.clear();
     }
 
@@ -102,6 +109,13 @@ public final class BallTrampleHelper {
         return now <= until;
     }
 
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onPlayerLoggedOut(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof Player player) {
+            CLIENT_INITIAL_CHARGE.remove(player.getUUID());
+            SERVER_INITIAL_CHARGE.remove(player.getUUID());
+        }
+    }
     @net.neoforged.bus.api.SubscribeEvent
     public static void onLivingFall(net.neoforged.neoforge.event.entity.living.LivingFallEvent event) {
         if (event.getEntity() instanceof Player player
@@ -135,7 +149,8 @@ public final class BallTrampleHelper {
         if (living == null || targetPos == null) {
             return;
         }
-        Vec3 vel = computeHeavyPullVelocity(living.position(), targetPos, pullSpeed,
+        double boostedSpeed = pullSpeed * Config.heavyPullSpeedMultiplier();
+        Vec3 vel = computeHeavyPullVelocity(living.position(), targetPos, boostedSpeed,
                 Config.heavyPullMaxSpeed(), living.onGround(), living.horizontalCollision);
         if (vel.lengthSqr() <= 1.0E-8D) {
             return;

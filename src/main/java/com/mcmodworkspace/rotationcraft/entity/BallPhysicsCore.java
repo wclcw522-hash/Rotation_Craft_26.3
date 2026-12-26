@@ -2051,6 +2051,17 @@ boolean hellfireIgnited = false;
         return tickStartPos;
     }
 
+    @Override
+    protected void onHitBlock(net.minecraft.world.phys.BlockHitResult result) {
+        if (result.getDirection() == net.minecraft.core.Direction.UP
+                && !this.trampleTriggered && this.profile().hasTrample()
+                && this.level() instanceof ServerLevel trampleLevel) {
+            this.trampleTriggered = true;
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.triggerTrample(
+                    this, trampleLevel, this.position(), this.impactDamage());
+        }
+        super.onHitBlock(result);
+    }
     public void setSettled(boolean settled) {
         // 【智慧x】**正在无视重力飞行**时不进入静止态（作者 2026-10-09 指定）。
         // 静止态的球会被「按在地上」（贴地、可被捡、触发静止特效），

@@ -627,6 +627,7 @@ public class FlailItem extends Item {
         if (isRecovered(stack) && player.isUsingItem()) {
             return InteractionResult.CONSUME;
         }
+        BallTrampleHelper.captureInitialCharge(player, profileOf(stack));
         player.startUsingItem(hand);
         return InteractionResult.CONSUME;
     }

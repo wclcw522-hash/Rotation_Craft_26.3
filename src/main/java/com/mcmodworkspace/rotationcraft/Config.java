@@ -71,6 +71,7 @@ private static final ModConfigSpec.DoubleValue HELLFIRE_IGNITE_RADIUS;
     private static final ModConfigSpec.DoubleValue TRAMPLE_RADIUS_PER_LEVEL;
     private static final ModConfigSpec.IntValue TRAMPLE_HEAVY_SOUND_CHARGE;
     private static final ModConfigSpec.DoubleValue HEAVY_PULL_MAX_SPEED;
+    private static final ModConfigSpec.DoubleValue HEAVY_PULL_SPEED_MULTIPLIER;
     private static final ModConfigSpec.IntValue HEAVY_BALL_FLAIL_ROPE_LENGTH;
 private static final ModConfigSpec.DoubleValue EVOCATION_STEAL_CHANCE;
 private static final ModConfigSpec.IntValue ANCIENT_DURATION_TICKS;
@@ -592,7 +593,9 @@ TRAMPLE_RADIUS_PER_LEVEL = b.comment("【践踏】每蓄力等级增加的半径
 TRAMPLE_HEAVY_SOUND_CHARGE = b.comment("【践踏】重砸音效的蓄力等级阈值")
 .defineInRange("trampleHeavySoundCharge", 10, 0, 100);
 HEAVY_PULL_MAX_SPEED = b.comment("【沉重】牵引玩家速度上限（格/刻）")
-.defineInRange("heavyPullMaxSpeed", 1.8D, 0.1D, 10.0D);
+.defineInRange("heavyPullMaxSpeed", 3.6D, 0.1D, 10.0D);
+HEAVY_PULL_SPEED_MULTIPLIER = b.comment("【沉重】反向回收牵引速度倍率")
+.defineInRange("heavyPullSpeedMultiplier", 2.0D, 0.1D, 10.0D);
 HEAVY_BALL_FLAIL_ROPE_LENGTH = b.comment("沉重球流星锤绳长（格）")
 .defineInRange("heavyBallFlailRopeLength", 60, 1, 256);
         b.pop();
@@ -1253,6 +1256,7 @@ public static double wisdomOrbitSwitchRadius() { return WISDOM_ORBIT_SWITCH_RADI
     public static double trampleRadiusPerLevel() { return TRAMPLE_RADIUS_PER_LEVEL.get(); }
     public static int trampleHeavySoundCharge() { return TRAMPLE_HEAVY_SOUND_CHARGE.get(); }
     public static double heavyPullMaxSpeed() { return HEAVY_PULL_MAX_SPEED.get(); }
+    public static double heavyPullSpeedMultiplier() { return HEAVY_PULL_SPEED_MULTIPLIER.get(); }
     public static int heavyBallFlailRopeLength() { return HEAVY_BALL_FLAIL_ROPE_LENGTH.get(); }
     /** 【电击x】弹射闪电链的索敌半径（格） */
     public static float shockChainRadius() { return SHOCK_CHAIN_RADIUS.get().floatValue(); }

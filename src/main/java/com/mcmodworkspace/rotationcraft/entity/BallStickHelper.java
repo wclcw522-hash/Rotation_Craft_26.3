@@ -311,6 +311,9 @@ public final class BallStickHelper {
     static void stickStrikeInner(BallPhysicsCore ball, ServerLevel level) {
         BallBehavior.BallProfile prof = ball.profile();
         Entity owner = ball.getOwner();
+        if (prof.hasTrample()) {
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.triggerTrample(ball, level, ball.position(), ball.impactDamage());
+        }
 
         // ===== B. 命中判定 =====
         if (ball.stickTargetEntityId != null) {
