@@ -715,6 +715,7 @@ override(ModItems.NETHERITE_BALL.get(), DEFAULT
             .withRarity(0)
             .withFlag(BallProfile.FLAG_TRAMPLE)
             .withFlag(BallProfile.FLAG_HEAVY)
+            .withPenetration(20)
             .withFlailRopeLength(Config.heavyBallFlailRopeLength())
             .withSound(BallSound.of(net.minecraft.sounds.SoundEvents.HEAVY_CORE_HIT,
                     net.minecraft.sounds.SoundEvents.HEAVY_CORE_FALL, 1.0F)));

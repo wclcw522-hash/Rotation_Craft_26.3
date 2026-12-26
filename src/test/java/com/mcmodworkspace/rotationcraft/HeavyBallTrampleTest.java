@@ -50,6 +50,24 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.18：沉重球穿透20与组合均分")
+    void heavyPenetration() throws Exception {
+        assertTrue(read("src/main/java/com/mcmodworkspace/rotationcraft/BallBehavior.java")
+                .contains(".withPenetration(20)"));
+        BallBehavior.BallProfile heavy = new BallBehavior.BallProfile(
+                3.0F, 0, 10.0F, 1.0F, 4, 0, 6, 3, 100, null, java.util.List.of(),
+                0, 0, 0, 0.0D, null, 1.0F, 0.0F, false, 0, false, false, 0, 0,
+                false, 20, 0, 0, false, false, false, 0, 0.0D, 0, 0.0D, 0, 0, 0);
+        assertEquals(20, heavy.penetration());
+        BallFragments.Fragment half = BallFragments.of(heavy, false).scaled(0.5D);
+        BallFragments.Fragment quarter = BallFragments.of(heavy, false).scaled(0.25D);
+        assertEquals(10.0D, half.penetration(), 1.0E-9D);
+        assertEquals(5.0D, quarter.penetration(), 1.0E-9D);
+        assertEquals(10.0D, BallFragments.combinePair(half, BallFragments.Fragment.EMPTY).penetration(), 1.0E-9D);
+        assertEquals(5.0D, BallFragments.combineQuad(quarter, BallFragments.Fragment.EMPTY,
+                BallFragments.Fragment.EMPTY, BallFragments.Fragment.EMPTY).penetration(), 1.0E-9D);
+    }
+    @Test
     @DisplayName("2.0.1.17：半倍重锤坠落增伤分段与下落距离")
     void maceHalfFallBonusSegments() {
         assertEquals(0.0F, BallTrampleHelper.maceHalfFallBonusDamage(1.5D, 0.5D), 1.0E-6F);
