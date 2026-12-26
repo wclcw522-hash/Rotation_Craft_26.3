@@ -839,4 +839,31 @@ class NetherSmokeAndGlowTest {
         assertFalse(manager.contains("onStick("));
         assertTrue(manager.contains("最多 120"));
     }
+    @Test
+    @DisplayName("2.0.1.1：下界合金球配方使用下界合金锭而非远古残骸")
+    void netheriteBallRecipeUsesNetheriteIngot() throws Exception {
+        String recipe = read("src/main/resources/data/rotation_craft/recipe/netherite_ball.json");
+        assertTrue(recipe.contains("\"minecraft:netherite_ingot\""));
+        assertFalse(recipe.contains("\"minecraft:ancient_debris\""));
+    }
+    @Test
+    @DisplayName("2.0.1.5：头皮屑仅起烟瞬间掉仇恨，受击可重新激怒")
+    void dandruffAggroBalance() throws Exception {
+        assertTrue(BasaltSmokeManager.shouldBlockTargetChange(true, false));
+        assertFalse(BasaltSmokeManager.shouldBlockTargetChange(true, true));
+        assertFalse(BasaltSmokeManager.shouldBlockTargetChange(false, false));
+        assertFalse(BasaltSmokeManager.shouldBlockTargetChange(false, true));
+        String smoke = read("src/main/java/com/mcmodworkspace/rotationcraft/BasaltSmokeManager.java");
+        assertTrue(smoke.contains("clearInitialAggroForCloud"));
+        assertTrue(smoke.contains("onMobDamaged"));
+        assertTrue(smoke.contains("shouldBlockTargetChange"));
+        assertTrue(smoke.contains("LivingChangeTargetEvent"));
+        assertTrue(smoke.contains("stopBeingAngry()"));
+        int tickStart = smoke.indexOf("public static void onServerTick(");
+        int tickEnd = smoke.indexOf("public static java.util.Random", tickStart);
+        if (tickEnd < 0) {
+            tickEnd = smoke.length();
+        }
+        assertFalse(smoke.substring(tickStart, tickEnd).contains("clearAggro(mob)"));
+    }
 }

@@ -128,7 +128,7 @@ public final class FlailRecipe extends CustomRecipe {
      * 作者 2026-10-19 明确「组合球不是也有正常的耐久系统吗」。</p>
      */
     private static ItemStack ballOrNull(ItemStack stack) {
-        if (stack.isEmpty() || stack.getCount() != 1) {
+        if (stack.isEmpty()) {
             return null;
         }
         if (!FlailItem.canBecomeFlail(stack)) {
@@ -140,9 +140,9 @@ public final class FlailRecipe extends CustomRecipe {
         return stack;
     }
 
-    /** 这一格是不是原版铁链（`minecraft:iron_chain`），且只有一根 */
+    /** 这一格是不是非空的原版铁链（`minecraft:iron_chain`），允许堆叠 */
     private static ItemStack chainOrNull(ItemStack stack) {
-        if (stack.isEmpty() || !stack.is(Items.IRON_CHAIN) || stack.getCount() != 1) {
+        if (stack.isEmpty() || !stack.is(Items.IRON_CHAIN)) {
             return null;
         }
         return stack;

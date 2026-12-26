@@ -147,7 +147,10 @@ public final class DogBallBehavior {
     /** 当前档位 */
     public static Tier tierOf(Wolf wolf) {
         if (wolf.isWearingBodyArmor()) {
-            return Tier.HIGH;   // 作者指定：穿狼铠一律按高血量档
+            if (WolfArmorLoadout.isAnyTube(WolfArmorHandler.loadoutOf(wolf).get(WolfArmorLoadout.SLOT_TUBE))) {
+                return Tier.LOW;
+            }
+            return Tier.HIGH;   // 普通狼铠按高血量档；挂载球筒强制残血逻辑
         }
         float max = wolf.getMaxHealth();
         if (max <= 0.0F) {
@@ -216,6 +219,20 @@ public final class DogBallBehavior {
         // 「反击」的判据用原版的 lastHurtByMob：那是「打我的是谁」，
         // 和主动索敌（getTarget 由 AI 设）是两回事 —— 所以中档只清掉「不是打我的人」的目标。
         applyAggressionTier(wolf, tier, now);
+        ItemStack tubeStack = WolfArmorHandler.loadoutOf(wolf).get(WolfArmorLoadout.SLOT_TUBE);
+        if (tubeStack.getItem() instanceof BallTubeItem) {
+            if (WolfTubeAI.tickNormalOrAirburstTube(wolf, owner, now)) {
+                return;
+            }
+        } else if (tubeStack.getItem() instanceof ActiveDefenseBallTubeItem) {
+            if (!held.isEmpty()) {
+                deliverToOwner(wolf, owner, held, now, tier);
+                return;
+            }
+            wolf.setTarget(null);
+            WolfTubeAI.tickActiveDefenseTube(wolf, owner, now);
+            return;
+        }
 
         // ===== ① 嘴里有球 ⇒ 送回主人身边并抛给他 =====
         if (!held.isEmpty()) {
@@ -336,15 +353,47 @@ public final class DogBallBehavior {
     //  捡球
     // ==================================================================
 
-    /** 找 12 格内最稀有的一颗球并去捡 */
+        /** 纯逻辑：最稀有优先，同稀有度选最近球，等距按实体 ID 稳定决胜 */
+    public static int selectBestPickupIndex(int[] rarities, double[] distSqrs, int[] entityIds) {
+        if (rarities == null || distSqrs == null || entityIds == null
+                || rarities.length == 0 || rarities.length != distSqrs.length
+                || rarities.length != entityIds.length) {
+            return -1;
+        }
+        int best = 0;
+        for (int i = 1; i < rarities.length; i++) {
+            if (rarities[i] < rarities[best]) {
+                best = i;
+            } else if (rarities[i] == rarities[best]) {
+                double diff = distSqrs[i] - distSqrs[best];
+                if (diff < -1.0E-4D) {
+                    best = i;
+                } else if (Math.abs(diff) < 1.0E-4D && entityIds[i] < entityIds[best]) {
+                    best = i;
+                }
+            }
+        }
+        return best;
+    }
+/** 找 12 格内最稀有的一颗球并去捡 */
     private static void tryPickup(Wolf wolf, Player owner, Tier tier, long now) {
         Level level = wolf.level();
-        AABB box = owner.getBoundingBox().inflate(Config.dogScanRadius());
+        double scanRadius = Config.dogScanRadius();
+        AABB ownerBox = owner.getBoundingBox().inflate(scanRadius);
+        AABB wolfBox = wolf.getBoundingBox().inflate(scanRadius);
+        AABB box = ownerBox.minmax(wolfBox);
+        double maxOwnerDist = Math.max(11.0D, scanRadius);
+        double maxOwnerDistSq = maxOwnerDist * maxOwnerDist;
         List<Candidate> found = new ArrayList<>();
 
         // 形态一：地上的球实体（已静止）
         for (BallProjectile ball : level.getEntitiesOfClass(BallProjectile.class, box)) {
             if (!ball.isAlive() || !ball.isSettled() || ball.isPhantomOwned() || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())) {
+                continue;
+            }
+            Vec3 ballPos = ball.position();
+            if (!ownerBox.contains(ballPos)
+                    && !(wolfBox.contains(ballPos) && ballPos.distanceToSqr(owner.position()) <= maxOwnerDistSq)) {
                 continue;
             }
             ItemStack stack = ball.getItem();
@@ -357,6 +406,11 @@ public final class DogBallBehavior {
         for (ItemEntity drop : level.getEntitiesOfClass(ItemEntity.class, box)) {
             ItemStack stack = drop.getItem();
             if (!BallAmmo.isBall(stack) || stack.isEmpty()) {
+                continue;
+            }
+            Vec3 dropPos = drop.position();
+            if (!ownerBox.contains(dropPos)
+                    && !(wolfBox.contains(dropPos) && dropPos.distanceToSqr(owner.position()) <= maxOwnerDistSq)) {
                 continue;
             }
             found.add(new Candidate(stack.copyWithCount(1), null, drop));
@@ -376,7 +430,16 @@ public final class DogBallBehavior {
                 pool.add(c);
             }
         }
-        Candidate pick = pool.get(wolf.getRandom().nextInt(pool.size()));
+        int[] rarities = new int[pool.size()];
+        double[] distSqrs = new double[pool.size()];
+        int[] entityIds = new int[pool.size()];
+        for (int i = 0; i < pool.size(); i++) {
+            Candidate c = pool.get(i);
+            rarities[i] = c.rarity;
+            distSqrs[i] = c.position().distanceToSqr(wolf.position());
+            entityIds[i] = c.ball != null ? c.ball.getId() : (c.drop != null ? c.drop.getId() : 0);
+        }
+        Candidate pick = pool.get(selectBestPickupIndex(rarities, distSqrs, entityIds));
 
         // 已经贴到球边上了 ⇒ 直接捡起
         Vec3 pos = pick.position();
@@ -417,6 +480,30 @@ public final class DogBallBehavior {
             }
         }
         ItemStack repaired = applyDogRepair(beforeRepair.copy(), currentToughness, repairAmount);
+        if (wolf.isWearingBodyArmor()) {
+            WolfArmorLoadout loadout = WolfArmorHandler.loadoutOf(wolf);
+            ItemStack tubeStack = loadout.get(WolfArmorLoadout.SLOT_TUBE);
+            if (tubeStack.getItem() instanceof BallTubeItem) {
+                ItemStack lastFired = wolf.getData(ModAttachments.DOG_LAST_FIRED_TEMPLATE.get());
+                WolfArmorLoadout updated = loadout.tryInsertPickedBall(repaired, lastFired);
+                if (updated != null) {
+                    WolfArmorHandler.saveLoadout(wolf, updated);
+                    wolf.setData(ModAttachments.DOG_PICKUP_READY_AT.get(),
+                            wolf.level().getGameTime() + pickupCdFor(Tier.LOW));
+                    if (wolf.getOwner() instanceof Player pickupOwner) {
+                        ModAdvancements.award(pickupOwner, ModAdvancements.GOOD_DOG);
+                        if (awardBruce) {
+                            ModAdvancements.award(pickupOwner, ModAdvancements.ATTABOY_BRUCE);
+                        }
+                    }
+                    wolf.getNavigation().stop();
+                    wolf.level().playSound(null, wolf.getX(), wolf.getY(), wolf.getZ(),
+                            net.minecraft.sounds.SoundEvents.ITEM_PICKUP,
+                            net.minecraft.sounds.SoundSource.NEUTRAL, 0.5F, 1.3F);
+                    return;
+                }
+            }
+        }
         wolf.setData(ModAttachments.DOG_HELD_BALL.get(), repaired);
         // 【好狗狗】（作者 2026-12-05）：第一次帮忙捡到球就发给主人。
         // 放在「球已经进嘴」之后，捡失败/中途放弃都不算。

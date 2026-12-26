@@ -1,4 +1,5 @@
 package com.mcmodworkspace.rotationcraft.entity;
+import com.mcmodworkspace.rotationcraft.ActiveDefenseSystem;
 import com.mcmodworkspace.rotationcraft.BallTraitMapping;
 import com.mcmodworkspace.rotationcraft.BallTubeLogic;
 import com.mcmodworkspace.rotationcraft.ModSounds;
@@ -851,6 +852,9 @@ public static final int TRAIT_EVOCATION = 1 << 23;
 
     /** 本趟投掷里，这个特性生不生效（{@code TRAIT_*} 之一）。 */
     public boolean traitFired(int traitBit) {
+        if (!this.traitsRolled && !this.level().isClientSide()) {
+            this.rollTraitsOnce();
+        }
         return (this.getEntityData().get(FIRED_TRAITS) & traitBit) != 0;
     }
     /**
@@ -1332,6 +1336,12 @@ boolean tryAnchorStickSmoke(ServerLevel level, boolean forceBurst) {
     private int airburstStageTicks;
     private int airburstStageExpandTicks;
     private int airburstStagePauseTicks;
+    private enum AirburstTriggerReason {
+        FUSE_TIMEOUT,
+        PROXIMITY_ENTITY,
+        DEFAULT
+    }
+    java.util.UUID airburstAimTargetId;
     int airburstReleaseTick = -1;
     int airburstVolleyId = 0;
     private boolean durabilityConsumedThisThrow = false;
@@ -1339,6 +1349,7 @@ boolean tryAnchorStickSmoke(ServerLevel level, boolean forceBurst) {
     boolean activeDefenseIntercepted;
     java.util.UUID activeDefenseTargetId;
     java.util.UUID activeDefenseProtectedPlayerId;
+java.util.UUID activeDefenseCarrierId;
     /** \u3010\u5934\u76ae\u5c51\u3011\u55b7\u5c04\u7ed3\u675f\u540e\u662f\u5426\u6b63\u5f0f\u7834\u788e */
     boolean dandruffPendingBurst;
     /** \u3010\u5934\u76ae\u5c51\u3011\u55b7\u5c04\u671f\u95f4\u951a\u5b9a\u4f4d\u7f6e */
@@ -1544,6 +1555,9 @@ boolean hellfireIgnited = false;
         output.putFloat("rc_heat", this.heat);
         output.putBoolean("rc_airburst_armed", this.airburstArmed);
         output.putBoolean("rc_airburst_silenced", this.airburstSilenced);
+        if (this.airburstAimTargetId != null) {
+            output.putString("rc_airburst_aim_target", this.airburstAimTargetId.toString());
+        }
         output.putBoolean("rc_durability_consumed", this.durabilityConsumedThisThrow);
         output.putInt("rc_airburst_ticks", this.airburstFlightTicks);
         output.putInt("rc_airburst_init_tough", this.airburstInitialToughness);
@@ -1559,6 +1573,10 @@ boolean hellfireIgnited = false;
         if (this.activeDefenseProtectedPlayerId != null) {
             output.putLong("rc_active_defense_protected_msb", this.activeDefenseProtectedPlayerId.getMostSignificantBits());
             output.putLong("rc_active_defense_protected_lsb", this.activeDefenseProtectedPlayerId.getLeastSignificantBits());
+        }
+        if (this.activeDefenseCarrierId != null) {
+            output.putLong("rc_active_defense_carrier_msb", this.activeDefenseCarrierId.getMostSignificantBits());
+            output.putLong("rc_active_defense_carrier_lsb", this.activeDefenseCarrierId.getLeastSignificantBits());
         }
         output.putBoolean("rc_airburst_staging", this.isAirburstStaging());
         if (this.airburstStageOrigin != null) {
@@ -1597,6 +1615,15 @@ boolean hellfireIgnited = false;
         this.hiddenHp = input.getIntOr("HiddenHp", -1);   // -1 = 没存过，交给懒初始化
         this.airburstArmed = input.getBooleanOr("rc_airburst_armed", false);
         this.airburstSilenced = input.getBooleanOr("rc_airburst_silenced", false);
+        this.airburstAimTargetId = null;
+        String aimTargetStr = input.getStringOr("rc_airburst_aim_target", "");
+        if (!aimTargetStr.isEmpty()) {
+            try {
+                this.airburstAimTargetId = java.util.UUID.fromString(aimTargetStr);
+            } catch (IllegalArgumentException ignored) {
+                this.airburstAimTargetId = null;
+            }
+        }
         this.durabilityConsumedThisThrow = input.getBooleanOr("rc_durability_consumed", false);
         this.airburstFlightTicks = input.getIntOr("rc_airburst_ticks", 0);
         this.airburstInitialToughness = input.getIntOr("rc_airburst_init_tough", BallBehavior.NOT_TOUGH);
@@ -1611,6 +1638,9 @@ boolean hellfireIgnited = false;
         long protectedMsb = input.getLongOr("rc_active_defense_protected_msb", 0L);
         long protectedLsb = input.getLongOr("rc_active_defense_protected_lsb", 0L);
         this.activeDefenseProtectedPlayerId = (protectedMsb == 0L && protectedLsb == 0L) ? null : new java.util.UUID(protectedMsb, protectedLsb);
+        long carrierMsb = input.getLongOr("rc_active_defense_carrier_msb", 0L);
+        long carrierLsb = input.getLongOr("rc_active_defense_carrier_lsb", 0L);
+        this.activeDefenseCarrierId = (carrierMsb == 0L && carrierLsb == 0L) ? null : new java.util.UUID(carrierMsb, carrierLsb);
         boolean stageStaging = input.getBooleanOr("rc_airburst_staging", false);
         double originX = input.getDoubleOr("rc_airburst_origin_x", Double.NaN);
         double originY = input.getDoubleOr("rc_airburst_origin_y", Double.NaN);
@@ -1802,9 +1832,16 @@ boolean hellfireIgnited = false;
     }
 
     public void configureActiveDefenseInterceptor(java.util.UUID targetId, java.util.UUID protectedPlayerId) {
+        this.configureActiveDefenseInterceptor(targetId, protectedPlayerId, protectedPlayerId);
+    }
+
+    public void configureActiveDefenseInterceptor(java.util.UUID targetId,
+                                                  java.util.UUID carrierId,
+                                                  java.util.UUID protectedPlayerId) {
         this.activeDefenseInterceptor = true;
         this.activeDefenseIntercepted = false;
         this.activeDefenseTargetId = targetId;
+        this.activeDefenseCarrierId = carrierId;
         this.activeDefenseProtectedPlayerId = protectedPlayerId;
     }
 
@@ -1861,6 +1898,11 @@ boolean hellfireIgnited = false;
     }
 
     private void triggerAirburst(ServerLevel level) {
+        this.triggerAirburst(level, AirburstTriggerReason.DEFAULT, java.util.List.of());
+    }
+
+    private void triggerAirburst(ServerLevel level, AirburstTriggerReason reason,
+                                 java.util.List<LivingEntity> proximityTargets) {
         this.airburstArmed = false;
         this.airburstSilenced = true;
         Vec3 burstOrigin = this.position();
@@ -1870,11 +1912,37 @@ boolean hellfireIgnited = false;
         BallTubeLogic.AirburstPlan plan = BallTubeLogic.computeAirburstPlan(
                 this.getToughness(), Config.airburstToughnessCost());
         java.util.Random rng = new java.util.Random(this.random.nextLong());
-        List<Vec3> dirs = BallTubeLogic.pickAirburstDirections(plan.projectileCount(), rng);
+        java.util.List<BallTubeLogic.AirburstAssignedSlot> assigned;
+        if (reason == AirburstTriggerReason.PROXIMITY_ENTITY
+                && proximityTargets != null && !proximityTargets.isEmpty()) {
+            Vec3 toMain = proximityTargets.get(0).getBoundingBox().getCenter().subtract(burstOrigin);
+            Vec3 anchorDir = toMain.lengthSqr() > 1.0E-8D
+                    ? toMain.normalize()
+                    : BallTubeLogic.AIRBURST_DOWN_ANCHOR;
+            java.util.List<Vec3> rotated = BallTubeLogic.rotateIcosahedronToAnchor(anchorDir);
+            java.util.List<Vec3> targetDirs = new java.util.ArrayList<>(proximityTargets.size());
+            for (LivingEntity target : proximityTargets) {
+                Vec3 toTarget = target.getBoundingBox().getCenter().subtract(burstOrigin);
+                targetDirs.add(toTarget.lengthSqr() > 1.0E-8D ? toTarget.normalize() : anchorDir);
+            }
+            assigned = BallTubeLogic.assignAirburstTargets(
+                    rotated, plan.projectileCount(), targetDirs, rng);
+        } else {
+            Vec3 anchorDir = (reason == AirburstTriggerReason.FUSE_TIMEOUT)
+                    ? BallTubeLogic.AIRBURST_DOWN_ANCHOR
+                    : null;
+            java.util.List<Vec3> dirs = BallTubeLogic.pickAirburstDirections(
+                    plan.projectileCount(), anchorDir, rng);
+            assigned = new java.util.ArrayList<>(dirs.size());
+            for (Vec3 dir : dirs) {
+                assigned.add(new BallTubeLogic.AirburstAssignedSlot(dir, -1));
+            }
+        }
         ItemStack templateStack = this.getItem().copyWithCount(1);
         Entity ownerEntity = this.getOwner();
         LivingEntity owner = ownerEntity instanceof LivingEntity living ? living : null;
-        for (Vec3 dir : dirs) {
+        for (BallTubeLogic.AirburstAssignedSlot slot : assigned) {
+            Vec3 dir = slot.direction();
             BallProjectile child = new BallProjectile(level, owner, templateStack);
             child.airburstVolleyId = this.getId();
             child.setMultishotSide(true);
@@ -1885,6 +1953,13 @@ boolean hellfireIgnited = false;
             child.setLaunchMultiplier(this.launchMultiplier);
             child.setPierceLevel(this.getPierceLevel());
             child.setFromCrossbow(this.isFromCrossbow());
+            int tIdx = slot.targetIndex();
+            if (reason == AirburstTriggerReason.PROXIMITY_ENTITY
+                    && proximityTargets != null && tIdx >= 0 && tIdx < proximityTargets.size()) {
+                child.airburstAimTargetId = proximityTargets.get(tIdx).getUUID();
+            } else {
+                child.airburstAimTargetId = null;
+            }
             Vec3 probeEnd = burstOrigin.add(dir.scale(circumradius + BallTubeLogic.AIRBURST_WALL_MARGIN));
             net.minecraft.world.phys.BlockHitResult probeHit = level.clip(new net.minecraft.world.level.ClipContext(
                     burstOrigin, probeEnd, net.minecraft.world.level.ClipContext.Block.COLLIDER,
@@ -1904,14 +1979,13 @@ boolean hellfireIgnited = false;
             this.discard();
         } else {
             this.setToughness(plan.remainingParentToughness());
-        this.durabilityConsumedThisThrow = true;
+            this.durabilityConsumedThisThrow = true;
             this.setDeltaMovement(Vec3.ZERO);
             this.homingBack = false;
             this.noPhysics = false;
             this.setNoGravity(false);
         }
     }
-
     public boolean isTough() {
         return this.getToughness() != BallBehavior.NOT_TOUGH;
     }
@@ -2818,7 +2892,39 @@ boolean hellfireIgnited = false;
                 this.setNoGravity(false);
                 this.airburstStageOrigin = null;
                 this.airburstStageDir = null;
-                this.shoot(releaseDir.x, releaseDir.y, releaseDir.z, releaseSpeed, 0.0F);
+                if (this.airburstAimTargetId != null && this.level() instanceof ServerLevel releaseLevel) {
+            Entity aimEntity = releaseLevel.getEntity(this.airburstAimTargetId);
+            if (aimEntity instanceof LivingEntity aimTarget && aimTarget.isAlive()) {
+                Vec3 targetCenter = aimTarget.getBoundingBox().getCenter();
+                boolean instantShriek = this.shriekAllowed()
+                        && !this.shriekFired
+                        && this.profile().hasFlag(BallBehavior.BallProfile.FLAG_SHRIEK)
+                        && this.traitFired(TRAIT_SHRIEK);
+                if (instantShriek) {
+                    Vec3 direct = targetCenter.subtract(releasePos);
+                    if (direct.lengthSqr() > 1.0E-8D) {
+                        releaseDir = direct.normalize();
+                    }
+                } else {
+                    Vec3 rawVel = aimTarget.getDeltaMovement();
+                    Vec3 targetVel = (aimTarget.onGround() && rawVel.y < 0.0D)
+                            ? new Vec3(rawVel.x, 0.0D, rawVel.z)
+                            : rawVel;
+                    double effectiveSpeed = (double) releaseSpeed * (double) this.launchMultiplier;
+                    double gravity = BallWeight.gravityFor(this.getWeight(), this.isFromCrossbow());
+                    double drag = (this.isInWater() && !this.profile().hasFlag(BallBehavior.BallProfile.FLAG_WATERPROOF))
+                            ? WATER_INERTIA
+                            : 0.99D;
+                    Vec3 solved = BallTubeLogic.solveBallisticAimDirection(
+                            releasePos, targetCenter, targetVel, effectiveSpeed, gravity, drag);
+                    if (solved != null && solved.lengthSqr() > 1.0E-8D) {
+                        releaseDir = solved;
+                    }
+                }
+            }
+            this.airburstAimTargetId = null;
+        }
+        this.shoot(releaseDir.x, releaseDir.y, releaseDir.z, releaseSpeed, 0.0F);
                 this.needsSync = true;
             }
         }
@@ -2876,31 +2982,35 @@ boolean hellfireIgnited = false;
                 && !this.isRemoved() && !this.isSettled()
                 && !this.isStickActive() && !this.isDandruffSpraying()) {
             this.airburstFlightTicks++;
-            boolean shouldTrigger = this.airburstFlightTicks >= Config.airburstFuseTicks();
-            if (!shouldTrigger) {
-                double radius = Config.airburstProximityRadius();
-                net.minecraft.world.phys.AABB scanBox = this.getBoundingBox().inflate(radius);
-                for (LivingEntity target : airburstLevel.getEntitiesOfClass(LivingEntity.class, scanBox)) {
-                    if (!target.isAlive() || target == this.getOwner()) {
-                        continue;
-                    }
-                    if (target instanceof Player playerTarget && playerTarget.isSpectator()) {
-                        continue;
-                    }
-                    if (this.getBoundingBox().distanceToSqr(target.getBoundingBox()) <= radius * radius) {
-                        shouldTrigger = true;
-                        break;
-                    }
+            double radius = Config.airburstProximityRadius();
+            double radiusSqr = radius * radius;
+            net.minecraft.world.phys.AABB scanBox = this.getBoundingBox().inflate(radius);
+            java.util.List<LivingEntity> proximityTargets = new java.util.ArrayList<>();
+            for (LivingEntity target : airburstLevel.getEntitiesOfClass(LivingEntity.class, scanBox)) {
+                if (!target.isAlive() || target == this.getOwner()) {
+                    continue;
+                }
+                if (target instanceof Player playerTarget && playerTarget.isSpectator()) {
+                    continue;
+                }
+                double distSqr = this.getBoundingBox().distanceToSqr(target.getBoundingBox());
+                if (distSqr <= radiusSqr) {
+                    proximityTargets.add(target);
                 }
             }
-            if (shouldTrigger) {
-                this.triggerAirburst(airburstLevel);
+            proximityTargets.sort(java.util.Comparator.comparingDouble(
+                    target -> this.getBoundingBox().distanceToSqr(target.getBoundingBox())));
+            if (!proximityTargets.isEmpty()) {
+                this.triggerAirburst(airburstLevel, AirburstTriggerReason.PROXIMITY_ENTITY, proximityTargets);
                 if (this.isRemoved()) {
                     return;
                 }
-            }
-        }
-        // 作者 2026-10-18：世界里的球实体一直带「发光」轮廓（无限时长）。
+            } else if (this.airburstFlightTicks >= Config.airburstFuseTicks()) {
+                this.triggerAirburst(airburstLevel, AirburstTriggerReason.FUSE_TIMEOUT, java.util.List.of());
+                if (this.isRemoved()) {
+                    return;
+                }
+            }        }// 作者 2026-10-18：世界里的球实体一直带「发光」轮廓（无限时长）。
         // 用 setGlowingTag 而不是 GLOWING 药水效果 —— 药水有持续时间要每 tick 续期，
         // 而发光标记是实体上的布尔状态，设置一次就是永久的。
         this.setGlowingTag(true);
@@ -2927,6 +3037,11 @@ boolean hellfireIgnited = false;
         //    一直飞得很顺（这段代码从空气动力球那一版起就是这样），
         //    绕过父类反而把手感改坏了。已经撤掉，恢复成直接 super.tick()。
 super.tick();
+        if (this.level() instanceof ServerLevel trailLevel
+                && this.activeDefenseInterceptor && !this.activeDefenseIntercepted) {
+            ActiveDefenseSystem.spawnInterceptTrail(trailLevel,
+                    new Vec3(this.xo, this.yo, this.zo), this.position());
+        }
         if (BasaltSmokeManager.shouldSkipPostTick(this.stickActive, this.isDandruffSpraying(), this.isRemoved())) {
             return;
         }
@@ -3839,38 +3954,66 @@ for (BallProjectile other : others) {
                 continue; // 这一 tick 的路径根本没碰到
             }
 
+            if (activeDefensePair) {
+            BallPhysicsCore interceptor = thisInterceptsOther ? this : other;
+            BallPhysicsCore victim = thisInterceptsOther ? other : this;
+            Vec3 carrierCenter = null;
+            Vec3 ownerCenter = null;
+            if (this.level() instanceof ServerLevel interceptLevel) {
+                Entity carrierEntity = interceptor.activeDefenseCarrierId != null
+                        ? interceptLevel.getEntity(interceptor.activeDefenseCarrierId) : null;
+                if (carrierEntity != null) {
+                    carrierCenter = carrierEntity.getBoundingBox().getCenter();
+                }
+                if (interceptor.activeDefenseProtectedPlayerId != null) {
+                    Entity ownerEntity = interceptLevel.getEntity(interceptor.activeDefenseProtectedPlayerId);
+                    if (ownerEntity != null && ownerEntity != carrierEntity) {
+                        ownerCenter = ownerEntity.getBoundingBox().getCenter();
+                    }
+                }
+            }
+            Vec3 primaryCenter = carrierCenter != null ? carrierCenter : ownerCenter;
+            Vec3 secondaryCenter = carrierCenter != null ? ownerCenter : null;
+            ProjectileDamageLogic.DeflectionResult result = ProjectileDamageLogic.computeProjectileDeflection(
+                    interceptor.position(), interceptor.getDeltaMovement(),
+                    Math.max(1.0D, interceptor.getWeight()), interceptor.getBounce(),
+                    victim.position(), victim.getDeltaMovement(), Math.max(1.0D, victim.getWeight()),
+                    true, primaryCenter, secondaryCenter);
+            interceptor.setDeltaMovement(result.ballVel());
+            applyDeflectedImpulse(victim, result.otherVel());
+            victim.wisdomLockedTargetId = null;
+            victim.wisdomLockedTicks = 0;
+            if (this.level() instanceof ServerLevel interceptLevel) {
+                Vec3 hitPos = victim.position();
+                interceptLevel.sendParticles(ParticleTypes.CRIT, hitPos.x, hitPos.y, hitPos.z,
+                        4, 0.1D, 0.1D, 0.1D, 0.05D);
+                interceptLevel.playSound(null, hitPos.x, hitPos.y, hitPos.z,
+                        SoundEvents.PLAYER_ATTACK_WEAK, SoundSource.PLAYERS, 0.35F, 1.4F);
+                if (!interceptor.activeDefenseIntercepted) {
+                    interceptor.handleActiveDefenseIntercept(interceptLevel, hitPos, victim);
+                }
+            }
+        } else {
             Vec3 delta = other.position().subtract(this.position());
             if (delta.lengthSqr() < 1.0E-6D) {
                 continue;
             }
             Vec3 normal = delta.normalize();
-
             double v1 = this.getDeltaMovement().dot(normal);
             double v2 = other.getDeltaMovement().dot(normal);
-            // 已经在分离就不重复处理
             if (v1 - v2 <= 0.0D) {
                 continue;
             }
-
             double m1 = Math.max(1.0D, this.getWeight());
             double m2 = Math.max(1.0D, other.getWeight());
             double e = (this.getBounce() + other.getBounce()) / 20.0D;
-
             double u1 = ((m1 - e * m2) * v1 + (1.0D + e) * m2 * v2) / (m1 + m2);
             double u2 = ((m2 - e * m1) * v2 + (1.0D + e) * m1 * v1) / (m1 + m2);
-
             this.setDeltaMovement(this.getDeltaMovement().add(normal.scale(u1 - v1)));
             other.setDeltaMovement(other.getDeltaMovement().add(normal.scale(u2 - v2)));
-            if (this.level() instanceof ServerLevel interceptLevel) {
-                if (thisInterceptsOther && !this.activeDefenseIntercepted) {
-                    this.handleActiveDefenseIntercept(interceptLevel, other.position(), other);
-                }
-                if (otherInterceptsThis && !other.activeDefenseIntercepted) {
-                    other.handleActiveDefenseIntercept(interceptLevel, this.position(), this);
-                }
-            }
+        }
 
-            // ⚠️ **球撞球不再扣耐久**（作者 2026-10-09 修正）。
+        // ⚠️ **球撞球不再扣耐久**（作者 2026-10-09 修正）。
             //
             //    原来的规则是「两边各扣 1 点耐久」，但球是会互相持续接触的 ——
             //    两个铁球撞在一起时每刻都在触发，<b>不到一秒就把耐久耗光当场炸掉</b>。
@@ -3931,18 +4074,30 @@ for (BallProjectile other : others) {
             if (relativeFrom.add(relativeMove.scale(t)).lengthSqr() > contact * contact) {
                 continue;
             }
-            Vec3 protectedCenter = null;
-            if (this.activeDefenseInterceptor && this.activeDefenseProtectedPlayerId != null) {
-                Player protectedPlayer = level.getPlayerByUUID(this.activeDefenseProtectedPlayerId);
-                if (protectedPlayer != null) {
-                    protectedCenter = protectedPlayer.getBoundingBox().getCenter();
+            Vec3 carrierCenter = null;
+        Vec3 ownerCenter = null;
+        if (this.activeDefenseInterceptor) {
+            if (this.activeDefenseCarrierId != null) {
+                Entity carrierEntity = level.getEntity(this.activeDefenseCarrierId);
+                if (carrierEntity != null) {
+                    carrierCenter = carrierEntity.getBoundingBox().getCenter();
                 }
             }
-            ProjectileDamageLogic.DeflectionResult result = ProjectileDamageLogic.computeProjectileDeflection(
-                    this.position(), this.getDeltaMovement(), Math.max(1.0D, this.getWeight()), this.getBounce(),
-                    other.position(), other.getDeltaMovement(), 1.0D,
-                    this.activeDefenseInterceptor && protectedCenter != null, protectedCenter);
-            this.setDeltaMovement(result.ballVel());
+            if (this.activeDefenseProtectedPlayerId != null) {
+                Entity ownerEntity = level.getEntity(this.activeDefenseProtectedPlayerId);
+                if (ownerEntity != null && ownerEntity != level.getEntity(this.activeDefenseCarrierId)) {
+                    ownerCenter = ownerEntity.getBoundingBox().getCenter();
+                }
+            }
+        }
+        Vec3 protectedCenter = carrierCenter != null ? carrierCenter : ownerCenter;
+        Vec3 secondaryProtectedCenter = carrierCenter != null ? ownerCenter : null;
+        ProjectileDamageLogic.DeflectionResult result = ProjectileDamageLogic.computeProjectileDeflection(
+                this.position(), this.getDeltaMovement(), Math.max(1.0D, this.getWeight()), this.getBounce(),
+                other.position(), other.getDeltaMovement(), 1.0D,
+                this.activeDefenseInterceptor && protectedCenter != null,
+                protectedCenter, secondaryProtectedCenter);
+        this.setDeltaMovement(result.ballVel());
             applyDeflectedImpulse(other, result.otherVel());
             if (other instanceof BallPhysicsCore otherBall) {
                 otherBall.wisdomLockedTargetId = null;
@@ -3977,13 +4132,20 @@ for (BallProjectile other : others) {
     }
     public void resolveImmediateActiveDefenseIntercept(ServerLevel level,
             net.minecraft.world.entity.projectile.Projectile target, Vec3 hitPos, Vec3 protectedCenter) {
+        this.resolveImmediateActiveDefenseIntercept(level, target, hitPos, protectedCenter, null);
+    }
+
+    public void resolveImmediateActiveDefenseIntercept(ServerLevel level,
+            net.minecraft.world.entity.projectile.Projectile target, Vec3 hitPos,
+            Vec3 protectedCenter, Vec3 secondaryProtectedCenter) {
         this.setPos(hitPos.x, hitPos.y, hitPos.z);
         if (!this.traitsRolled) {
             this.rollTraitsOnce();
         }
         ProjectileDamageLogic.DeflectionResult result = ProjectileDamageLogic.computeProjectileDeflection(
                 this.position(), this.getDeltaMovement(), Math.max(1.0D, this.getWeight()), this.getBounce(),
-                target.position(), target.getDeltaMovement(), 1.0D, true, protectedCenter);
+                target.position(), target.getDeltaMovement(), 1.0D, true,
+                protectedCenter, secondaryProtectedCenter);
         this.setDeltaMovement(result.ballVel());
         applyDeflectedImpulse(target, result.otherVel());
         if (target instanceof BallPhysicsCore otherBall) {
@@ -4007,6 +4169,7 @@ for (BallProjectile other : others) {
             this.rollTraitsOnce();
         }
         this.activeDefenseIntercepted = true;
+        ActiveDefenseSystem.spawnInterceptTrail(level, this.position(), hitPos);
         this.setPos(hitPos.x, hitPos.y, hitPos.z);
         this.tryTriggerHellfireOnceAt(level, hitPos);
         if (target instanceof BallPhysicsCore otherBall && this.profile().hellfireThreshold() > 0) {

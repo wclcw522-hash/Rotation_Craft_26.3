@@ -1,5 +1,12 @@
 package com.mcmodworkspace.rotationcraft.mixin;
 
+import com.mcmodworkspace.rotationcraft.BallCuttingRecipe;
+import com.mcmodworkspace.rotationcraft.BallClusterItem;
+import com.mcmodworkspace.rotationcraft.BallEvocation;
+import com.mcmodworkspace.rotationcraft.BallItem;
+import com.mcmodworkspace.rotationcraft.ModComponents;
+import net.minecraft.world.item.ItemStackTemplate;
+import java.util.ArrayList;
 import net.minecraft.world.item.crafting.display.SlotDisplay;
 import com.mcmodworkspace.rotationcraft.ModItems;
 import net.minecraft.world.Container;
@@ -53,55 +60,76 @@ public abstract class StonecutterMenuMixin {
     @Shadow
     private DataSlot selectedRecipeIndex;
 
+    @Shadow
+    private ItemStack input;
+
+    @Shadow
+    private void setupRecipeList(ItemStack stack) {
+        throw new AssertionError();
+    }
+
     /**
      * 组合球 → 把「产物是半球」的那条配方从可见列表里摘掉。
      *
      * <p>只对组合球生效（普通球两种切法都合法）。摘完如果当前选中索引越界就重置成 -1。</p>
      */
     @Inject(method = "slotsChanged", at = @At("TAIL"), require = 0)
-    private void rotationcraft$dropComboHalfRecipe(Container container, CallbackInfo ci) {
+    private void rotationcraft$syncBallCuttingOptions(Container container, CallbackInfo ci) {
         StonecutterMenu self = (StonecutterMenu) (Object) this;
         ItemStack in = self.getSlot(StonecutterMenu.INPUT_SLOT).getItem();
-
-
-        if (!in.is(ModItems.COMBO_BALL.get())) {
+        if (!in.isEmpty()
+                && (BallClusterItem.isCluster(in) || in.is(ModItems.COMBO_BALL.get()))
+                && !ItemStack.isSameItemSameComponents(in, this.input)) {
+            this.input = in.copy();
+            this.setupRecipeList(in);
+        }
+        if (in.isEmpty() || this.recipesForInput.isEmpty()) {
             return;
         }
-        if (this.recipesForInput.size() <= 1) {
-            return;
+        ItemStack probe = BallClusterItem.asBall(in);
+        int sourceIndex = BallCuttingRecipe.sourceIndexFor(in);
+        boolean isCombo = probe.is(ModItems.COMBO_BALL.get());
+        boolean canCutBall = !probe.isEmpty() && sourceIndex >= 0
+                && !BallEvocation.isEnchantedBookMode(probe) && BallItem.canBeCut(probe);
+        List<SelectableRecipe.SingleInputEntry<StonecutterRecipe>> updated = new ArrayList<>();
+        boolean changed = false;
+        for (SelectableRecipe.SingleInputEntry<StonecutterRecipe> entry : this.recipesForInput.entries()) {
+            SlotDisplay display = entry.recipe().optionDisplay();
+            if (display instanceof SlotDisplay.ItemStackSlotDisplay slotDisplay) {
+                ItemStack preview = slotDisplay.stack().create();
+                boolean isHalf = preview.is(ModItems.BALL_HALF.get());
+                boolean isQuarter = preview.is(ModItems.BALL_QUARTER.get());
+                if (isHalf || isQuarter) {
+                    if (!BallCuttingRecipe.shouldKeepCuttingOption(canCutBall, isCombo, isHalf)) {
+                        changed = true;
+                        continue;
+                    }
+                    int targetCount = BallCuttingRecipe.previewOptionCount(isCombo, preview.getCount());
+                    Integer oldSource = preview.get(ModComponents.FRAGMENT_SOURCE.get());
+                    if (oldSource == null || oldSource != sourceIndex || preview.getCount() != targetCount) {
+                        preview.set(ModComponents.FRAGMENT_SOURCE.get(), sourceIndex);
+                        preview.setCount(targetCount);
+                        SlotDisplay updatedDisplay = new SlotDisplay.ItemStackSlotDisplay(
+                                ItemStackTemplate.fromNonEmptyStack(preview));
+                        SelectableRecipe<StonecutterRecipe> updatedRecipe =
+                                new SelectableRecipe<>(updatedDisplay, entry.recipe().recipe());
+                        updated.add(new SelectableRecipe.SingleInputEntry<>(entry.input(), updatedRecipe));
+                        changed = true;
+                    } else {
+                        updated.add(entry);
+                    }
+                    continue;
+                }
+            }
+            updated.add(entry);
         }
-
-
-        List<SelectableRecipe.SingleInputEntry<StonecutterRecipe>> kept =
-                this.recipesForInput.entries().stream()
-                        .filter(entry -> {
-                            // ⚠️ 只能用 optionDisplay 判断 —— 客户端的 SingleInputSet 是走
-                            //    noRecipeCodec 同步过来的，recipe 引用被剥掉了（Optional.empty），
-                            //    按 recipe 判会让客户端一条都过滤不掉，界面上仍然是两个配方。
-                            //
-                            // ⚠️⚠️ 而且 `ItemStackTemplate.item()` 返回的是 **Reference<Item>**，
-                            //    不是 Item —— 拿它直接跟 `ModItems.BALL_HALF.get()` 比永远不相等，
-                            //    过滤会静默失效（实测过：日志里 item=Reference{...ball_half}）。
-                            //    所以这里先 create() 出 ItemStack，再用 is() 比。
-                            var display = entry.recipe().optionDisplay();
-                            if (display instanceof SlotDisplay.ItemStackSlotDisplay slot) {
-                                ItemStack preview = slot.stack().create();
-                                return !preview.is(ModItems.BALL_HALF.get());
-                            }
-                            return true;
-                        })
-                        .toList();
-
-        if (kept.size() == this.recipesForInput.size()) {
-            return;   // 没有可摘的
-        }
-
-        this.recipesForInput = new SelectableRecipe.SingleInputSet<>(kept);
-        if (this.selectedRecipeIndex.get() >= this.recipesForInput.size()) {
-            this.selectedRecipeIndex.set(-1);
+        if (changed) {
+            this.recipesForInput = new SelectableRecipe.SingleInputSet<>(updated);
+            if (this.selectedRecipeIndex.get() >= this.recipesForInput.size()) {
+                this.selectedRecipeIndex.set(-1);
+            }
         }
     }
-
     /**
      * 修「第 0 条配方第一次点没反应」。
      *

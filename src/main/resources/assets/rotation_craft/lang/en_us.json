@@ -58,6 +58,7 @@
   "tooltip.rotation_craft.pouch.transit": "Transit: %1$s balls (%2$s / %3$s slots)",
   "tooltip.rotation_craft.pouch.next": "Next tier: %1$s",
   "key.categories.rotation_craft": "Rotation Craft",
+  "key.category.rotation_craft.main": "Rotation Craft",
   "key.rotation_craft.open_pouch": "Open Ball Pouch",
   "key.rotation_craft.radial_menu": "Open Ammo Radial",
   "gui.rotation_craft.radial_menu": "Select Ammo",
@@ -324,5 +325,6 @@
   "item.rotation_craft.active_defense_ball_tube_3": "Triple Active Defense Ball Tube",
   "tooltip.rotation_craft.active_defense.ammo": "Ammo: %1$s",
   "container.rotation_craft.active_defense_tube": "Active Defense Ball Tube",
-  "item.rotation_craft.active_defense_ball_tube_5": "Penta Active Defense Ball Tube"
+  "item.rotation_craft.active_defense_ball_tube_5": "Penta Active Defense Ball Tube",
+  "container.rotation_craft.wolf_armor": "Wolf Armor Loadout"
 }

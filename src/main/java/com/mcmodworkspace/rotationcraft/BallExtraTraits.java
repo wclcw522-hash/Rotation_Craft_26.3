@@ -1510,10 +1510,22 @@ private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level
     /** 这只怪物现在是否处于【封印】期间 */
     public static boolean isSealed(LivingEntity mob) {
         Long until = mob.getData(ModAttachments.SEALED_UNTIL.get());
-        if (until == null || until <= 0L) {
+        if (until == null) {
             return false;
         }
-        return mob.level().getGameTime() < until;
+        return isSealedUntil(until, mob.level().getGameTime());
+    }
+
+    public static boolean isSealedUntil(long sealedUntil, long now) {
+        return sealedUntil > 0L && now < sealedUntil;
+    }
+
+    public static boolean shouldBlockSealedTargetChange(boolean sealed, boolean hasNewTarget) {
+        return sealed && hasNewTarget;
+    }
+
+    public static boolean shouldCancelSealedDirectAttack(boolean directAttackerIsMob, boolean directAttackerSealed) {
+        return directAttackerIsMob && directAttackerSealed;
     }
 
     /** 让玩家快捷栏里随机一件物品进入 3 秒冷却 */
@@ -1590,9 +1602,24 @@ private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level
     /** 清掉攻击目标：光清 {@code setTarget} 不够，猪灵这类还会从脑记忆里把目标翻出来 */
     private static void clearAttackTarget(Mob mob) {
         mob.setTarget(null);
+        mob.setLastHurtByMob(null);
+        mob.setAggressive(false);
+        if (mob.isUsingItem()) {
+            mob.stopUsingItem();
+        }
+        if (mob instanceof net.minecraft.world.entity.NeutralMob neutral) {
+            neutral.stopBeingAngry();
+        }
+        if (mob instanceof net.minecraft.world.entity.monster.Creeper creeper) {
+            creeper.setSwellDir(-1);
+        }
+        if (mob instanceof net.minecraft.world.entity.monster.Blaze blaze) {
+            ((BlazeAccess) blaze).rotationcraft$setCharged(false);
+        }
         var brain = mob.getBrain();
         if (brain != null) {
             brain.eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET);
+            brain.eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ANGRY_AT);
         }
     }
 
@@ -1617,9 +1644,40 @@ private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level
         if (!isSealed(mob)) {
             return;
         }
-        // 只清「攻击型」生物的目标，别去动村民 / 动物这类的中立行为
-        if (mob instanceof Enemy) {
+        clearAttackTarget(mob);
+    }
+
+    @SubscribeEvent
+    public static void onEntityTickPre(EntityTickEvent.Pre event) {
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide()) {
+            return;
+        }
+        if (isSealed(mob)) {
             clearAttackTarget(mob);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onSealedChangeTarget(
+            net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide()) {
+            return;
+        }
+        if (shouldBlockSealedTargetChange(isSealed(mob), event.getNewAboutToBeSetTarget() != null)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onSealedIncomingDamage(
+            net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
+        if (event.getEntity().level().isClientSide()) {
+            return;
+        }
+        net.minecraft.world.entity.Entity direct = event.getSource().getDirectEntity();
+        if (direct instanceof Mob directMob
+                && shouldCancelSealedDirectAttack(true, isSealed(directMob))) {
+            event.setCanceled(true);
         }
     }
 

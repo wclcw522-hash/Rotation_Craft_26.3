@@ -232,5 +232,16 @@ public final class BallPouchHud implements GuiLayer {
             graphics.text(minecraft.font, amount,
                     x + 19 - 2 - minecraft.font.width(amount), top + 6 + 3 + 3, 0xFFFFFFFF, true);
         }
-    }
+            for (int i = 0; i < 9; i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (com.mcmodworkspace.rotationcraft.ActiveDefenseBallTubeItem.isTube(stack)) {
+                com.mcmodworkspace.rotationcraft.client.ActiveDefenseTubeDecorator.renderTubeOverlay(
+                        graphics, minecraft.font, stack, left + i * 20 + 3, top + 3);
+            }
+        }
+        ItemStack offhand = player.getOffhandItem();
+        if (com.mcmodworkspace.rotationcraft.ActiveDefenseBallTubeItem.isTube(offhand)) {
+            com.mcmodworkspace.rotationcraft.client.ActiveDefenseTubeDecorator.renderTubeOverlay(
+                    graphics, minecraft.font, offhand, left + 9 * 20 + 3, top + 3);
+        }}
 }

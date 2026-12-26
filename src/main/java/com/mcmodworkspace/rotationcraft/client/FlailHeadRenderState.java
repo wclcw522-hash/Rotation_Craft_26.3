@@ -24,6 +24,9 @@ public class FlailHeadRenderState extends ThrownItemRenderState {
      */
     public String ball3dKey = null;
 
+    /** 组合球四象限 3D 材质 key（下标 0..3 = 象限 1..4；非组合球为 null） */
+    public String[] comboQuadrantKeys = null;
+
     /** 【潮涌】是否激活 —— 锤头在水里时由服务端的同步位置位，决定要不要画那圈环绕水纹 */
     public boolean tidalSurge;
 

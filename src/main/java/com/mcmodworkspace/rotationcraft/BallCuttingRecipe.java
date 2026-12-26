@@ -229,4 +229,14 @@ public class BallCuttingRecipe extends StonecutterRecipe {
     public RecipeSerializer<StonecutterRecipe> getSerializer() {
         return SERIALIZER;
     }
+
+    /** 切石机列表中某条球切片条目是否应当保留。 */
+    public static boolean shouldKeepCuttingOption(boolean canCutBall, boolean isCombo, boolean isHalfOption) {
+        return BallCuttingPreviewLogic.shouldKeepCuttingOption(canCutBall, isCombo, isHalfOption);
+    }
+
+    /** 切石机列表中球切片预览应展示的数量：组合球第 0 象限单份为 1，其余保持模板数量（2 或 4）。 */
+    public static int previewOptionCount(boolean isCombo, int templateCount) {
+        return BallCuttingPreviewLogic.previewOptionCount(isCombo, templateCount);
+    }
 }

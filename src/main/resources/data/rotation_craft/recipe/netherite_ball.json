@@ -2,7 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
-    "A": "minecraft:ancient_debris",
+    "A": "minecraft:netherite_ingot",
     "T": "minecraft:netherite_upgrade_smithing_template"
   },
   "pattern": [

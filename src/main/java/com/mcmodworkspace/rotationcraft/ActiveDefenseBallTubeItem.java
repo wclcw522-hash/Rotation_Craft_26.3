@@ -22,7 +22,7 @@ import java.util.function.Consumer;
 public class ActiveDefenseBallTubeItem extends Item {
 
     private static final Set<String> ALLOWED_ENCHANTMENT_PATHS = Set.of(
-            "unbreaking", "mending", "vanishing_curse", "binding_curse");
+            "unbreaking", "mending", "vanishing_curse", "binding_curse", "multishot", "quick_charge");
 
     private final int barrels;
 
@@ -49,9 +49,72 @@ public class ActiveDefenseBallTubeItem extends Item {
         return enchantment.is(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING)
                 || enchantment.is(net.minecraft.world.item.enchantment.Enchantments.MENDING)
                 || enchantment.is(net.minecraft.world.item.enchantment.Enchantments.VANISHING_CURSE)
-                || enchantment.is(net.minecraft.world.item.enchantment.Enchantments.BINDING_CURSE);
+                || enchantment.is(net.minecraft.world.item.enchantment.Enchantments.BINDING_CURSE)
+                || enchantment.is(net.minecraft.world.item.enchantment.Enchantments.MULTISHOT)
+                || enchantment.is(net.minecraft.world.item.enchantment.Enchantments.QUICK_CHARGE);
     }
 
+    public static int computeSlotCap(int baseMaxPerSlot, boolean hasMultishot) {
+        return ActiveDefenseSlotCap.computeSlotCap(baseMaxPerSlot, hasMultishot);
+    }
+
+    public static boolean hasMultishot(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        var ench = stack.getOrDefault(
+                net.minecraft.core.component.DataComponents.ENCHANTMENTS,
+                net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+        for (var entry : ench.entrySet()) {
+            if (entry.getKey().is(net.minecraft.world.item.enchantment.Enchantments.MULTISHOT)
+                    && entry.getIntValue() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static int maxSlotStackOf(ItemStack stack) {
+        return computeSlotCap(Config.activeDefenseMaxSlotStack(), hasMultishot(stack));
+    }
+    public static int quickChargeLevel(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return 0;
+        }
+        var ench = stack.getOrDefault(
+                net.minecraft.core.component.DataComponents.ENCHANTMENTS,
+                net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+        for (var entry : ench.entrySet()) {
+            if (entry.getKey().is(net.minecraft.world.item.enchantment.Enchantments.QUICK_CHARGE)) {
+                return Math.max(0, entry.getIntValue());
+            }
+        }
+        return 0;
+    }
+
+    public static ActiveDefenseAutoReloadState autoReloadState(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return ActiveDefenseAutoReloadState.EMPTY;
+        }
+        return stack.getOrDefault(ModComponents.ACTIVE_DEFENSE_AUTO_RELOAD.get(),
+                ActiveDefenseAutoReloadState.EMPTY);
+    }
+
+    public static void setAutoReloadState(ItemStack stack, ActiveDefenseAutoReloadState state) {
+        if (stack == null || stack.isEmpty()) {
+            return;
+        }
+        stack.set(ModComponents.ACTIVE_DEFENSE_AUTO_RELOAD.get(),
+                state == null ? ActiveDefenseAutoReloadState.EMPTY : state);
+    }
+
+    public static void recordRecentBallTemplate(ItemStack tubeStack, ItemStack ball) {
+        if (tubeStack == null || tubeStack.isEmpty() || ball == null || ball.isEmpty()) {
+            return;
+        }
+        ActiveDefenseAutoReloadState state = autoReloadState(tubeStack);
+        setAutoReloadState(tubeStack, state.withRecordedTemplate(ball));
+    }
     public static boolean isTube(ItemStack stack) {
         return stack != null && !stack.isEmpty() && stack.getItem() instanceof ActiveDefenseBallTubeItem;
     }
@@ -101,5 +164,14 @@ public class ActiveDefenseBallTubeItem extends Item {
                                 Consumer<Component> tooltip, TooltipFlag flag) {
         tooltip.accept(Component.translatable("tooltip.rotation_craft.active_defense.ammo", ammoPairsOf(stack))
                 .withStyle(ChatFormatting.GRAY));
+    }
+
+    @Override
+    public boolean shouldCauseReequipAnimation(ItemStack oldStack, ItemStack newStack, boolean slotChanged) {
+        if (!slotChanged && oldStack != null && newStack != null
+                && oldStack.getItem() == newStack.getItem()) {
+            return false;
+        }
+        return super.shouldCauseReequipAnimation(oldStack, newStack, slotChanged);
     }
 }

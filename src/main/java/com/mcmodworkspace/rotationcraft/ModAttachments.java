@@ -396,6 +396,32 @@ public static final Supplier<AttachmentType<String>> ANCIENT_EXEC_KILLER = ATTAC
 .serialize(Codec.STRING.fieldOf("ancient_exec_killer"))
 .build());
 
+public static final Supplier<AttachmentType<Long>> DOG_TUBE_FIRE_READY_AT = ATTACHMENTS.register(
+        "dog_tube_fire_ready_at",
+        () -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG.fieldOf("dog_tube_fire_ready_at")).build());
+
+public static final Supplier<AttachmentType<Long>> DOG_RELOAD_END_TICK = ATTACHMENTS.register(
+        "dog_reload_end_tick",
+        () -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG.fieldOf("dog_reload_end_tick")).build());
+
+public static final Supplier<AttachmentType<Integer>> DOG_AD_RELOAD_PROGRESS = ATTACHMENTS.register(
+        "dog_ad_reload_progress",
+        () -> AttachmentType.builder(() -> 0).serialize(Codec.INT.fieldOf("dog_ad_reload_progress")).build());
+
+public static final Supplier<AttachmentType<Boolean>> DOG_RELOAD_GAVE_UP = ATTACHMENTS.register(
+        "dog_reload_gave_up",
+        () -> AttachmentType.builder(() -> false).serialize(Codec.BOOL.fieldOf("dog_reload_gave_up")).build());
+
+public static final Supplier<AttachmentType<Boolean>> DOG_RELOAD_FORCED_SIT = ATTACHMENTS.register(
+        "dog_reload_forced_sit",
+        () -> AttachmentType.builder(() -> false).serialize(Codec.BOOL.fieldOf("dog_reload_forced_sit")).build());
+public static final Supplier<AttachmentType<Boolean>> DOG_AD_AUTO_SIT = ATTACHMENTS.register(
+        "dog_ad_auto_sit",
+        () -> AttachmentType.builder(() -> false).serialize(Codec.BOOL.fieldOf("dog_ad_auto_sit")).build());
+public static final Supplier<AttachmentType<ItemStack>> DOG_LAST_FIRED_TEMPLATE = ATTACHMENTS.register(
+        "dog_last_fired_template",
+        () -> AttachmentType.builder(() -> ItemStack.EMPTY)
+                .serialize(ItemStack.OPTIONAL_CODEC.fieldOf("dog_last_fired_template")).build());
 public static void register(IEventBus modEventBus) {
         ATTACHMENTS.register(modEventBus);
     }

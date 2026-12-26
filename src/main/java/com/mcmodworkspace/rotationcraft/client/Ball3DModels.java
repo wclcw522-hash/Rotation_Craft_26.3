@@ -200,6 +200,33 @@ public final class Ball3DModels {
     }
 
     /** 同上，直接吃物品栈。{@code iron_ball} → {@code iron}；组合球等没有 3D 模型的返回 null */
+    /** 组合球四象限的 3D 材质 key；不是组合球或四象限全空时返回 null。 */
+    public static String[] comboQuadrantKeys(ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !stack.is(com.mcmodworkspace.rotationcraft.ModItems.COMBO_BALL.get())) {
+            return null;
+        }
+        java.util.List<Integer> fallbackIndexes = com.mcmodworkspace.rotationcraft.BallFragments.parseIndexes(
+                stack.getOrDefault(com.mcmodworkspace.rotationcraft.ModComponents.COMBO_SOURCES.get(), ""));
+        java.util.List<net.minecraft.world.item.Item> sources =
+                com.mcmodworkspace.rotationcraft.BallFragments.sources();
+        String[] keys = new String[4];
+        boolean any = false;
+        for (int q = 0; q < 4; q++) {
+            Integer src = stack.get(com.mcmodworkspace.rotationcraft.ModComponents.COMBO_SLOTS.get(q).get());
+            if (src == null) {
+                src = com.mcmodworkspace.rotationcraft.BallFragments.slotValue(fallbackIndexes, q);
+            }
+            if (src == null || src < 0 || src >= sources.size()) {
+                continue;
+            }
+            String k = keyOf(new ItemStack(sources.get(src)));
+            if (k != null) {
+                keys[q] = k;
+                any = true;
+            }
+        }
+        return any ? keys : null;
+    }
     public static String keyOf(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return null;

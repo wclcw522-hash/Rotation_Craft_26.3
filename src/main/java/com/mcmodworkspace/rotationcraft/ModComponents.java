@@ -299,6 +299,14 @@ public final class ModComponents {
                     .persistent(ActiveDefenseTubeContents.CODEC)
                     .networkSynchronized(ActiveDefenseTubeContents.STREAM_CODEC));
 
-    public static void register(IEventBus modEventBus) {        COMPONENTS.register(modEventBus);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<WolfArmorLoadout>> WOLF_ARMOR_LOADOUT =
+            COMPONENTS.registerComponentType("wolf_armor_loadout", builder -> builder
+                    .persistent(WolfArmorLoadout.CODEC)
+                    .networkSynchronized(WolfArmorLoadout.STREAM_CODEC));
+        public static final DeferredHolder<DataComponentType<?>, DataComponentType<ActiveDefenseAutoReloadState>> ACTIVE_DEFENSE_AUTO_RELOAD =
+            COMPONENTS.registerComponentType("active_defense_auto_reload", builder -> builder
+                    .persistent(ActiveDefenseAutoReloadState.CODEC)
+                    .networkSynchronized(ActiveDefenseAutoReloadState.STREAM_CODEC));
+public static void register(IEventBus modEventBus) {        COMPONENTS.register(modEventBus);
     }
 }

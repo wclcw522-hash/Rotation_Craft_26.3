@@ -64,7 +64,7 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
             //  组合球没有单一材质，以前是「四张 2D 贴图先合成一张再贴一个面」，
             //  颜色组合看着很怪。现在改成「四块真几何拼起来」，所以这里要把
             //  每个象限的来源球映射成 Ball3DModels 的材质 key，交给 submit 分别提交。
-            ballState.comboQuadrantKeys = comboQuadrantKeys(entity.getItem());
+            ballState.comboQuadrantKeys = Ball3DModels.comboQuadrantKeys(entity.getItem());
             // 视觉滚动：中心/半径取**模型几何**的尺寸，不是碰撞箱。
             //
             // 作者 2026-10-29 重绘模型后，球直径是 0.5 格（8 单位），
@@ -243,35 +243,6 @@ public class BallRenderer extends ThrownItemRenderer<BallProjectile> {
             poseStack.popPose();
         }
         poseStack.popPose();
-    }
-
-    /**
-     * 组合球的四象限材质 key（下标 0..3 = 象限 1..4）。
-     *
-     * <p>不是组合球、或者四个象限都读不出材质时返回 {@code null}（走普通球那条路）。</p>
-     */
-    private static String[] comboQuadrantKeys(net.minecraft.world.item.ItemStack stack) {
-        if (stack.isEmpty()
-                || stack.getItem() != com.mcmodworkspace.rotationcraft.ModItems.COMBO_BALL.get()) {
-            return null;
-        }
-        java.util.List<net.minecraft.world.item.Item> sources =
-                com.mcmodworkspace.rotationcraft.BallFragments.sources();
-        String[] keys = new String[4];
-        boolean any = false;
-        for (int q = 0; q < 4; q++) {
-            Integer src = stack.get(com.mcmodworkspace.rotationcraft.ModComponents.COMBO_SLOTS.get(q).get());
-            if (src == null || src < 0 || src >= sources.size()) {
-                continue;
-            }
-            // 用「那颗来源球的物品栈」问 keyOf，顺序与 Ball3DModels.KEYS 天然对齐
-            String k = Ball3DModels.keyOf(new net.minecraft.world.item.ItemStack(sources.get(src)));
-            if (k != null) {
-                keys[q] = k;
-                any = true;
-            }
-        }
-        return any ? keys : null;
     }
 
     /** 【潮涌】的环绕水纹 —— 球在水里时套在外面那一圈（几何与纹理都来自原版激流） */

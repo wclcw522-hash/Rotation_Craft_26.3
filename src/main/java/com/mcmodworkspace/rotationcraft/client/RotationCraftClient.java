@@ -69,6 +69,7 @@ public final class RotationCraftClient {
         protected void apply(Void unused, ResourceManager manager, ProfilerFiller profiler) {
             ComboChargeBallRenderer.clearCache();
             BallClusterSpecialRenderer.clearCache();
+            FlailComboSpecialRenderer.clearCache();
             AncientExecutionClientFx.clearPaletteCache();
         }
     }
@@ -124,6 +125,7 @@ public final class RotationCraftClient {
     public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
         event.register(ModMenus.BALL_POUCH.get(), BallPouchScreen::new);
         event.register(ModMenus.ACTIVE_DEFENSE_TUBE_MENU.get(), ActiveDefenseTubeScreen::new);
+        event.register(ModMenus.WOLF_ARMOR_MENU.get(), WolfArmorScreen::new);
     }
 
     /**
@@ -263,6 +265,8 @@ public final class RotationCraftClient {
         event.register(
                 BallClusterSpecialRenderer.Unbaked.ID,
                 BallClusterSpecialRenderer.Unbaked.CODEC);
+        event.register(Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "flail_combo"),
+                FlailComboSpecialRenderer.Unbaked.MAP_CODEC);
     }
     @SubscribeEvent
     public static void onRegisterSelectProperties(RegisterSelectItemModelPropertyEvent event) {

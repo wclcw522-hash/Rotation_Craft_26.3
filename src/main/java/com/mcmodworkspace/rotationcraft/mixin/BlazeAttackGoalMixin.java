@@ -56,6 +56,13 @@ public abstract class BlazeAttackGoalMixin {
 
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true, require = 0)
     private void rotationcraft$blazeBallAttack(CallbackInfo ci) {
+        if (com.mcmodworkspace.rotationcraft.BallExtraTraits.isSealed(this.blaze)) {
+            this.attackStep = 0;
+            this.attackTime = Math.max(this.attackTime, 10);
+            ((BlazeAccess) this.blaze).rotationcraft$setCharged(false);
+            ci.cancel();
+            return;
+        }
         LivingEntity target = this.blaze.getTarget();
         boolean hasLos = target != null && target.isAlive()
                 && this.blaze.getSensing().hasLineOfSight(target);

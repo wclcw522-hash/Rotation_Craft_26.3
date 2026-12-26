@@ -61,8 +61,6 @@ public final class BallTidyButton {
     private static final Identifier TEX_HOVERED =
             Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "textures/gui/tidy_button_hovered.png");
 
-    private static final KeyMapping.Category CATEGORY =
-            new KeyMapping.Category(Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "main"));
 
     /**
      * <b>整理球堆快捷键</b>（默认 {@code R}，玩家可在「控制 → 按键绑定」自由改键）。
@@ -75,7 +73,7 @@ public final class BallTidyButton {
             BallPouchKeys.NO_CONFLICT,
             com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD,
             com.mojang.blaze3d.platform.InputConstants.KEY_R,
-            CATEGORY);
+            BallPouchKeys.CATEGORY);
 
     /** 当前挂在界面里的那个按钮（用它做每帧位置刷新） */
     private static TidyButton activeButton;

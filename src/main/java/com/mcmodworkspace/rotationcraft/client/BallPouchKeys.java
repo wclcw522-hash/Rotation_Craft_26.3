@@ -44,7 +44,7 @@ public final class BallPouchKeys {
     }
 
     /** 按键设置里的分组（「旋转工艺」） */
-    private static final KeyMapping.Category CATEGORY =
+    public static final KeyMapping.Category CATEGORY =
             new KeyMapping.Category(Identifier.fromNamespaceAndPath(RotationCraft.MOD_ID, "main"));
 
     /**
@@ -93,6 +93,7 @@ public final class BallPouchKeys {
 
     @SubscribeEvent
     public static void onRegisterKeys(RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
         event.register(OPEN_POUCH);
         event.register(RADIAL_MENU);
     }

@@ -70,14 +70,14 @@ public class ActiveDefenseTubeMenu extends AbstractContainerMenu {
                     }
                     if (BallClusterItem.isCluster(stack)) {
                         int size = BallClusterItem.contents(stack).size();
-                        return size > 0 && size <= Config.activeDefenseMaxSlotStack();
+                        return size > 0 && size <= ActiveDefenseBallTubeItem.maxSlotStackOf(ActiveDefenseTubeMenu.this.tubeStack);
                     }
                     return false;
                 }
 
                 @Override
                 public int getMaxStackSize() {
-                    return Config.activeDefenseMaxSlotStack();
+                    return ActiveDefenseBallTubeItem.maxSlotStackOf(ActiveDefenseTubeMenu.this.tubeStack);
                 }
             });
         }
@@ -90,7 +90,7 @@ public class ActiveDefenseTubeMenu extends AbstractContainerMenu {
 
                 @Override
                 public int getMaxStackSize() {
-                    return Config.activeDefenseMaxSlotStack();
+                    return ActiveDefenseBallTubeItem.maxSlotStackOf(ActiveDefenseTubeMenu.this.tubeStack);
                 }
             });
         }
@@ -181,7 +181,7 @@ public class ActiveDefenseTubeMenu extends AbstractContainerMenu {
     private int tryInsertFromClusterIntoSlot(int slotIndex, ItemStack clusterStack, boolean singleRightClick) {
         BallClusterContents src = BallClusterItem.contents(clusterStack);
         ItemStack existing = this.container.getItem(slotIndex);
-        int maxPerSlot = Config.activeDefenseMaxSlotStack();
+        int maxPerSlot = ActiveDefenseBallTubeItem.maxSlotStackOf(this.tubeStack);
         int curBalls = ActiveDefenseTubeContents.ballCountInSlot(existing);
         int take = computeClusterInsertCount(curBalls, maxPerSlot, src.size(), singleRightClick);
         if (take <= 0) {
@@ -241,7 +241,7 @@ public class ActiveDefenseTubeMenu extends AbstractContainerMenu {
                     this.broadcastChanges();
                     return;
                 }
-                if (BallClusterItem.contents(carried).size() > Config.activeDefenseMaxSlotStack()) {
+                if (BallClusterItem.contents(carried).size() > ActiveDefenseBallTubeItem.maxSlotStackOf(this.tubeStack)) {
                     return;
                 }
             }
@@ -327,7 +327,11 @@ public class ActiveDefenseTubeMenu extends AbstractContainerMenu {
             if (index < 0 || index >= this.liveSlots.size()) {
                 return;
             }
-            this.liveSlots.set(index, stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy());
+            ItemStack next = stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
+            this.liveSlots.set(index, next);
+            if (index < this.barrels && !next.isEmpty()) {
+                ActiveDefenseBallTubeItem.recordRecentBallTemplate(this.tubeStack, next);
+            }
             this.syncToStack();
         }
 

@@ -22,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
@@ -30,6 +31,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 【头皮屑】火山灰烟幕：服务端云团状态、粒子喷射、视线/仇恨阻断。
@@ -51,6 +54,43 @@ public final class BasaltSmokeManager {
     public static final double FALL_PER_TICK = 1.0D / 30.0D;
     private static final Map<ResourceKey<Level>, List<SmokeCloud>> CLOUDS = new HashMap<>();
     private static final Random RNG = new Random();
+
+    /** 烟幕内被主动攻击后的仇恨豁免时长（刻）：400 刻 = 20 秒 */
+    public static final long PROVOKED_EXEMPT_TICKS = 400L;
+    private static final Map<UUID, Map<UUID, Long>> PROVOKED_TARGETS = new ConcurrentHashMap<>();
+
+    /** 纯判定：仅当视线被烟幕阻断且未被目标主动激怒时，才阻止索敌 */
+    public static boolean shouldBlockTargetChange(boolean lineBlocked, boolean provokedByTarget) {
+        return lineBlocked && !provokedByTarget;
+    }
+
+    private static void markProvoked(UUID mobId, UUID attackerId, long now) {
+        PROVOKED_TARGETS.computeIfAbsent(mobId, k -> new ConcurrentHashMap<>())
+                .put(attackerId, now + PROVOKED_EXEMPT_TICKS);
+    }
+
+    private static boolean isProvokedBy(UUID mobId, UUID attackerId, long now) {
+        Map<UUID, Long> attackers = PROVOKED_TARGETS.get(mobId);
+        if (attackers == null) {
+            return false;
+        }
+        Long until = attackers.get(attackerId);
+        if (until == null) {
+            return false;
+        }
+        if (now > until) {
+            attackers.remove(attackerId);
+            if (attackers.isEmpty()) {
+                PROVOKED_TARGETS.remove(mobId);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static void clearProvoked(UUID mobId) {
+        PROVOKED_TARGETS.remove(mobId);
+    }
 
     /** 单团烟幕状态 */
     public static final class SmokeCloud {
@@ -257,6 +297,7 @@ public final class BasaltSmokeManager {
             }
         }
         list.add(fresh);
+        clearInitialAggroForCloud(level, fresh);
         return fresh;
     }
 
@@ -338,6 +379,7 @@ public final class BasaltSmokeManager {
                 }
             }
             list.add(fresh);
+        clearInitialAggroForCloud(level, fresh);
         return fresh;
     }
 
@@ -359,8 +401,54 @@ public final class BasaltSmokeManager {
         return false;
     }
 
+    /** 仅在烟幕生成那一刻触发一次掉仇恨 */
+    private static void clearInitialAggroForCloud(ServerLevel level, SmokeCloud cloud) {
+        double pad = cloud.radius + 16.0D;
+        AABB area = new AABB(
+                cloud.cloudCenter.x - pad,
+                cloud.cloudCenter.y - pad,
+                cloud.cloudCenter.z - pad,
+                cloud.cloudCenter.x + pad,
+                cloud.cloudCenter.y + pad,
+                cloud.cloudCenter.z + pad);
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, area)) {
+            if (!mob.isAlive() || mob.isRemoved()) {
+                continue;
+            }
+            Vec3 center = mob.getBoundingBox().getCenter();
+            boolean inside = pointInCloud(center, cloud.cloudCenter, cloud.radius, cloud.topY)
+                    || pointInCloud(mob.getEyePosition(), cloud.cloudCenter, cloud.radius, cloud.topY);
+            boolean blocked = false;
+            LivingEntity current = mob.getTarget();
+            if (current != null && current.isAlive()) {
+                blocked = isBlockedByCloud(mob.getEyePosition(), current.getEyePosition(),
+                        cloud.cloudCenter, cloud.radius, cloud.topY);
+            }
+            if (!blocked && mob.getBrain() != null
+                    && mob.getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) {
+                var mem = mob.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET);
+                if (mem.isPresent() && mem.get().isAlive()) {
+                    blocked = isBlockedByCloud(mob.getEyePosition(), mem.get().getEyePosition(),
+                            cloud.cloudCenter, cloud.radius, cloud.topY);
+                }
+            }
+            if (!blocked && mob instanceof NeutralMob neutral) {
+                EntityReference<LivingEntity> ref = neutral.getPersistentAngerTarget();
+                LivingEntity angry = EntityReference.getLivingEntity(ref, level);
+                if (angry != null && angry.isAlive()) {
+                    blocked = isBlockedByCloud(mob.getEyePosition(), angry.getEyePosition(),
+                            cloud.cloudCenter, cloud.radius, cloud.topY);
+                }
+            }
+            if (inside || blocked) {
+                clearProvoked(mob.getUUID());
+                clearAggro(mob);
+            }
+        }
+    }
     private static void clearAggro(Mob mob) {
         mob.setTarget(null);
+        mob.setLastHurtByMob(null);
         var brain = mob.getBrain();
         if (brain != null) {
             brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
@@ -379,11 +467,52 @@ public final class BasaltSmokeManager {
         if (target == null) {
             return;
         }
-        if (lineBlocked(level, mob, target.getEyePosition())) {
+        boolean blocked = lineBlocked(level, mob, target.getEyePosition());
+        boolean provoked = isProvokedBy(mob.getUUID(), target.getUUID(), level.getGameTime());
+        if (shouldBlockTargetChange(blocked, provoked)) {
             event.setCanceled(true);
         }
     }
 
+    /** 烟幕存续期间被主动攻击时，重新激活怪物对该攻击者的仇恨 */
+    @SubscribeEvent
+    public static void onMobDamaged(LivingDamageEvent.Post event) {
+        if (!(event.getEntity() instanceof Mob mob)
+                || !(mob.level() instanceof ServerLevel level)
+                || !mob.isAlive() || mob.isRemoved()) {
+            return;
+        }
+        if (event.getInflictedDamage() <= 0.0F) {
+            return;
+        }
+        if (BallExtraTraits.isSealed(mob)) {
+            return;
+        }
+        List<SmokeCloud> list = CLOUDS.get(level.dimension());
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        if (!(event.getSource().getEntity() instanceof LivingEntity attacker)
+                || attacker == mob || !attacker.isAlive()) {
+            return;
+        }
+        if (attacker instanceof net.minecraft.world.entity.player.Player p
+                && (p.isCreative() || p.isSpectator())) {
+            return;
+        }
+        long now = level.getGameTime();
+        markProvoked(mob.getUUID(), attacker.getUUID(), now);
+        mob.setLastHurtByMob(attacker);
+        mob.setTarget(attacker);
+        var brain = mob.getBrain();
+        if (brain != null && brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) {
+            brain.setMemory(MemoryModuleType.ATTACK_TARGET, attacker);
+        }
+        if (mob instanceof NeutralMob neutral) {
+            neutral.setPersistentAngerTarget(EntityReference.of(attacker));
+            neutral.startPersistentAngerTimer();
+        }
+    }
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         for (ServerLevel level : event.getServer().getAllLevels()) {
@@ -413,48 +542,6 @@ public final class BasaltSmokeManager {
                 if (now >= cloud.expireTick || cloud.topY <= cloud.cloudCenter.y - cloud.radius) {
                     it.remove();
                     continue;
-                }
-                if (now % 5L == 0L) {
-                    AABB area = new AABB(
-                            cloud.cloudCenter.x - cloud.radius - 2.0D,
-                            cloud.cloudCenter.y - cloud.radius - 2.0D,
-                            cloud.cloudCenter.z - cloud.radius - 2.0D,
-                            cloud.cloudCenter.x + cloud.radius + 2.0D,
-                            cloud.cloudCenter.y + cloud.radius + 2.0D,
-                            cloud.cloudCenter.z + cloud.radius + 2.0D);
-                    for (Mob mob : level.getEntitiesOfClass(Mob.class, area)) {
-                        if (!mob.isAlive() || mob.isRemoved()) {
-                            continue;
-                        }
-                        Vec3 center = mob.getBoundingBox().getCenter();
-                        boolean inside = pointInCloud(center, cloud.cloudCenter, cloud.radius, cloud.topY)
-                                || pointInCloud(mob.getEyePosition(), cloud.cloudCenter, cloud.radius, cloud.topY);
-                        boolean blocked = false;
-                        LivingEntity current = mob.getTarget();
-                        if (current != null && current.isAlive()) {
-                            blocked = isBlockedByCloud(mob.getEyePosition(), current.getEyePosition(),
-                                    cloud.cloudCenter, cloud.radius, cloud.topY);
-                        }
-                        if (!blocked && mob.getBrain() != null
-                                && mob.getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) {
-                            var mem = mob.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET);
-                            if (mem.isPresent() && mem.get().isAlive()) {
-                                blocked = isBlockedByCloud(mob.getEyePosition(), mem.get().getEyePosition(),
-                                        cloud.cloudCenter, cloud.radius, cloud.topY);
-                            }
-                        }
-                        if (!blocked && mob instanceof NeutralMob neutral) {
-                            EntityReference<LivingEntity> ref = neutral.getPersistentAngerTarget();
-                            LivingEntity angry = EntityReference.getLivingEntity(ref, level);
-                            if (angry != null && angry.isAlive()) {
-                                blocked = isBlockedByCloud(mob.getEyePosition(), angry.getEyePosition(),
-                                        cloud.cloudCenter, cloud.radius, cloud.topY);
-                            }
-                        }
-                        if (inside || blocked) {
-                            clearAggro(mob);
-                        }
-                    }
                 }
             }
             if (!burstClouds.isEmpty()) {

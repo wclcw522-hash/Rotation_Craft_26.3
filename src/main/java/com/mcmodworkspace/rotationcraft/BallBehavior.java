@@ -1100,6 +1100,9 @@ int shock,
     /** 【荧光】荧石球 —— 15 级动态光源 + 半径 5 格普通发光 */
     public static final int FLAG_FLUORESCENCE = 1 << 17;
 
+/** 防水（弹道解算给水中球使用的阻力豁免位，当前无球默认携带） */
+public static final int FLAG_WATERPROOF = 1 << 18;
+
         /** 是否为坚固球（含永久坚固与限次坚固）；不坚固的球碰到就碎，也不会反弹 */
         public boolean isTough() {
             return toughness != NOT_TOUGH;

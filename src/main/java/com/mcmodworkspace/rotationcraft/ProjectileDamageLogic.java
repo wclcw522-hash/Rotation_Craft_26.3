@@ -70,6 +70,48 @@ public final class ProjectileDamageLogic {
             Vec3 ballPos, Vec3 ballVel, double ballMass, double ballBounce,
             Vec3 otherPos, Vec3 otherVel, double otherMass,
             boolean keepAwayFromProtected, @Nullable Vec3 protectedCenter) {
+        return computeProjectileDeflection(ballPos, ballVel, ballMass, ballBounce,
+                otherPos, otherVel, otherMass, keepAwayFromProtected, protectedCenter, null);
+    }
+
+    private static Vec3 deflectAway(Vec3 velocity, Vec3 origin, @Nullable Vec3 center) {
+        if (center == null) {
+            return velocity;
+        }
+        Vec3 toCenter = center.subtract(origin);
+        if (toCenter.lengthSqr() <= 1.0E-9D) {
+            return velocity;
+        }
+        Vec3 dir = toCenter.normalize();
+        double dot = velocity.dot(dir);
+        if (dot > 0.0D) {
+            return velocity.subtract(dir.scale(2.0D * dot + 0.05D));
+        }
+        return velocity;
+    }
+
+    private static Vec3 clearHorizontalToward(Vec3 velocity, Vec3 origin, @Nullable Vec3 center) {
+        if (center == null) {
+            return velocity;
+        }
+        Vec3 toCenter = center.subtract(origin);
+        Vec3 horizontal = new Vec3(toCenter.x, 0.0D, toCenter.z);
+        if (horizontal.lengthSqr() <= 1.0E-9D) {
+            return velocity;
+        }
+        Vec3 dir = horizontal.normalize();
+        double dot = velocity.dot(dir);
+        if (dot > 0.0D) {
+            return velocity.subtract(dir.scale(dot + 0.05D));
+        }
+        return velocity;
+    }
+
+    public static DeflectionResult computeProjectileDeflection(
+            Vec3 ballPos, Vec3 ballVel, double ballMass, double ballBounce,
+            Vec3 otherPos, Vec3 otherVel, double otherMass,
+            boolean keepAwayFromProtected, @Nullable Vec3 protectedCenter,
+            @Nullable Vec3 secondaryProtectedCenter) {
         Vec3 delta = otherPos.subtract(ballPos);
         Vec3 normal;
         if (delta.lengthSqr() > 1.0E-9D) {
@@ -87,14 +129,30 @@ public final class ProjectileDamageLogic {
         double impulse = (1.0D + e) * (v2n - v1n) / (1.0D / m1 + 1.0D / m2);
         Vec3 u1 = ballVel.add(normal.scale(impulse / m1));
         Vec3 u2 = otherVel.subtract(normal.scale(impulse / m2));
-        if (keepAwayFromProtected && protectedCenter != null) {
-            Vec3 toProtected = protectedCenter.subtract(otherPos);
-            if (toProtected.lengthSqr() > 1.0E-9D) {
-                Vec3 dir = toProtected.normalize();
-                double dot = u2.dot(dir);
-                if (dot > 0.0D) {
-                    u2 = u2.subtract(dir.scale(2.0D * dot + 0.05D));
+        if (keepAwayFromProtected) {
+            if (protectedCenter != null) {
+                u2 = deflectAway(u2, otherPos, protectedCenter);
+            }
+            if (secondaryProtectedCenter != null) {
+                u2 = deflectAway(u2, otherPos, secondaryProtectedCenter);
+                if (protectedCenter != null) {
+                    Vec3 toFirst = protectedCenter.subtract(otherPos);
+                    if (toFirst.lengthSqr() > 1.0E-9D && u2.dot(toFirst.normalize()) > 0.0D) {
+                        u2 = u2.add(0.0D, Math.max(0.6D, u2.length() * 0.5D), 0.0D);
+                        u2 = clearHorizontalToward(u2, otherPos, protectedCenter);
+                        u2 = clearHorizontalToward(u2, otherPos, secondaryProtectedCenter);
+                        u2 = deflectAway(u2, otherPos, protectedCenter);
+                        u2 = deflectAway(u2, otherPos, secondaryProtectedCenter);
+                    }
                 }
+            }
+            double maxOtherSpeed = Math.max(otherVel.length(), 1.2D);
+            if (u2.length() > maxOtherSpeed) {
+                u2 = u2.normalize().scale(maxOtherSpeed);
+            }
+            double maxBallSpeed = Math.max(otherVel.length(), 2.0D);
+            if (u1.length() > maxBallSpeed) {
+                u1 = u1.normalize().scale(maxBallSpeed);
             }
         }
         return new DeflectionResult(u1, u2);

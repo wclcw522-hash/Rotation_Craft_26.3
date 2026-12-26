@@ -35,6 +35,9 @@ public final class ModMenus {
                             net.minecraft.world.InteractionHand.values()[data.readByte()],
                             data.readVarInt())));
 
+    public static final DeferredHolder<MenuType<?>, MenuType<WolfArmorMenu>> WOLF_ARMOR_MENU =
+            MENUS.register("wolf_armor", () -> IMenuTypeExtension.create(
+                    (windowId, inventory, data) -> new WolfArmorMenu(windowId, inventory, data.readVarInt())));
     public static void register(IEventBus modEventBus) {
         MENUS.register(modEventBus);
     }

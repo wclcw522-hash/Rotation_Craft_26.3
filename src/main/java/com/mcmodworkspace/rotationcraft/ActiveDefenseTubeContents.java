@@ -170,4 +170,150 @@ public record ActiveDefenseTubeContents(List<ItemStack> slots) {
         }
         return new ActiveDefenseTubeContents(merged);
     }
+
+    public List<ItemStack> distinctBallTemplates() {
+        List<ItemStack> out = new ArrayList<>();
+        int barrels = this.barrels();
+        for (int i = 0; i < barrels; i++) {
+            ItemStack stack = this.slots.get(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            ItemStack template = WolfArmorLoadout.templateOf(stack);
+            if (template.isEmpty()) {
+                continue;
+            }
+            boolean duplicate = false;
+            for (ItemStack existing : out) {
+                if (WolfArmorLoadout.isSameTemplate(existing, template)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                out.add(template);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static ItemStack mergePendingBall(ItemStack existing, ItemStack ball, int cap) {
+        if (ball == null || ball.isEmpty() || cap <= 0) {
+            return null;
+        }
+        int currentCount = ballCountInSlot(existing);
+        if (currentCount >= cap) {
+            return null;
+        }
+        if (existing.isEmpty()) {
+            return BallClusterTier.of(ball).isClustered()
+                    ? BallClusterItem.clusterize(ball.copyWithCount(1))
+                    : ball.copyWithCount(1);
+        }
+        if (BallClusterItem.isCluster(existing)) {
+            BallClusterContents cc = BallClusterItem.contents(existing);
+            if (cc.matches(ball) && cc.size() < Math.min(cap, BallClusterContents.MAX_BALLS)) {
+                ItemStack shell = new ItemStack(ModItems.BALL_CLUSTER.get());
+                BallClusterItem.setContents(shell, cc.withAdded(ball.copyWithCount(1)));
+                return shell;
+            }
+            return null;
+        }
+        if (ItemStack.isSameItemSameComponents(existing, ball)
+                && existing.getCount() < Math.min(cap, existing.getMaxStackSize())) {
+            return existing.copyWithCount(existing.getCount() + 1);
+        }
+        if (BallClusterTier.of(existing).isClustered()
+                && BallClusterTier.of(existing) == BallClusterTier.of(ball)
+                && WolfArmorLoadout.isSameTemplate(existing, ball)) {
+            BallClusterContents cc = BallClusterContents.EMPTY
+                    .withAdded(existing.copyWithCount(1))
+                    .withAdded(ball.copyWithCount(1));
+            ItemStack shell = new ItemStack(ModItems.BALL_CLUSTER.get());
+            BallClusterItem.setContents(shell, cc);
+            return shell;
+        }
+        return null;
+    }
+
+    public boolean canAcceptBall(ItemStack ball, int cap) {
+        int barrels = this.barrels();
+        for (int i = 0; i < barrels; i++) {
+            if (mergePendingBall(this.slots.get(i), ball, cap) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean canAcceptPowder(int cap) {
+        int barrels = this.barrels();
+        for (int i = 0; i < barrels; i++) {
+            if (this.slots.get(barrels + i).getCount() < cap) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean canAcceptAnyBallFromTemplates(List<ItemStack> templates, int cap) {
+        if (templates == null) {
+            return false;
+        }
+        for (ItemStack template : templates) {
+            if (template != null && !template.isEmpty() && this.canAcceptBall(template, cap)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public record InsertResult(ActiveDefenseTubeContents updated, boolean ballInserted, boolean powderInserted) {
+    }
+
+    public InsertResult tryInsertPending(ItemStack pendingBall, boolean pendingPowder, int cap) {
+        List<ItemStack> slots = new ArrayList<>(this.slots);
+        int barrels = this.barrels();
+        boolean ballInserted = false;
+        boolean powderInserted = false;
+        boolean hasBall = pendingBall != null && !pendingBall.isEmpty();
+        if (hasBall && pendingPowder) {
+            for (int i = 0; i < barrels; i++) {
+                ItemStack merged = mergePendingBall(slots.get(i), pendingBall, cap);
+                if (merged != null && slots.get(barrels + i).getCount() < cap) {
+                    slots.set(i, merged);
+                    ItemStack powder = slots.get(barrels + i);
+                    slots.set(barrels + i, powder.isEmpty()
+                            ? new ItemStack(net.minecraft.world.item.Items.GUNPOWDER, 1)
+                            : powder.copyWithCount(powder.getCount() + 1));
+                    ballInserted = true;
+                    powderInserted = true;
+                    break;
+                }
+            }
+        }
+        if (hasBall && !ballInserted) {
+            for (int i = 0; i < barrels; i++) {
+                ItemStack merged = mergePendingBall(slots.get(i), pendingBall, cap);
+                if (merged != null) {
+                    slots.set(i, merged);
+                    ballInserted = true;
+                    break;
+                }
+            }
+        }
+        if (pendingPowder && !powderInserted) {
+            for (int i = 0; i < barrels; i++) {
+                ItemStack powder = slots.get(barrels + i);
+                if (powder.getCount() < cap) {
+                    slots.set(barrels + i, powder.isEmpty()
+                            ? new ItemStack(net.minecraft.world.item.Items.GUNPOWDER, 1)
+                            : powder.copyWithCount(powder.getCount() + 1));
+                    powderInserted = true;
+                    break;
+                }
+            }
+        }
+        return new InsertResult(new ActiveDefenseTubeContents(slots), ballInserted, powderInserted);
+    }
 }

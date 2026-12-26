@@ -162,7 +162,7 @@ public final class BallClusterContents {
     // ============================================================
 
     /** 模板规范化：单颗、剥掉「每颗球各自不同」的耐久 / 猪灵忽视 / 无形标记，保留其他一切组件 */
-    private static ItemStack normalizeTemplate(ItemStack ball) {
+    public static ItemStack normalizeTemplate(ItemStack ball) {
         if (ball == null || ball.isEmpty()) {
             return ItemStack.EMPTY;
         }

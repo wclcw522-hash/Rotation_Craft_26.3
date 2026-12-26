@@ -84,4 +84,28 @@ final class ActiveDefenseCurioAccess {
         }
         return ItemStack.EMPTY;
     }
+
+    static void tickAutoReload(ServerLevel level, ServerPlayer player, long gameTime) {
+        Optional<ICuriosItemHandler> handlerOpt = CuriosApi.getCuriosInventory(player);
+        if (handlerOpt.isEmpty()) {
+            return;
+        }
+        Map<String, ICurioStacksHandler> curios = handlerOpt.get().getCurios();
+        for (String slotId : ALLOWED_SLOTS) {
+            ICurioStacksHandler handler = curios.get(slotId);
+            if (handler == null) {
+                continue;
+            }
+            IDynamicStackHandler inv = handler.getStacks();
+            for (int i = 0; i < inv.getSlots(); i++) {
+                ItemStack stack = inv.getStackInSlot(i);
+                if (!ActiveDefenseBallTubeItem.isTube(stack)) {
+                    continue;
+                }
+                if (ActiveDefenseSystem.tickSingleTubeAutoReload(level, player, stack, gameTime)) {
+                    inv.setStackInSlot(i, stack);
+                }
+            }
+        }
+    }
 }

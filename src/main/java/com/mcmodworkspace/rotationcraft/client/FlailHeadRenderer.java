@@ -85,6 +85,7 @@ public class FlailHeadRenderer extends ThrownItemRenderer<FlailHeadEntity> {
 
         // 锤头的外观 = 内嵌那颗球的 3D 模型（2026-10-29）。
         flailState.ball3dKey = Ball3DModels.keyOf(entity.getItem());
+        flailState.comboQuadrantKeys = Ball3DModels.comboQuadrantKeys(entity.getItem());
 
         // 【潮涌】：锤头在水里时也要画那圈激流水纹（作者 2026-11-01）
         flailState.tidalSurge = entity.isTidalSurge();
@@ -151,18 +152,49 @@ public class FlailHeadRenderer extends ThrownItemRenderer<FlailHeadEntity> {
         //   · part != null → 画 3D（和球实体同一个模型，贴图一致）
         //   · part == null（模型没烘焙好 / 找不到 key）→ 走 super.submit 的 2D 图标，
         //     绝不整帧不画 —— 那才会真的"消失"
-        String key = (state instanceof FlailHeadRenderState flailState) ? flailState.ball3dKey : null;
-        BlockStateModelPart part = (key == null) ? null : Ball3DModels.part(key);
-
-        if (part != null) {
+        if (state instanceof FlailHeadRenderState comboState && comboState.comboQuadrantKeys != null) {
+            int submitted = 0;
             poseStack.pushPose();
-            // 球模型 0.5 格，锤头碰撞箱**已经改成 0.5**（作者 2026-10-30：「碰撞箱变了但是模型没变」）
-            // ⇒ 不再缩放，1:1 画出来
-            final float shrink = 1.0F;
-            poseStack.scale(shrink, shrink, shrink);
-            int light = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
-            BlockStateModelPart core = Ball3DModels.innerCorePart(key);
-            int coreLight = Ball3DModels.isCoreEmissive(key) ? LIGHT_FULL : light;
+            int comboLight = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
+            for (int pass = 0; pass < 2; pass++) {
+                for (int q = 1; q <= 4; q++) {
+                    String qKey = comboState.comboQuadrantKeys[q - 1];
+                    if (qKey == null) {
+                        continue;
+                    }
+                    boolean trans = Ball3DModels.isTranslucentKey(qKey);
+                    if ((pass == 0 && trans) || (pass == 1 && !trans)) {
+                        continue;
+                    }
+                    BlockStateModelPart quadrant = Ball3DModels.quadrantPart(qKey, q);
+                    if (quadrant == null) {
+                        continue;
+                    }
+                    collector.submitBlockModel(
+                            poseStack,
+                            Ball3DModels.quadrantRenderType(qKey),
+                            java.util.List.of(quadrant),
+                            new int[] { -1 },
+                            comboLight,
+                            net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                            0);
+                    submitted++;
+                }
+            }
+            poseStack.popPose();
+            if (submitted == 0) {
+                super.submit(state, poseStack, collector, cameraState);
+            }
+        } else {
+            String key = (state instanceof FlailHeadRenderState flailState) ? flailState.ball3dKey : null;
+            BlockStateModelPart part = (key == null) ? null : Ball3DModels.part(key);
+            if (part != null) {
+                poseStack.pushPose();
+                final float shrink = 1.0F;
+                poseStack.scale(shrink, shrink, shrink);
+                int light = state.lightCoords == 0 ? LIGHT_FULL : state.lightCoords;
+                BlockStateModelPart core = Ball3DModels.innerCorePart(key);
+                int coreLight = Ball3DModels.isCoreEmissive(key) ? LIGHT_FULL : light;
                 if (core != null) {
                     collector.submitBlockModel(
                             poseStack,
@@ -173,17 +205,18 @@ public class FlailHeadRenderer extends ThrownItemRenderer<FlailHeadEntity> {
                             net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
                             0);
                 }
-            collector.submitBlockModel(
-                    poseStack,
-                    Ball3DModels.renderType(key),
-                    java.util.List.of(part),
-                    new int[] { -1 },
-                    light,
-                    net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
-                    0);
-            poseStack.popPose();
-        } else {
-            super.submit(state, poseStack, collector, cameraState);
+                collector.submitBlockModel(
+                        poseStack,
+                        Ball3DModels.renderType(key),
+                        java.util.List.of(part),
+                        new int[] { -1 },
+                        light,
+                        net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                        0);
+                poseStack.popPose();
+            } else {
+                super.submit(state, poseStack, collector, cameraState);
+            }
         }
 
         // 【潮涌】环绕水纹（与球同一套模型/纹理，朝向对齐速度方向）

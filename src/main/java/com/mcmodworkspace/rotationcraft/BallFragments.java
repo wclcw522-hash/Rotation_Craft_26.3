@@ -27,8 +27,8 @@ import net.minecraft.world.level.block.Block;
  *   <li><b>无数值特性</b>（变形、磁性）由半球<b>直接继承</b>；
  *       <b>四分之一球把它们藏起来</b>，到四合一才重新判断。
  *       <b>例外：【金光闪闪】不参与合成</b>，被切开即永久失效</li>
- *   <li><b>二合一</b>：数值与特质<b>相叠加</b>，数值<b>向下取整</b></li>
- *   <li><b>四合一</b>：数值取四份之和后向下取整；同种特质要<b>存在 ≥2 份才显示并生效</b>，
+ *   <li><b>二合一</b>：数值与特质<b>相叠加</b>，数值<b>向上取整</b></li>
+ *   <li><b>四合一</b>：数值取四份之和后向上取整；同种特质要<b>存在 ≥2 份才显示并生效</b>，
  *       否则视为失去该特质</li>
  *   <li><b>雪球系 5 颗都不参与</b>（碎石 / 铁粒 / 金粒 / 红石 / 铜粒；作者指定）</li>
  * </ul>
@@ -46,7 +46,7 @@ import net.minecraft.world.level.block.Block;
  * <p>伤害 / 重量 / 坚固 / 弹性 / 蓄力 / 初速 / 不精确度 等「球的物理属性」。</p>
  * <ul>
  *   <li>切开：每份 <b>× 1/份数</b>（半球 0.5、四分之一球 0.25）</li>
- *   <li>合成：各份<b>相加</b>，然后 <b>向下取整</b></li>
+ *   <li>合成：各份<b>相加</b>，然后 <b>向上取整</b></li>
  *   <li>例：【伤害 10】四等分 → 4 个【伤害 2.5】；两个 2.5 加两个 0.25 → 5.5 → <b>取整得 5</b></li>
  * </ul>
  *
@@ -55,7 +55,7 @@ import net.minecraft.world.level.block.Block;
  * <ul>
  *   <li>切开：每份 <b>× 1/份数</b>，且处于 <b>未激活</b> 状态 —— 单份<b>不显示、不生效</b>
  *       （例：【智慧 5】→ 4 个【智慧 1.25·未激活】）</li>
- *   <li>合成：<b>凑够份数才激活</b>（四合一要 ≥2 份），激活时各份<b>相加再向下取整</b>
+ *   <li>合成：<b>凑够份数才激活</b>（四合一要 ≥2 份），激活时各份<b>相加再向上取整</b>
  *       <ul>
  *         <li>1 份 1.25 + 3 份 0 → 份数不够 → <b>不显示、不生效</b></li>
  *         <li>2 份 1.25 + 2 份 0 → 2.5 → <b>取整得 2</b>，即【智慧 2】</li>
@@ -524,16 +524,27 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
     /**
      * 把若干份碎片合成为最终词条（作者指定的两套规则）。
      *
-     * <p><b>二合一</b>：数值与特质<b>相叠加</b>，数值<b>向下取整</b> —— 走
+     * <p><b>二合一</b>：数值与特质<b>相叠加</b>，数值<b>向上取整</b> —— 走
      * {@link #combinePair}。</p>
-     * <p><b>四合一</b>：数值取四份之和后向下取整；同种特质要<b>存在 ≥2 份才显示并生效</b> ——
+     * <p><b>四合一</b>：数值取四份之和后向上取整；同种特质要<b>存在 ≥2 份才显示并生效</b> ——
      * 走 {@link #combineQuad}。</p>
      */
+    /** 组合球数值类词条向上取整（含 1e-9 浮点误差容差，防止精确整数因累加噪声被误抬 1）。 */
+    public static double ceilValue(double value) {
+        if (value <= 0.0D) {
+            return 0.0D;
+        }
+        double rounded = Math.rint(value);
+        if (Math.abs(value - rounded) <= 1.0E-9D) {
+            return rounded;
+        }
+        return Math.ceil(value);
+    }
     public static Fragment combinePair(Fragment a, Fragment b) {
         Fragment sum = a.plus(b);
-        // 二合一：布尔特质直接继承（任一份有就算有），数值向下取整。
+        // 二合一：布尔特质直接继承（任一份有就算有），数值向上取整。
         // 但**阈值类要单独拎出来**：【融化n】取最低、【熔融n】取最高 —— 见 withThresholds。
-        return withThresholds(floor(sum), a, b);
+        return withThresholds(ceil(sum), a, b);
     }
 
     /**
@@ -575,7 +586,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
      * <p>与二合一的两处不同：</p>
      * <ul>
      *   <li>特质要<b>出现 ≥2 份</b>才保留 —— 只出现一次视为失去（作者指定）</li>
-     *   <li>数值仍是四份之和，再向下取整</li>
+     *   <li>数值仍是四份之和，再向上取整</li>
      * </ul>
      */
     public static Fragment combineQuad(Fragment a, Fragment b, Fragment c, Fragment d) {
@@ -620,12 +631,12 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                 + (c.hellfire() > 0 ? 1 : 0) + (d.hellfire() > 0 ? 1 : 0);
 
         return new Fragment(
-                Math.floor(sum.toughness()), Math.floor(sum.sense()),
+                ceilValue(sum.toughness()), ceilValue(sum.sense()),
                 // 阈值类的两条不同规则（作者六类法则）：
                 //   【融化n】阈值类**基础** → 取同种**最低**（越低越容易化）
                 //   【熔融n】阈值类**特殊** → 取**最高**，且要激活（份数判定在下面）
                 meltPick(a, b, c, d, true), meltPick(a, b, c, d, false),
-                Math.floor(sum.magnet()), sum.transmute(),   // 同上：概率保持小数
+                ceilValue(sum.magnet()), sum.transmute(),   // 同上：概率保持小数
                 morphs >= 1,
                 magnets >= 1,
                 glints >= 1,
@@ -635,33 +646,33 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                 //    那三条在「份数够、但取整后为 0」时**归零、等于没激活**，
                 //    而【智慧】被强行抬到 1，会凭空多出词条：
                 //    1 个【智慧1】四分之一球（0.25）本该归零，却变成组合球拿到【智慧1】。
-                //    按规格（数值类特性：≥1 份激活后**相加 → 向下取整**）应当允许归零。
-                (wisdoms >= 1) ? (int) Math.floor(sum.wisdom()) : 0,
+                //    按规格（数值类特性：≥1 份激活后**相加 → 向上取整**）应当允许归零。
+                (wisdoms >= 1) ? (int) ceilValue(sum.wisdom()) : 0,
                 kindnesses >= 1,
                 conductions >= 1,
                 // 【引雷x】是**阈值类特殊**词条（作者 2026-10-10 分类）：
                 // 切开不变、**需要激活**（四合一 ≥2 份）、合成取**最高**（阈值由 thunderThresholdFrom 取 max）
                 thunders >= 1,
-                // 【电击N】数值类特性：≥1 份才激活，激活时四份之和向下取整
-                (shocks >= 1) ? Math.floor(sum.shock()) : 0.0D,
+                // 【电击N】数值类特性：≥1 份才激活，激活时四份之和向上取整
+                (shocks >= 1) ? ceilValue(sum.shock()) : 0.0D,
                 // 【穿透x】数值型：够份数才保留，保留时给四份之和
                 (penetrations >= 1)
-                        ? (int) Math.floor(sum.penetration()) : 0,
+                        ? (int) ceilValue(sum.penetration()) : 0,
                 flagMask,
                 // 【破坏王N】数值类特性：够份数才激活，激活时四份之和取整
                 (breakers >= 1)
-                        ? (int) Math.floor(sum.breaker()) : 0, transposes >= 1, tidals >= 1, loyalties >= 1,
+                        ? (int) ceilValue(sum.breaker()) : 0, transposes >= 1, tidals >= 1, loyalties >= 1,
                 // 【招蜂引蝶N】数值类特性：≥1 份才激活，激活时四份之和取整
-                (bees >= 1) ? (int) Math.floor(sum.bee()) : 0,
+                (bees >= 1) ? (int) ceilValue(sum.bee()) : 0,
                 // 【滋养】组合类：**概率直接相加、不取整**（四份各 0.25 → 1.0）。
                 // 份数为 0 时 sum 自然是 0，所以不需要额外的份数门槛 —— 这就是作者定的
                 // 「≥1 份即生效」：一份 25% 概率生效，四份 100%。
                 sum.nurture(),
                 // 【滚雪球N】数值类特性：≥1 份才激活，激活时四份之和取整
-                (snowballs >= 1) ? (int) Math.floor(sum.snowball()) : 0,
+                (snowballs >= 1) ? (int) ceilValue(sum.snowball()) : 0,
                 // 【粘附】组合类：**概率直接相加、不取整**（与【滋养】同一口径）
                 sum.stick(),
-                (hellfires >= 1) ? (int) Math.floor(sum.hellfire()) : 0,
+                (hellfires >= 1) ? (int) ceilValue(sum.hellfire()) : 0,
                 Math.max(Math.max(a.ancient(), b.ancient()), Math.max(c.ancient(), d.ancient())));
     }
 
@@ -715,7 +726,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
         List<Fragment> frags = new ArrayList<>(indexes.size());
         // ⚠️ 碎片份数 = 1/份数（半成品 2 份 → 1/2；四分之一球 4 份 → 1/4）。
         //    这里必须**缩放后再相加**，而不是拿整球的值去除以份数 ——
-        //    两者的算术结果相同，但「向下取整」的位置完全不同：
+        //    两者的算术结果相同，但「向上取整」的位置完全不同：
         //    作者要的是「各份相加=5.5 → floor → 5」，而不是「5.5 的浮点值直接留着」。
         double fraction = 1.0D / indexes.size();
         for (int i : indexes) {
@@ -743,7 +754,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                 : combineQuad(frags.get(0), frags.get(1), frags.get(2), frags.get(3));
 
         // 数值 = 各份**相加**（份数已在 frags 里按 1/n 缩好）。
-        // 作者 2026-10-10 的准则：合成结果是「相加后**向下取整**」。
+        // 作者 2026-10-10 的准则：合成结果是「相加后**向上取整**」。
         // ⚠️ 每个来源只贡献 **1/份数**，与上面 frags 的 scaled(fraction) 同一套。
         //    这里曾经写成 `p.damage()` 直接累加 —— frags 那边缩放了、这五个数值没有，
         //    于是四合一的伤害/重量/弹性/蓄力全变成四倍；而重量又驱动初速度重算，
@@ -793,12 +804,12 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
         // 不用去猜每个字段的构造函数位置
         BallProfile base = parts.get(0);
         BallProfile out = base
-                // 相加后向下取整（作者准则）—— 例：2.5+2.5+0.25+0.25 = 5.5 → 5
-                .withDamage((float) Math.floor(damage))
-                .withWeight((int) Math.floor(weight))
-                .withBounce((int) Math.floor(bounce))
-                .withChargeLevels((int) Math.floor(charge))
-                .withInaccuracy((float) Math.floor(inaccuracy))
+                // 相加后向上取整（作者准则）—— 例：2.5+2.5+0.25+0.25 = 5.5 → 5
+                .withDamage((float) ceilValue(damage))
+                .withWeight((int) ceilValue(weight))
+                .withBounce((int) ceilValue(bounce))
+                .withChargeLevels((int) ceilValue(charge))
+                .withInaccuracy((float) ceilValue(inaccuracy))
                 // ⚠️ 【坚固】要**还原「永久」标记**（2026-10-16 修）：
                 //    Fragment 里永久坚固用 TOUGH_FOREVER_MARK（100000）表示 —— 因为 double 不好拿 -1
                 //    去参与「均分 / 相加」，所以读入时（见 of(...) 那行）换成了这个标记值。
@@ -949,7 +960,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
         }
         return best;
     }
-    /** 数值向下取整（特质原样透传） */
+    /** 数值向上取整（特质原样透传） */
     /** 数一数「带【坚固】（永久）隐藏词条」的份数（见 {@code FLAG_TOUGH_MULTIPLY}）。 */
     private static int toughDoublersOf(List<Fragment> frags) {
         int count = 0;
@@ -972,7 +983,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
      * <ul>
      *   <li>合并结果本身是<b>永久</b>（{@code TOUGH_FOREVER_MARK}）⇒ 直接还原成永久、
      *       不参与乘法（×16 会变成天文数字）；</li>
-     *   <li>没有耐久（≤0）或没有任何一份带隐藏位（{@code doublers <= 0}）⇒ 原样向下取整。</li>
+     *   <li>没有耐久（≤0）或没有任何一份带隐藏位（{@code doublers <= 0}）⇒ 原样向上取整。</li>
      * </ul>
      */
     private static int toughAfterCombine(double merged, int doublers) {
@@ -980,33 +991,27 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
             return BallBehavior.TOUGH_FOREVER;
         }
         if (merged <= 0.0D || doublers <= 0) {
-            return (int) Math.floor(merged);
+            return (int) ceilValue(merged);
         }
         return (int) Math.min(Integer.MAX_VALUE,
-                Math.floor(merged) * Math.pow(2.0D, doublers));
+                ceilValue(merged) * Math.pow(2.0D, doublers));
     }
 
-    private static Fragment floor(Fragment f) {
+    private static Fragment ceil(Fragment f) {
         return new Fragment(
-                Math.floor(f.toughness()), Math.floor(f.sense()),
-                Math.floor(f.melt()), Math.floor(f.molten()),
-                Math.floor(f.magnet()), f.transmute(),   // 点金是概率，不能 floor（0.1 -> 0 会整个抹掉）
+                ceilValue(f.toughness()), ceilValue(f.sense()),
+                f.melt(), f.molten(),
+                ceilValue(f.magnet()), f.transmute(),
                 f.morph(), f.magnetic(), f.glint(),
-                // 数值类特性（【智慧N】【穿透N】【破坏王N】）现在都是 double，二合一同样要向下取整
-                Math.floor(f.wisdom()), f.kindness(), f.conduction(), f.thunder(), Math.floor(f.shock()),
-                Math.floor(f.penetration()), f.flags(), Math.floor(f.breaker()), f.transpose(),
+                ceilValue(f.wisdom()), f.kindness(), f.conduction(), f.thunder(), ceilValue(f.shock()),
+                ceilValue(f.penetration()), f.flags(), ceilValue(f.breaker()), f.transpose(),
                 f.tidalSurge(), f.loyalty(),
-                // 【招蜂引蝶N】数值类特性：二合一同样向下取整
-                Math.floor(f.bee()),
-                // 【滋养】是**概率**，不能 floor（0.25 → 0 会把整条词条抹掉）
+                ceilValue(f.bee()),
                 f.nurture(),
-                // 【滚雪球N】数值类特性：二合一同样向下取整
-                Math.floor(f.snowball()),
-                // 【粘附】是**概率**，不能 floor（0.25 → 0 会把整条词条抹掉）
-                f.stick(), Math.floor(f.hellfire()), f.ancient());
+                ceilValue(f.snowball()),
+                f.stick(), ceilValue(f.hellfire()), f.ancient());
     }
-
-    // ===== 组件 ↔ 下标列表 =====
+// ===== 组件 ↔ 下标列表 =====
 
     /** 把 {@code "2,3"} 这样的组件值解析成下标列表；格式不对就返回空表 */
     public static List<Integer> parseIndexes(String raw) {

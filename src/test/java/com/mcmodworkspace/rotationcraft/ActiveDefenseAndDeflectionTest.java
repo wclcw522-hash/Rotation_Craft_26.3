@@ -80,8 +80,8 @@ class ActiveDefenseAndDeflectionTest {
         assertTrue(item.contains("mending"));
         assertTrue(item.contains("vanishing_curse"));
         assertTrue(item.contains("binding_curse"));
-        assertFalse(item.contains("multishot"));
-        assertFalse(item.contains("quick_charge"));
+        assertTrue(item.contains("multishot"));
+        assertTrue(item.contains("quick_charge"));
         assertFalse(item.contains("piercing"));
 
         Vec3 center = new Vec3(0, 0, 0);
@@ -293,5 +293,55 @@ class ActiveDefenseAndDeflectionTest {
         int qm = menu.indexOf("quickMoveStack(");
         int qmEnd = menu.indexOf("public boolean stillValid", qm);
         assertTrue(qm > 0 && qmEnd > qm && menu.substring(qm, qmEnd).contains("BallClusterItem.isCluster"));
+    }
+    @Test
+    @DisplayName("2.0.1.0：主动防御多重射击容量翻三倍（封顶64）")
+    void activeDefenseMultishotCapacity() throws Exception {
+        assertEquals(2, ActiveDefenseSlotCap.computeSlotCap(2, false));
+        assertEquals(6, ActiveDefenseSlotCap.computeSlotCap(2, true));
+        assertEquals(64, ActiveDefenseSlotCap.computeSlotCap(30, true));
+        String menu = read("src/main/java/com/mcmodworkspace/rotationcraft/ActiveDefenseTubeMenu.java");
+        assertFalse(menu.contains("Config.activeDefenseMaxSlotStack()"));
+        assertTrue(menu.contains("ActiveDefenseBallTubeItem.maxSlotStackOf"));
+    }
+    @Test
+    @DisplayName("2.0.1.4：超音速主防拦截速度上限钳制")
+    void interceptSpeedCaps() {
+        ProjectileDamageLogic.DeflectionResult r = ProjectileDamageLogic.computeProjectileDeflection(
+                new Vec3(0.0D, 0.0D, 0.0D), new Vec3(15.0D, 0.0D, 0.0D), 6.0D, 10.0D,
+                new Vec3(1.0D, 0.0D, 0.0D), new Vec3(-1.48D, 0.0D, 0.0D), 1.0D,
+                true, null, null);
+        assertTrue(r.otherVel().length() <= 1.48D + 1.0E-6D);
+        assertTrue(r.ballVel().length() <= 2.0D + 1.0E-6D);
+    }
+
+    @Test
+    @DisplayName("2.0.1.4：双保护中心（狗 + 主人）避让")
+    void dualProtectedCenterDeflection() {
+        Vec3 dogCenter = new Vec3(-2.0D, 0.0D, 2.5D);
+        Vec3 ownerCenter = new Vec3(2.0D, 0.0D, 4.0D);
+        ProjectileDamageLogic.DeflectionResult r = ProjectileDamageLogic.computeProjectileDeflection(
+                new Vec3(0.0D, 0.0D, -1.0D), new Vec3(12.0D, 0.0D, 0.0D), 6.0D, 10.0D,
+                new Vec3(0.0D, 0.0D, 0.0D), new Vec3(0.0D, 0.0D, 2.0D), 1.0D,
+                true, dogCenter, ownerCenter);
+        assertFalse(Double.isNaN(r.otherVel().x) || Double.isNaN(r.otherVel().y) || Double.isNaN(r.otherVel().z));
+        Vec3 dOwner = ownerCenter.subtract(new Vec3(0.0D, 0.0D, 0.0D)).normalize();
+        Vec3 dDog = dogCenter.subtract(new Vec3(0.0D, 0.0D, 0.0D)).normalize();
+        assertFalse(r.otherVel().dot(dOwner) > 0.0D && r.otherVel().dot(dDog) > 0.0D,
+                "夹缝中不得同时飞向狗与主人");
+    }
+
+    @Test
+    @DisplayName("2.0.1.4：主防白色轨迹与球撞球拦截源码契约")
+    void interceptTrailSourceContracts() throws Exception {
+        String defense = read("src/main/java/com/mcmodworkspace/rotationcraft/ActiveDefenseSystem.java");
+        assertTrue(defense.contains("spawnInterceptTrail"));
+        assertTrue(defense.contains("spawnInterceptTrail(level, eyePos, interceptPoint)"));
+        assertTrue(defense.contains("spawnInterceptTrail(level, eyePos,"));
+        assertTrue(defense.contains("configureActiveDefenseInterceptor(target.getUUID(), carrier.getUUID(), shooter.getUUID())"));
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("computeProjectileDeflection"));
+        assertTrue(core.contains("spawnInterceptTrail(trailLevel"));
+        assertTrue(core.contains("resolveImmediateActiveDefenseIntercept"));
     }
 }

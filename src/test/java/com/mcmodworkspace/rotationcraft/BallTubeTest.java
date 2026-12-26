@@ -2,6 +2,7 @@ package com.mcmodworkspace.rotationcraft;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.world.phys.Vec3;
@@ -127,6 +128,10 @@ class BallTubeTest {
     void configAndRemovedEleven() throws Exception {
         String config = read("src/main/java/com/mcmodworkspace/rotationcraft/Config.java");
         assertTrue(config.contains(".defineInRange(\"spreadDegrees\", 10.0D, 1.0D, 45.0D);"));
+        assertTrue(config.contains(".defineInRange(\"airburstProximityRadius\", 4.0D, 0.5D, 16.0D);"));
+        assertTrue(config.contains(".defineInRange(\"airburstDodecahedronEdgeLength\", 1.0D, 0.5D, 16.0D);"));
+        assertEquals(Math.sqrt(3.0D) * ((1.0D + Math.sqrt(5.0D)) / 2.0D) / 2.0D,
+                BallTubeLogic.dodecahedronCircumradius(1.0D), 1.0E-6D);
         assertTrue(config.contains(".defineInRange(\"airburstFuseTicks\", 20, 1, 600);"));
         assertTrue(config.contains(".defineInRange(\"airburstChildVelocityMultiplier\", 1.0D, 0.1D, 20.0D);"));
         assertFalse(config.contains("ball_tube_11"));
@@ -474,5 +479,204 @@ class BallTubeTest {
         String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
         assertTrue(core.contains("clampedAirburstRadius"));
         assertTrue(core.contains("noCollision"));
+    }
+
+    @Test
+    @DisplayName("2.0.0.50：自然空爆正下方锚点与正十二面体几何不变量")
+    void downAnchorIcosahedron() {
+        List<Vec3> dirs = BallTubeLogic.rotateIcosahedronToAnchor(BallTubeLogic.AIRBURST_DOWN_ANCHOR);
+        assertEquals(20, dirs.size());
+        Vec3 down = new Vec3(0.0D, -1.0D, 0.0D);
+        assertEquals(down.x, dirs.get(0).x, 1.0E-9D);
+        assertEquals(down.y, dirs.get(0).y, 1.0E-9D);
+        assertEquals(down.z, dirs.get(0).z, 1.0E-9D);
+        boolean hasUp = false;
+        for (Vec3 v : dirs) {
+            assertEquals(1.0D, v.length(), 1.0E-9D);
+            if (v.distanceTo(new Vec3(0.0D, 1.0D, 0.0D)) < 1.0E-9D) {
+                hasUp = true;
+            }
+        }
+        assertTrue(hasUp, "必须存在中心对称顶点 (0,+1,0)");
+        double radius = BallTubeLogic.dodecahedronCircumradius(2.0D);
+        int edges = 0;
+        for (int i = 0; i < dirs.size(); i++) {
+            for (int j = i + 1; j < dirs.size(); j++) {
+                if (Math.abs(dirs.get(i).scale(radius).distanceTo(dirs.get(j).scale(radius)) - 2.0D) < 1.0E-6D) {
+                    edges++;
+                }
+            }
+        }
+        assertEquals(30, edges, "正十二面体应有 30 条等长棱");
+
+        for (int count : new int[]{1, 7, 20}) {
+            List<Vec3> picked = BallTubeLogic.pickAirburstDirections(
+                    count, BallTubeLogic.AIRBURST_DOWN_ANCHOR, new java.util.Random(42L));
+            assertEquals(count, picked.size());
+            assertEquals(0.0D, picked.get(0).x, 1.0E-9D);
+            assertEquals(-1.0D, picked.get(0).y, 1.0E-9D);
+            assertEquals(0.0D, picked.get(0).z, 1.0E-9D);
+            for (int i = 0; i < picked.size(); i++) {
+                for (int j = i + 1; j < picked.size(); j++) {
+                    assertTrue(picked.get(i).distanceTo(picked.get(j)) > 1.0E-6D, "方向不得重合");
+                }
+            }
+        }
+    }
+
+    private static double segmentDistance(Vec3 p0, Vec3 p1, Vec3 q0, Vec3 q1) {
+        double best = Double.MAX_VALUE;
+        for (int s = 0; s <= 16; s++) {
+            Vec3 p = p0.add(p1.subtract(p0).scale(s / 16.0D));
+            Vec3 qd = q1.subtract(q0);
+            double len = qd.lengthSqr();
+            double tt = len < 1.0E-12D ? 0.0D : Math.max(0.0D, Math.min(1.0D, p.subtract(q0).dot(qd) / len));
+            Vec3 q = q0.add(qd.scale(tt));
+            best = Math.min(best, p.distanceTo(q));
+        }
+        return best;
+    }
+
+    /** 按 MC 每刻推进顺序模拟，并返回轨迹到移动目标的最短距离。 */
+    private static double simulateClosestDistance(Vec3 startPos, Vec3 targetPos, Vec3 targetVel,
+                                                  Vec3 aim, double speed, double gravity, double drag) {
+        Vec3 pos = startPos;
+        Vec3 vel = aim.scale(speed);
+        double best = Double.MAX_VALUE;
+        for (int t = 0; t < 60; t++) {
+            Vec3 next = pos.add(vel);
+            Vec3 target0 = targetPos.add(targetVel.scale(t));
+            Vec3 target1 = targetPos.add(targetVel.scale(t + 1));
+            best = Math.min(best, segmentDistance(pos, next, target0, target1));
+            pos = next;
+            vel = vel.scale(drag).add(0.0D, -gravity, 0.0D);
+        }
+        return best;
+    }
+
+    @Test
+    @DisplayName("2.0.0.50：MC 离散弹道精确解算命中静止/疾跑/高重/无重力目标")
+    void ballisticAimHitsTargets() {
+        double g0 = 0.05D;
+        Vec3 start = new Vec3(0.0D, 0.0D, 0.0D);
+        Vec3 target = new Vec3(5.0D, 2.0D, 0.0D);
+        Vec3 aim = BallTubeLogic.solveBallisticAimDirection(start, target, Vec3.ZERO, 1.5D, g0, 0.99D);
+        assertNotNull(aim);
+        assertEquals(1.0D, aim.length(), 1.0E-6D);
+        assertTrue(simulateClosestDistance(start, target, Vec3.ZERO, aim, 1.5D, g0, 0.99D) < 0.05D);
+
+        Vec3 sprintTarget = new Vec3(4.0D, 0.0D, 0.0D);
+        Vec3 sprintVel = new Vec3(0.28D, 0.0D, -0.15D);
+        Vec3 sprintAim = BallTubeLogic.solveBallisticAimDirection(
+                start, sprintTarget, sprintVel, 1.5D, g0, 0.99D);
+        assertNotNull(sprintAim);
+        assertTrue(simulateClosestDistance(start, sprintTarget, sprintVel, sprintAim, 1.5D, g0, 0.99D) < 0.05D);
+
+        double heavyG = g0 * Math.pow(29.76D, 4.0D / 6.0D);
+        Vec3 movingTarget = new Vec3(3.0D, 0.0D, 0.0D);
+        Vec3 movingVel = new Vec3(0.15D, 0.0D, 0.10D);
+        Vec3 heavyAim = BallTubeLogic.solveBallisticAimDirection(
+                start, movingTarget, movingVel, 1.8D, heavyG, 0.99D);
+        assertNotNull(heavyAim);
+        assertTrue(simulateClosestDistance(start, movingTarget, movingVel, heavyAim, 1.8D, heavyG, 0.99D) < 0.05D);
+
+        Vec3 noGravityTarget = new Vec3(4.0D, 0.0D, 3.0D);
+        Vec3 noGravityVel = new Vec3(0.10D, 0.0D, 0.10D);
+        Vec3 noGravityAim = BallTubeLogic.solveBallisticAimDirection(
+                start, noGravityTarget, noGravityVel, 1.5D, 0.0D, 0.99D);
+        assertNotNull(noGravityAim);
+        assertTrue(simulateClosestDistance(start, noGravityTarget, noGravityVel, noGravityAim, 1.5D, 0.0D, 0.99D) < 0.05D);
+
+        Vec3 overlap = BallTubeLogic.solveBallisticAimDirection(
+                start, start, Vec3.ZERO, 1.5D, g0, 0.99D);
+        assertTrue(overlap == null || (!Double.isNaN(overlap.x) && !Double.isNaN(overlap.y) && !Double.isNaN(overlap.z)));
+    }
+
+    @Test
+    @DisplayName("2.0.0.50：自然空爆/近炸精确瞄准源码契约")
+    void airburstAnchorAimSourceContracts() throws Exception {
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("AIRBURST_DOWN_ANCHOR"));
+        assertTrue(core.contains("solveBallisticAimDirection"));
+        assertTrue(core.contains("airburstAimTargetId"));
+        assertTrue(core.contains("AirburstTriggerReason.PROXIMITY_ENTITY"));
+        assertTrue(core.contains("AirburstTriggerReason.FUSE_TIMEOUT"));
+        assertTrue(core.contains("this.triggerAirburst(shriekLevel);"));
+        String logic = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTubeLogic.java");
+        assertTrue(logic.contains("rotateIcosahedronToAnchor"));
+        assertTrue(logic.contains("solveBallisticAimDirection"));
+    }
+    @Test
+    @DisplayName("2.0.1.3：空爆近炸多目标顶点分配")
+    void airburstMultiTargetAssignment() throws Exception {
+        List<Vec3> rotated = BallTubeLogic.rotateIcosahedronToAnchor(BallTubeLogic.AIRBURST_DOWN_ANCHOR);
+        List<Vec3> targetDirs = List.of(
+                new Vec3(0.0D, -1.0D, 0.0D),
+                new Vec3(1.0D, 0.0D, 0.0D),
+                new Vec3(0.0D, 0.0D, 1.0D),
+                new Vec3(0.0D, 1.0D, 0.0D),
+                new Vec3(-1.0D, 0.0D, 0.0D));
+        java.util.Random rng = new java.util.Random(7L);
+
+        List<BallTubeLogic.AirburstAssignedSlot> one =
+                BallTubeLogic.assignAirburstTargets(rotated, 1, targetDirs.subList(0, 3), rng);
+        assertEquals(1, one.size());
+        assertEquals(0, one.get(0).targetIndex());
+        assertEquals(0.0D, one.get(0).direction().distanceTo(rotated.get(0)), 1.0E-9D);
+
+        List<BallTubeLogic.AirburstAssignedSlot> three =
+                BallTubeLogic.assignAirburstTargets(rotated, 3, targetDirs, rng);
+        assertEquals(3, three.size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals(i, three.get(i).targetIndex());
+        }
+        assertAllDistinct(three);
+
+        List<BallTubeLogic.AirburstAssignedSlot> seven =
+                BallTubeLogic.assignAirburstTargets(rotated, 7, targetDirs.subList(0, 3), rng);
+        assertEquals(7, seven.size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals(i, seven.get(i).targetIndex());
+        }
+        for (int i = 3; i < 7; i++) {
+            assertEquals(-1, seven.get(i).targetIndex());
+        }
+        assertAllDistinct(seven);
+
+        List<BallTubeLogic.AirburstAssignedSlot> twenty =
+                BallTubeLogic.assignAirburstTargets(rotated, 20, targetDirs.subList(0, 4), rng);
+        assertEquals(20, twenty.size());
+        int assignedCount = 0;
+        for (BallTubeLogic.AirburstAssignedSlot slot : twenty) {
+            if (slot.targetIndex() >= 0) {
+                assignedCount++;
+            }
+        }
+        assertEquals(4, assignedCount);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(i, twenty.get(i).targetIndex());
+        }
+        assertAllDistinct(twenty);
+
+        List<Vec3> duplicateTargets = List.of(new Vec3(0.0D, -1.0D, 0.0D), new Vec3(0.0D, -1.0D, 0.0D));
+        List<BallTubeLogic.AirburstAssignedSlot> duplicate =
+                BallTubeLogic.assignAirburstTargets(rotated, 2, duplicateTargets, rng);
+        assertEquals(2, duplicate.size());
+        assertEquals(0, duplicate.get(0).targetIndex());
+        assertEquals(1, duplicate.get(1).targetIndex());
+        assertTrue(duplicate.get(0).direction().distanceTo(duplicate.get(1).direction()) > 1.0E-6D);
+
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("assignAirburstTargets"));
+        assertTrue(core.contains("this.triggerAirburst(shriekLevel);"));
+    }
+
+    private static void assertAllDistinct(List<BallTubeLogic.AirburstAssignedSlot> slots) {
+        for (int i = 0; i < slots.size(); i++) {
+            for (int j = i + 1; j < slots.size(); j++) {
+                assertTrue(slots.get(i).direction().distanceTo(slots.get(j).direction()) > 1.0E-6D,
+                        "空爆顶点不得重复");
+            }
+        }
     }
 }

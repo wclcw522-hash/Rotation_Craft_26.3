@@ -145,15 +145,19 @@ class BallShockChainTest {
     }
 
     @Test
-    @DisplayName("四合一：带小数的和会向下取整（1.5×4=6 保留，0.4×4=1.6 → 1）")
-    void quadFloorsFraction() {
+    @DisplayName("四合一：带小数的和会向上取整（1.5×4=6 保留，0.4×4=1.6 → 2）")
+    void quadCeilsFraction() {
         BallFragments.Fragment six = BallFragments.combineQuad(
                 shockFragment(1.5D), shockFragment(1.5D), shockFragment(1.5D), shockFragment(1.5D));
         assertEquals(6.0D, six.shock(), 1.0E-9D);
 
-        BallFragments.Fragment one = BallFragments.combineQuad(
+        BallFragments.Fragment two = BallFragments.combineQuad(
                 shockFragment(0.4D), shockFragment(0.4D), shockFragment(0.4D), shockFragment(0.4D));
-        assertEquals(1.0D, one.shock(), 1.0E-9D, "1.6 应向下取整为 1");
+        assertEquals(2.0D, two.shock(), 1.0E-9D, "1.6 应向上取整为 2");
+
+        BallFragments.Fragment one = BallFragments.combineQuad(
+                shockFragment(0.25D), shockFragment(0.0D), shockFragment(0.0D), shockFragment(0.0D));
+        assertEquals(1.0D, one.shock(), 1.0E-9D, "单份 0.25 向上取整为 1");
     }
 
     @Test

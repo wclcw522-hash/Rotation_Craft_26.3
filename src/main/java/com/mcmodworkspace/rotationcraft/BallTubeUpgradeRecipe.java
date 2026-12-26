@@ -96,7 +96,7 @@ public class BallTubeUpgradeRecipe extends CustomRecipe {
                     }
                     continue;
                 }
-                if (stack.isEmpty() || stack.getCount() != 1) {
+                if (stack.isEmpty()) {
                     return null;
                 }
                 if (ry == 0 && rx == 0) {

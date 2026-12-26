@@ -255,6 +255,12 @@ private static final ModConfigSpec.DoubleValue ANCIENT_DRAIN_PERCENT_PER_SEC;
     private static final ModConfigSpec.DoubleValue DOG_INTERCEPT_JUMP_HEIGHT;
     private static final ModConfigSpec.DoubleValue DOG_INTERCEPT_MAX_LEAD_TICKS;
     private static final ModConfigSpec.IntValue DOG_REPAIR_AMOUNT;
+    private static final ModConfigSpec.DoubleValue DOG_TUBE_RANGE;
+    private static final ModConfigSpec.DoubleValue DOG_TUBE_CD_MULTIPLIER;
+    private static final ModConfigSpec.IntValue DOG_TUBE_RELOAD_TICKS;
+    private static final ModConfigSpec.IntValue DOG_ACTIVE_DEFENSE_RELOAD_TICKS;
+    private static final ModConfigSpec.DoubleValue DOG_AD_RESUME_RATIO;
+    private static final ModConfigSpec.IntValue DOG_AD_RESUME_MIN_PAIRS;
 
     // ==================================================================
     // flail —— 流星锤
@@ -412,6 +418,8 @@ private static final ModConfigSpec.DoubleValue ANCIENT_DRAIN_PERCENT_PER_SEC;
     private static final ModConfigSpec.DoubleValue ACTIVE_DEFENSE_SPEED_MULTIPLIER;
     private static final ModConfigSpec.IntValue ACTIVE_DEFENSE_INTERCEPT_TOUGHNESS_COST;
     private static final ModConfigSpec.IntValue ACTIVE_DEFENSE_MAX_SLOT_STACK;
+    private static final ModConfigSpec.IntValue ACTIVE_DEFENSE_QUICK_CHARGE_BASE_TICKS;
+    private static final ModConfigSpec.IntValue ACTIVE_DEFENSE_QUICK_CHARGE_PER_LEVEL_TICKS;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -804,6 +812,18 @@ FLUORESCENCE_GLOW_TICKS = b.comment("【荧光】普通发光持续时间（刻�
                 .defineInRange("interceptMaxLeadTicks", 20.0D, 0.0D, 200.0D);
         DOG_REPAIR_AMOUNT = b.comment("狗叼回球时每次修复的耐久点数（设为 0 关闭修复）")
                 .defineInRange("repairAmount", 20, 0, 1000);
+        DOG_TUBE_RANGE = b.comment("狗使用球筒/空爆球筒远程射击的索敌射程（格）")
+                .defineInRange("tubeRange", 24.0D, 4.0D, 64.0D);
+        DOG_TUBE_CD_MULTIPLIER = b.comment("狗使用球筒相对于同附魔玩家 CD 的基础倍率（联装再除以管数）")
+                .defineInRange("tubeCdMultiplier", 8.0D, 1.0D, 64.0D);
+        DOG_TUBE_RELOAD_TICKS = b.comment("狗为普通/空爆球筒坐下装填火药的等待刻数（200 刻 = 10 秒）")
+                .defineInRange("tubeReloadTicks", 200, 20, 2400);
+        DOG_ACTIVE_DEFENSE_RELOAD_TICKS = b.comment("狗为主防球筒装填一组弹药的间隔刻数（100 刻 = 5 秒）")
+                .defineInRange("activeDefenseReloadTicks", 100, 20, 2400);
+        DOG_AD_RESUME_RATIO = b.comment("主防狗自动坐下后装填到此总弹药比例时起身回传")
+                .defineInRange("activeDefenseResumeRatio", 0.15D, 0.01D, 1.0D);
+        DOG_AD_RESUME_MIN_PAIRS = b.comment("主防狗自动坐下后起身回传的最低弹药组数")
+                .defineInRange("activeDefenseResumeMinPairs", 2, 1, 64);
         b.pop();
 
         // --------------------------------------------------------- flail
@@ -1095,13 +1115,13 @@ BALL_TUBE_SPREAD_DEGREES = b.comment("联装及多重射击的相邻管偏转角
             AIRBURST_FUSE_TICKS = b.comment("出膛后自动空爆延时（刻）")
                     .defineInRange("airburstFuseTicks", 20, 1, 600);
             AIRBURST_PROXIMITY_RADIUS = b.comment("接近生物触发空爆的距离（格）")
-                    .defineInRange("airburstProximityRadius", 3.0D, 0.5D, 16.0D);
+                    .defineInRange("airburstProximityRadius", 4.0D, 0.5D, 16.0D);
             AIRBURST_TOUGHNESS_COST = b.comment("每次空爆消耗的母球耐久")
                     .defineInRange("airburstToughnessCost", 20, 1, 1000);
             AIRBURST_CHILD_VELOCITY_MULTIPLIER = b.comment("空爆子球相对球基础物理初速的倍率")
                     .defineInRange("airburstChildVelocityMultiplier", 1.0D, 0.1D, 20.0D);
             AIRBURST_DODECAHEDRON_EDGE_LENGTH = b.comment("空爆子球组成正十二面体的棱长（格）")
-                    .defineInRange("airburstDodecahedronEdgeLength", 2.0D, 0.5D, 16.0D);
+                    .defineInRange("airburstDodecahedronEdgeLength", 1.0D, 0.5D, 16.0D);
             AIRBURST_EXPAND_TICKS = b.comment("空爆子球匀速展开到正十二面体顶点的刻数")
                     .defineInRange("airburstExpandTicks", 8, 1, 100);
             AIRBURST_PAUSE_TICKS = b.comment("空爆子球组成正十二面体后停顿的刻数")
@@ -1117,6 +1137,10 @@ ACTIVE_DEFENSE_INTERCEPT_TOUGHNESS_COST = b.comment("拦截成功额外扣除球
 .defineInRange("activeDefenseInterceptToughnessCost", 50, 0, 1000);
 ACTIVE_DEFENSE_MAX_SLOT_STACK = b.comment("每格最大堆叠数")
 .defineInRange("activeDefenseMaxSlotStack", 2, 1, 64);
+ACTIVE_DEFENSE_QUICK_CHARGE_BASE_TICKS = b.comment("快速装填自动装弹基础间隔（刻）")
+.defineInRange("activeDefenseQuickChargeBaseTicks", 100, 20, 2400);
+ACTIVE_DEFENSE_QUICK_CHARGE_PER_LEVEL_TICKS = b.comment("每级快速装填减少的自动装弹间隔（刻）")
+.defineInRange("activeDefenseQuickChargePerLevelTicks", 20, 0, 600);
 b.pop();
 
 SPEC = b.build();
@@ -1319,6 +1343,12 @@ public static double wisdomOrbitSwitchRadius() { return WISDOM_ORBIT_SWITCH_RADI
     public static double dogInterceptJumpHeight() { return DOG_INTERCEPT_JUMP_HEIGHT.get(); }
     public static double dogInterceptMaxLeadTicks() { return DOG_INTERCEPT_MAX_LEAD_TICKS.get(); }
     public static int dogRepairAmount() { return DOG_REPAIR_AMOUNT.get(); }
+    public static double dogTubeRange() { return DOG_TUBE_RANGE.get(); }
+    public static double dogTubeCdMultiplier() { return DOG_TUBE_CD_MULTIPLIER.get(); }
+    public static int dogTubeReloadTicks() { return DOG_TUBE_RELOAD_TICKS.get(); }
+    public static int dogActiveDefenseReloadTicks() { return DOG_ACTIVE_DEFENSE_RELOAD_TICKS.get(); }
+    public static double dogActiveDefenseResumeRatio() { return DOG_AD_RESUME_RATIO.get(); }
+    public static int dogActiveDefenseResumeMinPairs() { return DOG_AD_RESUME_MIN_PAIRS.get(); }
 
     // ---------- flail ----------
     public static double flailMaxLineLength() { return FLAIL_MAX_LINE_LENGTH.get(); }
@@ -1492,6 +1522,8 @@ public static double activeDefenseRadius() { return ACTIVE_DEFENSE_RADIUS.get();
 public static double activeDefenseSpeedMultiplier() { return ACTIVE_DEFENSE_SPEED_MULTIPLIER.get(); }
 public static int activeDefenseInterceptToughnessCost() { return ACTIVE_DEFENSE_INTERCEPT_TOUGHNESS_COST.get(); }
 public static int activeDefenseMaxSlotStack() { return ACTIVE_DEFENSE_MAX_SLOT_STACK.get(); }
+    public static int activeDefenseQuickChargeBaseTicks() { return ACTIVE_DEFENSE_QUICK_CHARGE_BASE_TICKS.get(); }
+    public static int activeDefenseQuickChargePerLevelTicks() { return ACTIVE_DEFENSE_QUICK_CHARGE_PER_LEVEL_TICKS.get(); }
 public static double airburstDodecahedronEdgeLength() { return AIRBURST_DODECAHEDRON_EDGE_LENGTH.get(); }
 public static int airburstExpandTicks() { return AIRBURST_EXPAND_TICKS.get(); }
 public static int airburstPauseTicks() { return AIRBURST_PAUSE_TICKS.get(); }
