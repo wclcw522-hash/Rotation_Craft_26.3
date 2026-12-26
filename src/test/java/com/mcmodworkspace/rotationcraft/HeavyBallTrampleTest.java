@@ -50,6 +50,29 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.19：强制拖拽步进与正常伤害源码契约")
+    void heavyDragStepContracts() throws Exception {
+        net.minecraft.world.phys.Vec3 shortStep = BallTrampleHelper.computeHeavyDragStep(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(0.4D, 0, 0),
+                2.0D, 3.6D);
+        assertEquals(0.4D, shortStep.length(), 1.0E-9D);
+        net.minecraft.world.phys.Vec3 straight = BallTrampleHelper.computeHeavyDragStep(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(4, 1, 0),
+                1.8D, 3.6D);
+        assertEquals(0.0D, straight.y - 1.8D * (1.0D / Math.sqrt(17.0D)), 1.0E-9D);
+        String helper = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTrampleHelper.java");
+        assertTrue(helper.contains("sp.connection.teleport"));
+        assertTrue(helper.contains("Relative.ROTATION"));
+        assertTrue(helper.contains("applyEffectsFromBlocks(oldPos, nextPos)"));
+        assertTrue(helper.contains("isSuffocating(serverLevel, bp)"));
+        assertTrue(helper.contains("living.fallDistance +="));
+        assertTrue(!helper.contains("HEAVY_FALL_PROTECT"));
+        assertTrue(!helper.contains("onLivingFall"));
+        assertTrue(!helper.contains("markHeavyFallProtection"));
+        assertTrue(!helper.contains("noPhysics = true"));
+        assertTrue(helper.contains("applyMaceLikeFallMitigation"));
+    }
+    @Test
     @DisplayName("2.0.1.18：沉重球穿透20与组合均分")
     void heavyPenetration() throws Exception {
         assertTrue(read("src/main/java/com/mcmodworkspace/rotationcraft/BallBehavior.java")
@@ -113,13 +136,13 @@ class HeavyBallTrampleTest {
         assertEquals(20, BallCharge.levelAt(BallCharge.ticksForLevel(init), 20));
         int ten = BallTrampleHelper.initialChargeFromAir(40, 20, 20, 4);
         assertEquals(10, BallCharge.levelAt(BallCharge.ticksForLevel(ten), 20));
-        net.minecraft.world.phys.Vec3 doubled = BallTrampleHelper.computeHeavyPullVelocity(
+        net.minecraft.world.phys.Vec3 doubled = BallTrampleHelper.computeHeavyDragStep(
                 new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(10, 0, 0),
-                1.07D * 2.0D, 3.6D, false, false);
+                1.07D * 2.0D, 3.6D);
         assertEquals(2.14D, doubled.length(), 1.0E-9D);
-        net.minecraft.world.phys.Vec3 capped = BallTrampleHelper.computeHeavyPullVelocity(
+        net.minecraft.world.phys.Vec3 capped = BallTrampleHelper.computeHeavyDragStep(
                 new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(10, 0, 0),
-                99.0D, 3.6D, false, false);
+                99.0D, 3.6D);
         assertEquals(3.6D, capped.length(), 1.0E-9D);
     }
 
@@ -149,27 +172,27 @@ class HeavyBallTrampleTest {
     @Test
     @DisplayName("2.0.1.15：沉重牵引速度向量（平地抬升、上限、非平地、零向量）")
     void heavyPullVelocityMath() {
-        net.minecraft.world.phys.Vec3 flat = BallTrampleHelper.computeHeavyPullVelocity(
+        net.minecraft.world.phys.Vec3 flat = BallTrampleHelper.computeHeavyDragStep(
                 new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(3, 0, 0),
-                1.0D, 1.8D, true, false);
+                1.0D, 1.8D);
         assertEquals(1.0D, flat.x, 1.0E-9D);
-        assertEquals(0.25D, flat.y, 1.0E-9D);
+        assertEquals(0.0D, flat.y, 1.0E-9D);
         assertEquals(0.0D, flat.z, 1.0E-9D);
 
-        net.minecraft.world.phys.Vec3 capped = BallTrampleHelper.computeHeavyPullVelocity(
+        net.minecraft.world.phys.Vec3 capped = BallTrampleHelper.computeHeavyDragStep(
                 new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(10, 0, 0),
-                99.0D, 1.8D, false, false);
+                99.0D, 1.8D);
         assertEquals(1.8D, capped.length(), 1.0E-9D);
 
-        net.minecraft.world.phys.Vec3 direct = BallTrampleHelper.computeHeavyPullVelocity(
+        net.minecraft.world.phys.Vec3 direct = BallTrampleHelper.computeHeavyDragStep(
                 new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(0, 2, 0),
-                1.0D, 1.8D, false, false);
+                1.0D, 1.8D);
         assertEquals(0.0D, direct.x, 1.0E-9D);
         assertEquals(1.0D, direct.y, 1.0E-9D);
 
-        net.minecraft.world.phys.Vec3 zero = BallTrampleHelper.computeHeavyPullVelocity(
+        net.minecraft.world.phys.Vec3 zero = BallTrampleHelper.computeHeavyDragStep(
                 new net.minecraft.world.phys.Vec3(1, 1, 1), new net.minecraft.world.phys.Vec3(1, 1, 1),
-                1.0D, 1.8D, true, false);
+                1.0D, 1.8D);
         assertEquals(0.0D, zero.length(), 1.0E-9D);
     }
 

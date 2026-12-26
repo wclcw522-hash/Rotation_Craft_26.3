@@ -23,8 +23,6 @@ public final class BallTrampleHelper {
 
     private static final Map<UUID, Integer> CLIENT_INITIAL_CHARGE = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SERVER_INITIAL_CHARGE = new ConcurrentHashMap<>();
-    private static final Map<UUID, Long> HEAVY_FALL_PROTECT = new ConcurrentHashMap<>();
-    public static final long HEAVY_FALL_PROTECT_TICKS = 100L;
 
     private BallTrampleHelper() {
     }
@@ -87,26 +85,6 @@ public final class BallTrampleHelper {
     public static void clearAll() {
         CLIENT_INITIAL_CHARGE.clear();
         SERVER_INITIAL_CHARGE.clear();
-        HEAVY_FALL_PROTECT.clear();
-    }
-
-    public static void markHeavyFallProtection(Player player) {
-        if (player == null || player.level().isClientSide()) {
-            return;
-        }
-        HEAVY_FALL_PROTECT.put(player.getUUID(), player.level().getGameTime() + HEAVY_FALL_PROTECT_TICKS);
-    }
-
-    public static boolean consumeHeavyFallProtection(Player player, long now) {
-        if (player == null) {
-            return false;
-        }
-        Long until = HEAVY_FALL_PROTECT.get(player.getUUID());
-        if (until == null) {
-            return false;
-        }
-        HEAVY_FALL_PROTECT.remove(player.getUUID());
-        return now <= until;
     }
 
     @net.neoforged.bus.api.SubscribeEvent
@@ -116,16 +94,7 @@ public final class BallTrampleHelper {
             SERVER_INITIAL_CHARGE.remove(player.getUUID());
         }
     }
-    @net.neoforged.bus.api.SubscribeEvent
-    public static void onLivingFall(net.neoforged.neoforge.event.entity.living.LivingFallEvent event) {
-        if (event.getEntity() instanceof Player player
-                && consumeHeavyFallProtection(player, player.level().getGameTime())) {
-            event.setCanceled(true);
-        }
-    }
-
-    public static Vec3 computeHeavyPullVelocity(Vec3 fromPos, Vec3 targetPos, double pullSpeed,
-                                                 double maxSpeed, boolean onGround, boolean horizontalCollision) {
+    public static Vec3 computeHeavyDragStep(Vec3 fromPos, Vec3 targetPos, double pullSpeed, double maxSpeed) {
         if (fromPos == null || targetPos == null) {
             return Vec3.ZERO;
         }
@@ -135,32 +104,63 @@ public final class BallTrampleHelper {
             return Vec3.ZERO;
         }
         double speed = Math.min(maxSpeed, Math.max(0.05D, pullSpeed));
-        Vec3 vel = dir.scale(speed / len);
-        if (targetPos.y >= fromPos.y - 0.5D && (onGround || horizontalCollision)) {
-            vel = new Vec3(vel.x,
-                    Math.max(vel.y, Math.min(0.32D, Math.max(0.18D, speed * 0.25D))),
-                    vel.z);
-        }
-        return vel;
+        double step = Math.min(len, speed);
+        return dir.scale(step / len);
     }
 
-    /** 【沉重】统一牵引：方向从实体脚底指向目标，并把速度同步给玩家本人。 */
+    /** 【沉重】反向回收：服务端逐 tick 强制步进拖拽，允许穿墙但正常结算伤害。 */
     public static void pullEntityTowardHeavyTarget(LivingEntity living, Vec3 targetPos, double pullSpeed) {
-        if (living == null || targetPos == null) {
+        if (living == null || targetPos == null || living.level().isClientSide() || !living.isAlive()) {
             return;
         }
         double boostedSpeed = pullSpeed * Config.heavyPullSpeedMultiplier();
-        Vec3 vel = computeHeavyPullVelocity(living.position(), targetPos, boostedSpeed,
-                Config.heavyPullMaxSpeed(), living.onGround(), living.horizontalCollision);
-        if (vel.lengthSqr() <= 1.0E-8D) {
+        Vec3 step = computeHeavyDragStep(living.position(), targetPos, boostedSpeed, Config.heavyPullMaxSpeed());
+        if (step.lengthSqr() <= 1.0E-8D) {
             return;
         }
-        living.setDeltaMovement(vel);
-        living.syncVelocity = true;
-        living.needsSync = true;
-        living.resetFallDistance();
-        if (living instanceof Player player) {
-            markHeavyFallProtection(player);
+        ServerLevel serverLevel = (ServerLevel) living.level();
+        Vec3 oldPos = living.position();
+        Vec3 nextPos = oldPos.add(step);
+        double minY = serverLevel.getMinY() - 64.0D;
+        if (nextPos.y < minY) {
+            nextPos = new Vec3(nextPos.x, minY, nextPos.z);
+        }
+        net.minecraft.world.level.border.WorldBorder border = serverLevel.getWorldBorder();
+        double minX = border.getMinX() + 0.1D, maxX = border.getMaxX() - 0.1D;
+        double minZ = border.getMinZ() + 0.1D, maxZ = border.getMaxZ() - 0.1D;
+        nextPos = new Vec3(Math.max(minX, Math.min(maxX, nextPos.x)), nextPos.y,
+                Math.max(minZ, Math.min(maxZ, nextPos.z)));
+        step = nextPos.subtract(oldPos);
+        if (step.lengthSqr() <= 1.0E-8D) {
+            return;
+        }
+        if (living.isPassenger()) {
+            living.stopRiding();
+        }
+        if (living instanceof net.minecraft.server.level.ServerPlayer sp) {
+            sp.connection.teleport(new net.minecraft.world.entity.PositionMoveRotation(nextPos, step, 0.0F, 0.0F),
+                    net.minecraft.world.entity.Relative.ROTATION);
+        } else {
+            living.setPos(nextPos.x, nextPos.y, nextPos.z);
+            living.setDeltaMovement(step);
+            living.syncVelocity = true;
+            living.needsSync = true;
+        }
+        if (nextPos.y < oldPos.y) {
+            living.fallDistance += (float) (oldPos.y - nextPos.y);
+        }
+        living.applyEffectsFromBlocks(oldPos, nextPos);
+        Vec3 delta = nextPos.subtract(oldPos);
+        int samples = Math.max(2, (int) Math.ceil(delta.length() / 0.5D));
+        for (int i = 1; i <= samples; i++) {
+            double f = i / (double) samples;
+            Vec3 sample = oldPos.add(delta.scale(f)).add(0.0D, living.getEyeHeight(), 0.0D);
+            BlockPos bp = BlockPos.containing(sample);
+            var state = serverLevel.getBlockState(bp);
+            if (state.isSuffocating(serverLevel, bp)) {
+                living.hurtServer(serverLevel, serverLevel.damageSources().inWall(), 1.0F);
+                break;
+            }
         }
     }
     public static double computeEffectiveTrampleFallDistance(double peakY, double hitY,
