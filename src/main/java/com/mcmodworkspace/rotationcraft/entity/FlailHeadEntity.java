@@ -1257,18 +1257,25 @@ public class FlailHeadEntity extends BallProjectile {
         if (this.profile().hasHeavy()) {
             this.noPhysics = false;
             this.setNoGravity(false);
-            Vec3 toHead = this.position().subtract(living.position()
-                    .add(0.0D, living.getBbHeight() * 0.5D, 0.0D));
-            double len = toHead.length();
-            if (len > 1.0E-4D) {
-                double pull = Math.min(Config.heavyPullMaxSpeed(), Math.max(0.05D, heavyPull));
-                living.setDeltaMovement(toHead.scale(pull / len));
-                try { living.needsSync = true; } catch (Throwable ignored) {}
-                living.resetFallDistance();
-                if (living instanceof Player player) {
-                    com.mcmodworkspace.rotationcraft.BallTrampleHelper.markHeavyFallProtection(player);
-                }
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.pullEntityTowardHeavyTarget(
+                    living, this.position(), heavyPull);
+            this.setLineLength(distance);
+            Vec3 headVel = this.getDeltaMovement();
+            if (!this.onGround()) {
+                headVel = headVel.scale(0.99D).add(0.0D,
+                        -BallWeight.gravityFor(this.getWeight(), this.isFromCrossbow()), 0.0D);
             }
+            this.move(net.minecraft.world.entity.MoverType.SELF, headVel);
+            if (this.onGround()) {
+                double hx = headVel.x * 0.6D;
+                double hz = headVel.z * 0.6D;
+                if (hx * hx + hz * hz < 0.0016D) {
+                    hx = 0.0D;
+                    hz = 0.0D;
+                }
+                headVel = new Vec3(hx, 0.0D, hz);
+            }
+            this.setDeltaMovement(headVel);
             return;
         }
         // ① 计算本刻收线速率（基础回收速度 × 手动加速 + 玩家水平移速 50% 补偿）

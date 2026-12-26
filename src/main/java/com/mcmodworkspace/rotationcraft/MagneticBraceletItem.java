@@ -229,15 +229,11 @@ public class MagneticBraceletItem extends Item {
             }
         }
         if (nearestHeavy != null) {
-            net.minecraft.world.phys.Vec3 dir = nearestHeavy.position().subtract(player.position()
-                    .add(0.0D, player.getBbHeight() * 0.5D, 0.0D));
-            double len = dir.length();
-            if (len > 1.0E-4D) {
-                double pull = Math.min(Config.heavyPullMaxSpeed(), Math.max(0.05D, activeSpeed));
-                player.setDeltaMovement(dir.scale(pull / len));
-                try { player.needsSync = true; } catch (Throwable ignored) {}
-                player.resetFallDistance();
-                BallTrampleHelper.markHeavyFallProtection(player);
+            BallTrampleHelper.pullEntityTowardHeavyTarget(player, nearestHeavy.position(), activeSpeed);
+            double distSqr = nearestHeavy.position().distanceToSqr(player.position());
+            if (distSqr <= 2.25D
+                    || nearestHeavy.getBoundingBox().inflate(0.85D).intersects(player.getBoundingBox())) {
+                com.mcmodworkspace.rotationcraft.entity.BallReturnHelper.deliverHeavyBall(nearestHeavy, serverLevel, player);
             }
         }
         for (BallProjectile ball : serverLevel.getEntitiesOfClass(BallProjectile.class, area)) {

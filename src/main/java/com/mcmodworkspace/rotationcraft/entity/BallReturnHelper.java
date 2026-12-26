@@ -47,6 +47,10 @@ public final class BallReturnHelper {
      *
      * @return true 表示这一 tick 已经由回归逻辑接管，常规的静止处理应当让路
      */
+public static void deliverHeavyBall(BallPhysicsCore ball, ServerLevel level, net.minecraft.world.entity.LivingEntity living) {
+    ball.deliverToOwner(level, living);
+}
+
     static boolean homingToOwner(BallPhysicsCore ball) {
         // 同一 tick 内复用上次结果
         if (ball.homingCachedTick == ball.tickCount) {
@@ -145,7 +149,7 @@ public final class BallReturnHelper {
         // 满了才真正置 `homingBack = true`。改成 false 的那一条路径
         // （`tickHomingReturn` 放弃回归 / 主人不在）会把计数一并清零，
         // 下次落定重新等 —— 见那个方法。
-        if (!ball.homingBack) {
+        if (!ball.homingBack && ball.homingTicks == 0) {
             // 【尖啸】的隐藏效果（作者 2026-11-18）：尖啸已经打完（`shriekDone`）
             // ⇒ 这条路直接失效，落地后不再等这 0.5 秒。
             // 没触发尖啸时 `shriekDone` 恒为 false，其余球种一个字节都不变。
@@ -153,6 +157,51 @@ public final class BallReturnHelper {
                 return false;   // 还在等，本刻不起飞（也不碰 speed / noPhysics）
             }
             ball.homingDelayTicks = 0;
+        }
+
+        if (ball.profile().hasHeavy()) {
+            ball.homingTicks++;
+            if (ball.returnSpeedBonus > 0.0D && !(ball instanceof FlailHeadEntity)
+                    && ball.level() instanceof ServerLevel braceLevel) {
+                int drainTick = ++ball.braceletPassiveDrainTicks;
+                if (MagneticBraceletItem.shouldDrainDurabilityAtTick(drainTick)) {
+                    boolean worn = MagneticBraceletItem.damageWornBracelet(braceLevel, living, 1);
+                    if (!worn) {
+                        ball.returnSpeedBonus = 0.0D;
+                        ball.braceletPassiveDrainTicks = 0;
+                        if (ball.baseReturnSpeed <= 0.0D) {
+                            ball.returnToOwner = false;
+                            ball.homingBack = false;
+                            ball.noPhysics = false;
+                            ball.setNoGravity(false);
+                            if (ball.level() instanceof ServerLevel releaseLevel) {
+                                ball.releaseLoadTicket(releaseLevel);
+                            }
+                            return false;
+                        }
+                    }
+                }
+            }
+            double returnScale = ball.effectiveReturnSpeed();
+            if (returnScale <= 0.0D) {
+                return false;
+            }
+            int giveUpLimit = ball.returnGiveUpLimit();
+            if (ball.homingTicks > giveUpLimit) {
+                ball.returnToOwner = false;
+                ball.baseReturnSpeed = 0.0D;
+                ball.returnSpeedBonus = 0.0D;
+                if (ball.level() instanceof ServerLevel releaseLevel) {
+                    ball.releaseLoadTicket(releaseLevel);
+                }
+                ball.homingTicks = 0;
+                return false;
+            }
+            double nextSpeed = Math.min(BallPhysicsCore.RETURN_MAX_SPEED,
+                    BallPhysicsCore.RETURN_BASE_SPEED + ball.homingTicks * BallPhysicsCore.RETURN_ACCEL) * returnScale;
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.pullEntityTowardHeavyTarget(
+                    living, ball.position(), nextSpeed);
+            return false;
         }
 
         ball.homingBack = true;

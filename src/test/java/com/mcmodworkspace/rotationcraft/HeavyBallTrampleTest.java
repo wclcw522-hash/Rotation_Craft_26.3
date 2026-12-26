@@ -50,6 +50,53 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.15：沉重牵引速度向量（平地抬升、上限、非平地、零向量）")
+    void heavyPullVelocityMath() {
+        net.minecraft.world.phys.Vec3 flat = BallTrampleHelper.computeHeavyPullVelocity(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(3, 0, 0),
+                1.0D, 1.8D, true, false);
+        assertEquals(1.0D, flat.x, 1.0E-9D);
+        assertEquals(0.25D, flat.y, 1.0E-9D);
+        assertEquals(0.0D, flat.z, 1.0E-9D);
+
+        net.minecraft.world.phys.Vec3 capped = BallTrampleHelper.computeHeavyPullVelocity(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(10, 0, 0),
+                99.0D, 1.8D, false, false);
+        assertEquals(1.8D, capped.length(), 1.0E-9D);
+
+        net.minecraft.world.phys.Vec3 direct = BallTrampleHelper.computeHeavyPullVelocity(
+                new net.minecraft.world.phys.Vec3(0, 0, 0), new net.minecraft.world.phys.Vec3(0, 2, 0),
+                1.0D, 1.8D, false, false);
+        assertEquals(0.0D, direct.x, 1.0E-9D);
+        assertEquals(1.0D, direct.y, 1.0E-9D);
+
+        net.minecraft.world.phys.Vec3 zero = BallTrampleHelper.computeHeavyPullVelocity(
+                new net.minecraft.world.phys.Vec3(1, 1, 1), new net.minecraft.world.phys.Vec3(1, 1, 1),
+                1.0D, 1.8D, true, false);
+        assertEquals(0.0D, zero.length(), 1.0E-9D);
+    }
+
+    @Test
+    @DisplayName("2.0.1.15：syncVelocity 同步与沉重分支源码契约")
+    void heavySyncContracts() throws Exception {
+        String helper = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTrampleHelper.java");
+        assertTrue(helper.contains("living.syncVelocity = true;"));
+        assertTrue(helper.contains("living.needsSync = true;"));
+        assertTrue(helper.contains("target.syncVelocity = true;"));
+        String head = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/FlailHeadEntity.java");
+        assertTrue(head.contains("pullEntityTowardHeavyTarget"));
+        assertTrue(head.contains("this.move(net.minecraft.world.entity.MoverType.SELF, headVel)"));
+        String bracelet = read("src/main/java/com/mcmodworkspace/rotationcraft/MagneticBraceletItem.java");
+        assertTrue(bracelet.contains("pullEntityTowardHeavyTarget"));
+        assertTrue(bracelet.contains("BallReturnHelper.deliverHeavyBall(nearestHeavy, serverLevel, player)"));
+        String ret = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallReturnHelper.java");
+        assertTrue(ret.contains("if (!ball.homingBack && ball.homingTicks == 0)"));
+        int heavy = ret.indexOf("if (ball.profile().hasHeavy()) {");
+        int back = ret.indexOf("ball.homingBack = true;");
+        assertTrue(heavy > 0 && back > heavy);
+        assertTrue(ret.contains("pullEntityTowardHeavyTarget("));
+    }
+    @Test
     @DisplayName("2.0.1.14：沉重球资源与流星锤绳长接口契约")
     void heavySourceContracts() throws Exception {
         String fragments = read("src/main/java/com/mcmodworkspace/rotationcraft/BallFragments.java");
@@ -70,7 +117,7 @@ class HeavyBallTrampleTest {
         assertTrue(head.contains("MAX_ROPE_LENGTH"));
         assertTrue(head.contains("FlailMaxRope"));
         assertTrue(head.contains("SHRIEK_SNAP_THRESHOLD, this.maxRopeLength + 10.0D"));
-        assertTrue(head.contains("Config.heavyPullMaxSpeed()"));
+        assertTrue(read("src/main/java/com/mcmodworkspace/rotationcraft/BallTrampleHelper.java").contains("Config.heavyPullMaxSpeed()"));
     }
 
     @Test

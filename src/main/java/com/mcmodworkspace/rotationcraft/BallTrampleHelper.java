@@ -110,6 +110,44 @@ public final class BallTrampleHelper {
         }
     }
 
+    public static Vec3 computeHeavyPullVelocity(Vec3 fromPos, Vec3 targetPos, double pullSpeed,
+                                                 double maxSpeed, boolean onGround, boolean horizontalCollision) {
+        if (fromPos == null || targetPos == null) {
+            return Vec3.ZERO;
+        }
+        Vec3 dir = targetPos.subtract(fromPos);
+        double len = dir.length();
+        if (len <= 1.0E-4D) {
+            return Vec3.ZERO;
+        }
+        double speed = Math.min(maxSpeed, Math.max(0.05D, pullSpeed));
+        Vec3 vel = dir.scale(speed / len);
+        if (targetPos.y >= fromPos.y - 0.5D && (onGround || horizontalCollision)) {
+            vel = new Vec3(vel.x,
+                    Math.max(vel.y, Math.min(0.32D, Math.max(0.18D, speed * 0.25D))),
+                    vel.z);
+        }
+        return vel;
+    }
+
+    /** 【沉重】统一牵引：方向从实体脚底指向目标，并把速度同步给玩家本人。 */
+    public static void pullEntityTowardHeavyTarget(LivingEntity living, Vec3 targetPos, double pullSpeed) {
+        if (living == null || targetPos == null) {
+            return;
+        }
+        Vec3 vel = computeHeavyPullVelocity(living.position(), targetPos, pullSpeed,
+                Config.heavyPullMaxSpeed(), living.onGround(), living.horizontalCollision);
+        if (vel.lengthSqr() <= 1.0E-8D) {
+            return;
+        }
+        living.setDeltaMovement(vel);
+        living.syncVelocity = true;
+        living.needsSync = true;
+        living.resetFallDistance();
+        if (living instanceof Player player) {
+            markHeavyFallProtection(player);
+        }
+    }
     /** 落地触发一次【践踏】：范围伤害、击飞、地表粒子与重砸音效。 */
     public static void triggerTrample(BallPhysicsCore ball, ServerLevel level, Vec3 center, float impactDamage) {
         if (ball == null || level == null || ball.profile() == null || !ball.profile().hasTrample()) {
@@ -152,10 +190,8 @@ public final class BallTrampleHelper {
             double strength = 0.6D * resistance;
             target.setDeltaMovement(target.getDeltaMovement()
                     .add(horizontal.x * strength * 0.7071D, strength * 0.7071D, horizontal.z * strength * 0.7071D));
-            try {
-                target.needsSync = true;
-            } catch (Throwable ignored) {
-            }
+            target.syncVelocity = true;
+            target.needsSync = true;
         }
         int samples = 72;
         for (int i = 0; i < samples; i++) {
