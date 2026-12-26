@@ -222,7 +222,7 @@ public final class RotationCraftClient {
             return;
         }
 
-        int level = BallCharge.levelAt(BallCharge.usedTicks(player), maxLevel);
+        int level = BallCharge.levelAt(com.mcmodworkspace.rotationcraft.BallTrampleHelper.effectiveUsedTicks(player), maxLevel);
         // 常态不显示：只有真正蓄上力（等级 ≥ 1）才把指示露出来（作者指定）。
         // 免得刚按下右键、还没蓄满一级时先闪一个「蓄力 0/3」出来。
         if (level < 1) {

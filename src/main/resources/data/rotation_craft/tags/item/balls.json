@@ -32,6 +32,7 @@
       "rotation_craft:netherite_ball",
       "rotation_craft:hellfire_ball",
       "rotation_craft:basalt_ball",
-      "rotation_craft:glowstone_ball"
+      "rotation_craft:glowstone_ball",
+    "rotation_craft:heavy_ball"
     ]
 }

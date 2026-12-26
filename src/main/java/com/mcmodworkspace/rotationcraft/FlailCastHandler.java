@@ -49,7 +49,7 @@ public final class FlailCastHandler {
         }
         // ① 把周围还活着的锤头全部收回来（物品走 returnFlailToOwner，不会丢）
         var heads = player.level().getEntitiesOfClass(FlailHeadEntity.class,
-                player.getBoundingBox().inflate(Config.flailMaxLineLength() + 8.0D),
+                player.getBoundingBox().inflate(Math.max(Math.max(Config.flailMaxLineLength(), Config.heavyBallFlailRopeLength()), 64.0D) + 8.0D),
                 h -> h.getOwner() == player && !h.isRemoved());
         for (FlailHeadEntity h : heads) {
             h.retireToOwner();

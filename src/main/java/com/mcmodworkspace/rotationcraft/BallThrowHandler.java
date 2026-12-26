@@ -99,6 +99,9 @@ public final class BallThrowHandler {
         //        event.setDuration(PocketPistonCompat.isFullChargeLocked(
         //                (Player) event.getEntity()) ? 0 : BallCharge.USE_DURATION);
         event.setDuration(BallCharge.USE_DURATION);
+        if (event.getEntity() instanceof Player __p) {
+            BallTrampleHelper.captureInitialCharge(__p, BallBehavior.profileFor(stack));
+        }
     }
 
     /** 松开右键：按已蓄级数出手 */
@@ -124,13 +127,14 @@ public final class BallThrowHandler {
             if (probeProfile.chargeLevels() <= 0) {
                 return;
             }
-            int level = BallCharge.levelAt(BallCharge.usedTicks(player), probeProfile.chargeLevels());
+            int level = BallCharge.levelAt(BallTrampleHelper.effectiveUsedTicks(player), probeProfile.chargeLevels());
 
             BallClusterItem.TakeResult r = BallClusterItem.takeOneWithDecluster(shell);
             if (r.taken().isEmpty()) {
                 return;
             }
             throwBall(player, r.taken(), level);
+        BallTrampleHelper.clearInitialCharge(player);
             // 壳只剩一颗 → 那一颗顶上手上这一格（不留空球堆）
             if (r.hasLeftover()) {
                 player.setItemInHand(hand, r.leftover());
@@ -163,8 +167,9 @@ public final class BallThrowHandler {
         //        int level = PocketPistonCompat.isFullChargeLocked(player)
         //                ? profile.chargeLevels()
         //                : BallCharge.levelAt(BallCharge.usedTicks(player), profile.chargeLevels());
-        int level = BallCharge.levelAt(BallCharge.usedTicks(player), profile.chargeLevels());
+        int level = BallCharge.levelAt(BallTrampleHelper.effectiveUsedTicks(player), profile.chargeLevels());
         throwBall(player, stack, level);
+        BallTrampleHelper.clearInitialCharge(player);
     }
 
     // ── 接点 ③：「按住右键连续投掷」需要新增一个监听器 ──
@@ -226,6 +231,7 @@ public final class BallThrowHandler {
             ball.setBounce(profile.bounce());
             // 手扔：重量基准看雪球（重量的定义正是从手扔射程标定出来的）
             ball.setFromCrossbow(false);
+        ball.setLaunchChargeLevel(chargeLevel);
             // ===== 磁引手环（作者 2026-12-07）=====
             //
             // 出手那一刻结算一次，把 +0.25 写进球实体 —— 绝不做每刻全服扫球。

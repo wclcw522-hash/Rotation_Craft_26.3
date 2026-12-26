@@ -215,7 +215,35 @@ public class MagneticBraceletItem extends Item {
         double radiusSqr = radius * radius;
         AABB area = new AABB(player.position(), player.position()).inflate(radius);
 
+        BallProjectile nearestHeavy = null;
+        double nearestHeavyDist = Double.MAX_VALUE;
+        for (BallProjectile candidate : serverLevel.getEntitiesOfClass(BallProjectile.class, area)) {
+            if (!candidate.isAlive() || candidate.isRemoved() || !candidate.profile().hasHeavy()
+                    || candidate.position().distanceToSqr(player.position()) > radiusSqr) {
+                continue;
+            }
+            double dist = candidate.position().distanceToSqr(player.position());
+            if (dist < nearestHeavyDist) {
+                nearestHeavyDist = dist;
+                nearestHeavy = candidate;
+            }
+        }
+        if (nearestHeavy != null) {
+            net.minecraft.world.phys.Vec3 dir = nearestHeavy.position().subtract(player.position()
+                    .add(0.0D, player.getBbHeight() * 0.5D, 0.0D));
+            double len = dir.length();
+            if (len > 1.0E-4D) {
+                double pull = Math.min(Config.heavyPullMaxSpeed(), Math.max(0.05D, activeSpeed));
+                player.setDeltaMovement(dir.scale(pull / len));
+                try { player.needsSync = true; } catch (Throwable ignored) {}
+                player.resetFallDistance();
+                BallTrampleHelper.markHeavyFallProtection(player);
+            }
+        }
         for (BallProjectile ball : serverLevel.getEntitiesOfClass(BallProjectile.class, area)) {
+            if (ball.profile().hasHeavy()) {
+                continue;
+            }
             // 绝不自吸流星锤锤头（它有绳子拴着，吸它会一团乱）
             if (ball instanceof FlailHeadEntity) {
                 continue;

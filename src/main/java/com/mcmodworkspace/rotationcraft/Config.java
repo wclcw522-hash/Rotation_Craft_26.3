@@ -65,6 +65,13 @@ private static final ModConfigSpec.DoubleValue HELLFIRE_IGNITE_RADIUS;
     private static final ModConfigSpec.IntValue BASALT_SMOKE_SPRAY_TICKS;
     private static final ModConfigSpec.DoubleValue FLUORESCENCE_GLOW_RADIUS;
     private static final ModConfigSpec.IntValue FLUORESCENCE_GLOW_TICKS;
+    private static final ModConfigSpec.IntValue TRAMPLE_AIR_BLOCKS_PER_LEVEL;
+    private static final ModConfigSpec.IntValue TRAMPLE_MAX_INITIAL_CHARGE;
+    private static final ModConfigSpec.DoubleValue TRAMPLE_BASE_RADIUS;
+    private static final ModConfigSpec.DoubleValue TRAMPLE_RADIUS_PER_LEVEL;
+    private static final ModConfigSpec.IntValue TRAMPLE_HEAVY_SOUND_CHARGE;
+    private static final ModConfigSpec.DoubleValue HEAVY_PULL_MAX_SPEED;
+    private static final ModConfigSpec.IntValue HEAVY_BALL_FLAIL_ROPE_LENGTH;
 private static final ModConfigSpec.DoubleValue EVOCATION_STEAL_CHANCE;
 private static final ModConfigSpec.IntValue ANCIENT_DURATION_TICKS;
 private static final ModConfigSpec.DoubleValue ANCIENT_DRAIN_PERCENT_PER_SEC;
@@ -574,6 +581,20 @@ FLUORESCENCE_GLOW_RADIUS = b.comment("【荧光】持续普通发光扫描半径
 .defineInRange("fluorescenceGlowRadius", 5.0D, 0.5D, 64.0D);
 FLUORESCENCE_GLOW_TICKS = b.comment("【荧光】普通发光持续时间（刻）")
 .defineInRange("fluorescenceGlowTicks", 100, 1, 200000);
+TRAMPLE_AIR_BLOCKS_PER_LEVEL = b.comment("【践踏】每级所需连续空气格数")
+.defineInRange("trampleAirBlocksPerLevel", 4, 1, 64);
+TRAMPLE_MAX_INITIAL_CHARGE = b.comment("【践踏】最高初始蓄力等级")
+.defineInRange("trampleMaxInitialCharge", 20, 0, 100);
+TRAMPLE_BASE_RADIUS = b.comment("【践踏】基础半径（格）")
+.defineInRange("trampleBaseRadius", 1.0D, 0.0D, 32.0D);
+TRAMPLE_RADIUS_PER_LEVEL = b.comment("【践踏】每蓄力等级增加的半径（格）")
+.defineInRange("trampleRadiusPerLevel", 0.2D, 0.0D, 16.0D);
+TRAMPLE_HEAVY_SOUND_CHARGE = b.comment("【践踏】重砸音效的蓄力等级阈值")
+.defineInRange("trampleHeavySoundCharge", 10, 0, 100);
+HEAVY_PULL_MAX_SPEED = b.comment("【沉重】牵引玩家速度上限（格/刻）")
+.defineInRange("heavyPullMaxSpeed", 1.8D, 0.1D, 10.0D);
+HEAVY_BALL_FLAIL_ROPE_LENGTH = b.comment("沉重球流星锤绳长（格）")
+.defineInRange("heavyBallFlailRopeLength", 60, 1, 256);
         b.pop();
 
         b.comment("【电击x】").push("shock");
@@ -1226,6 +1247,13 @@ public static double wisdomOrbitSwitchRadius() { return WISDOM_ORBIT_SWITCH_RADI
     public static int basaltSmokeSprayTicks() { return BASALT_SMOKE_SPRAY_TICKS.get(); }
     public static double fluorescenceGlowRadius() { return FLUORESCENCE_GLOW_RADIUS.get(); }
     public static int fluorescenceGlowTicks() { return FLUORESCENCE_GLOW_TICKS.get(); }
+    public static int trampleAirBlocksPerLevel() { return TRAMPLE_AIR_BLOCKS_PER_LEVEL.get(); }
+    public static int trampleMaxInitialCharge() { return TRAMPLE_MAX_INITIAL_CHARGE.get(); }
+    public static double trampleBaseRadius() { return TRAMPLE_BASE_RADIUS.get(); }
+    public static double trampleRadiusPerLevel() { return TRAMPLE_RADIUS_PER_LEVEL.get(); }
+    public static int trampleHeavySoundCharge() { return TRAMPLE_HEAVY_SOUND_CHARGE.get(); }
+    public static double heavyPullMaxSpeed() { return HEAVY_PULL_MAX_SPEED.get(); }
+    public static int heavyBallFlailRopeLength() { return HEAVY_BALL_FLAIL_ROPE_LENGTH.get(); }
     /** 【电击x】弹射闪电链的索敌半径（格） */
     public static float shockChainRadius() { return SHOCK_CHAIN_RADIUS.get().floatValue(); }
 

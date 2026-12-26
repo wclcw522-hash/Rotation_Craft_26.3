@@ -39,7 +39,7 @@ class FlailComboRenderTest {
     @DisplayName("2.0.1.11：26 颗球的 3D 象限模型与铁链层资源完整")
     void comboRenderResourcesExist() throws Exception {
         List<String> ids = shortIds();
-        assertEquals(26, ids.size());
+        assertEquals(27, ids.size());
         for (String id : ids) {
             for (int q = 1; q <= 4; q++) {
                 Path p = Path.of("src/main/resources/assets/rotation_craft/models/item/ball3d_" + id + "_q" + q + ".json");

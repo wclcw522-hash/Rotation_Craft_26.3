@@ -35,6 +35,7 @@
                 { "when": "netherite_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_netherite" } },
 { "when": "basalt_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_basalt" } },
 { "when": "glowstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_glowstone" } },
+{ "when": "heavy_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_heavy" } },
 { "when": "combo_ball", "model": { "type": "minecraft:special", "base": "rotation_craft:item/flail_bare_iron", "model": { "type": "rotation_craft:flail_combo" } } }
           ],
           "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_bare_iron" }
@@ -80,6 +81,7 @@
                 { "when": "netherite_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_netherite" } },
 { "when": "basalt_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_basalt" } },
 { "when": "glowstone_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_glowstone" } },
+{ "when": "heavy_ball", "model": { "type": "minecraft:model", "model": "rotation_craft:item/flail_heavy" } },
 { "when": "combo_ball", "model": { "type": "minecraft:special", "base": "rotation_craft:item/flail_iron", "model": { "type": "rotation_craft:flail_combo" } } }
         ],
         "fallback": { "type": "minecraft:model", "model": "rotation_craft:item/flail_iron" }

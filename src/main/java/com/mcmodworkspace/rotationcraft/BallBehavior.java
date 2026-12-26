@@ -212,6 +212,9 @@ public static final int NOT_ANCIENT = 0;
      * 默认参数 —— 伤害 3、无冷却、【初速度】10（雪球基准）、散布 1.0、重量 4（雪球基准）、
      * 不坚固、弹射 6、可蓄力 3 级、稀有度 100、史莱姆音效、无掉落物、无感应。
      */
+    /** 流星锤绳长哨兵：<=0 表示走全局 Config.flailMaxLineLength() */
+    public static final int DEFAULT_FLAIL_ROPE_LENGTH = 0;
+
     public static final BallProfile DEFAULT = new BallProfile(
             3.0F, 0, BASE_LAUNCH_SPEED, 1.0F,
             BallWeight.BASELINE,
@@ -221,7 +224,7 @@ public static final int NOT_ANCIENT = 0;
             0, false, false, NOT_THUNDER, NOT_SHOCK,
             false, 0, 0, NOT_BREAKER, false, false, false,
             // 第十三批新增：招蜂引蝶（数值类特性）/ 滋养（组合类）—— 默认都没有
-            NOT_BEE, NOT_NURTURE, NOT_SNOWBALL_ROLLS, NOT_STICK, BallProfile.NOT_HELLFIRE, BallProfile.NOT_ANCIENT);   // glint（【金光闪闪】）、penetration（【穿透】）、flags（位掩码）、breaker（【破坏王N】）—— 默认都是关的
+            NOT_BEE, NOT_NURTURE, NOT_SNOWBALL_ROLLS, NOT_STICK, BallProfile.NOT_HELLFIRE, BallProfile.NOT_ANCIENT, DEFAULT_FLAIL_ROPE_LENGTH);   // glint（【金光闪闪】）、penetration（【穿透】）、flags（位掩码）、breaker（【破坏王N】）—— 默认都是关的
 
     /**
      * 坚固值的「相加」——<b>哨兵值不参与算术</b>。
@@ -702,6 +705,19 @@ override(ModItems.NETHERITE_BALL.get(), DEFAULT
             .withFlag(BallProfile.FLAG_ILLUMINATE)
             .withFlag(BallProfile.FLAG_FLUORESCENCE)
             .withSoundType(SoundType.GLASS));
+
+    override(ModItems.HEAVY_BALL.get(), DEFAULT
+            .withDamage(5.0F)
+            .withToughness(600)
+            .withWeight(7)
+            .withBounce(0)
+            .withChargeLevels(20)
+            .withRarity(0)
+            .withFlag(BallProfile.FLAG_TRAMPLE)
+            .withFlag(BallProfile.FLAG_HEAVY)
+            .withFlailRopeLength(Config.heavyBallFlailRopeLength())
+            .withSound(BallSound.of(net.minecraft.sounds.SoundEvents.HEAVY_CORE_HIT,
+                    net.minecraft.sounds.SoundEvents.HEAVY_CORE_FALL, 1.0F)));
 }
 
     public static void override(Item item, BallProfile profile) {
@@ -982,7 +998,9 @@ int shock,
             /** 【狱火N】阈值（0=没有；切开保持原值、组合取最高） */
             int hellfireThreshold,
             /** 【远古N】阈值（0=没有；切开保持原值、组合取最高） */
-            int ancientThreshold) {
+            int ancientThreshold,
+            /** 流星锤绳长（<=0 走全局默认） */
+            int flailRopeLength) {
 
         // ===== 新词条开关位（2026-10-10 加） =====
         public static final int NOT_HELLFIRE = 0;
@@ -1019,7 +1037,7 @@ int shock,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
-                    beeCount, nurture, snowballRolls, stickChance, value, ancientThreshold);
+                    beeCount, nurture, snowballRolls, stickChance, value, ancientThreshold, flailRopeLength);
         }
 
         public BallProfile withAncient(int value) {
@@ -1027,11 +1045,23 @@ int shock,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
-                    beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, value);
+                    beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, value, flailRopeLength);
         }
 
         /** 【脉冲】红石球 —— 命中时对周围金属目标施加「震荡」 */
-        public static final int FLAG_PULSE = 1 << 0;
+        public boolean hasTrample() { return hasFlag(FLAG_TRAMPLE); }
+    public boolean hasHeavy() { return hasFlag(FLAG_HEAVY); }
+    public double effectiveFlailRopeLength() {
+        return flailRopeLength > 0 ? (double) flailRopeLength : com.mcmodworkspace.rotationcraft.Config.flailMaxLineLength();
+    }
+    public BallProfile withFlailRopeLength(int value) {
+        return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
+                bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
+                morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
+                thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
+                beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, value);
+    }
+    public static final int FLAG_PULSE = 1 << 0;
         /** 【照明】雪球-红石 —— 下方四棱锥区域内的生物被上色发光 */
         public static final int FLAG_ILLUMINATE = 1 << 1;
         /** 【破坏王】钻石球 —— 撞碎接触到的方块 */
@@ -1102,6 +1132,10 @@ int shock,
 
 /** 防水（弹道解算给水中球使用的阻力豁免位，当前无球默认携带） */
 public static final int FLAG_WATERPROOF = 1 << 18;
+/** 【践踏】沉重球 —— 落地范围伤害并击飞 */
+public static final int FLAG_TRAMPLE = 1 << 19;
+/** 【沉重】唯一特性 —— 回归方向反转，不继承 */
+public static final int FLAG_HEAVY = 1 << 20;
 
         /** 是否为坚固球（含永久坚固与限次坚固）；不坚固的球碰到就碎，也不会反弹 */
         public boolean isTough() {
@@ -1139,22 +1173,22 @@ public static final int FLAG_WATERPROOF = 1 << 18;
 
         public BallProfile withDamage(float value) {
             return new BallProfile(value, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         public BallProfile withCooldown(int value) {
             return new BallProfile(damage, value, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         public BallProfile withVelocity(float value) {
             return new BallProfile(damage, cooldownTicks, value, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         public BallProfile withInaccuracy(float value) {
             return new BallProfile(damage, cooldownTicks, velocity, value, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1168,7 +1202,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
             float speed = BASE_LAUNCH_SPEED - (value - BallWeight.BASELINE);
             return new BallProfile(damage, cooldownTicks, speed, inaccuracy, value, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 【初速度】—— 由重量推出来的基础数值，基准 10 对应雪球（重量 4） */
@@ -1187,25 +1221,25 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         /** {@link #NOT_TOUGH}（默认）、{@link #TOUGH_FOREVER} 或可反弹次数 */
         public BallProfile withToughness(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, value,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 弹射 0–10：反弹后速度保留 (value×10)%，只对坚固球有意义 */
         public BallProfile withBounce(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    value, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    value, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 可蓄力等级；0 表示不能蓄力 */
         public BallProfile withChargeLevels(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, value, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, value, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 稀有度权重：越大越容易在随机抽取里出现 */
         public BallProfile withRarity(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, value, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, value, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 只用材质音效组（音量保持 1.0） */
@@ -1216,13 +1250,13 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         /** 完整音效配置：材质 / 音量 / 指定音效 */
         public BallProfile withSound(BallSound value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, value, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, value, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 碎裂掉落（可多层，每层独立掷概率） */
         public BallProfile withDrops(List<BallDrop> value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, value, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, value, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1234,7 +1268,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
          */
         public BallProfile withSense(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, value, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, value, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1245,7 +1279,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
          */
         public BallProfile withMelt(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, value, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, value, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1258,7 +1292,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         public BallProfile withMagnet(double radius) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, radius,
-                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1269,7 +1303,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
          */
         public BallProfile withMolten(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, value, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, value, magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1289,7 +1323,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
          */
         public BallProfile withMagnetic(boolean value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
-                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, value, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius, morphBlock, entityScale, transmuteChance, value, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1301,14 +1335,14 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         public BallProfile withMorph(Block block) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    block, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    block, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 实体渲染尺寸倍率（1.0 = 基准球）；金球是「一格内切球<b>的一半</b>」，所以调得比较大 */
         public BallProfile withEntityScale(float scale) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, scale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, scale, transmuteChance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1320,7 +1354,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         public BallProfile withTransmute(float chance) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, entityScale, chance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, chance, magnetic, wisdom, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         // ===== 2.6.0 新增的五个词条（作者 2026-10-07 指定）=====
@@ -1334,21 +1368,21 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         public BallProfile withWisdom(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, entityScale, transmuteChance, magnetic, value, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, transmuteChance, magnetic, value, kindness, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 【善良】—— 不会伤害友好与中立生物；命中这类生物时原样反弹，不结算伤害 */
         public BallProfile withKindness(boolean value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, value, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, value, conduction, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 【导电】—— 处于实体状态时像避雷针一样让自然闪电优先击中自己；每次被劈消耗 1 点耐久 */
         public BallProfile withConduction(boolean value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, value, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, value, thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1359,7 +1393,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
         public BallProfile withThunder(int threshold) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
-                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, threshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction, threshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 【引雷】是否具备 */
@@ -1392,14 +1426,14 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                 bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold,
                 magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom,
                 kindness, conduction, thunderThreshold, shock, glint, penetration,
-                flags, value, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                flags, value, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
     }
 
     public BallProfile withPenetration(int value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
-                    thunderThreshold, shock, glint, value, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    thunderThreshold, shock, glint, value, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 整体覆盖 flags —— 组合球合成时要「按份数判定后的结果」写回去，不能用 withFlag 的「或」 */
@@ -1408,7 +1442,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                 bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold,
                 magnetRadius, morphBlock, entityScale, transmuteChance, magnetic, wisdom,
                 kindness, conduction, thunderThreshold, shock, glint, penetration,
-                newFlags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                newFlags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
     }
 
     /** 加一个词条开关（按位或） */
@@ -1416,14 +1450,14 @@ public static final int FLAG_WATERPROOF = 1 << 18;
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
-                    thunderThreshold, shock, glint, penetration, flags | flag, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    thunderThreshold, shock, glint, penetration, flags | flag, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         public BallProfile withGlint(boolean value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
-                    thunderThreshold, shock, value, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    thunderThreshold, shock, value, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
     /** 【电击N】是否生效（N > 0）—— 数值类特性，与【智慧N】【穿透N】【破坏王N】同口径 */
     public boolean hasShock() {
@@ -1439,14 +1473,14 @@ public static final int FLAG_WATERPROOF = 1 << 18;
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
-                    thunderThreshold, v, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    thunderThreshold, v, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
         /** 【移形换位】—— 珍珠击中其它生物时与它换位（「其它特殊」类：切开透传、合成 ≥1 份即携带） */
         public BallProfile withTranspose(boolean value) {
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
-                    thunderThreshold, shock, glint, penetration, flags, breaker, value, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    thunderThreshold, shock, glint, penetration, flags, breaker, value, tidalSurge, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 【潮涌】—— 入水后不受重力、速度 ×3，并环绕激流纹理（潮汐球专属，「其它特殊」类） */
@@ -1454,7 +1488,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
             return new BallProfile(damage, cooldownTicks, velocity, inaccuracy, weight, toughness,
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
-                    thunderThreshold, shock, glint, penetration, flags, breaker, transpose, value, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    thunderThreshold, shock, glint, penetration, flags, breaker, transpose, value, loyalty, beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 【忠诚】—— 永远带忠诚附魔，且不会被任何生物捡走（潮汐球专属，「唯一特性」类：切开不继承、不参与合成） */
@@ -1463,7 +1497,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, value,
-                    beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    beeCount, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1476,7 +1510,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
-                    value, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    value, nurture, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1488,7 +1522,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
-                    beeCount, value, snowballRolls, stickChance, hellfireThreshold, ancientThreshold);
+                    beeCount, value, snowballRolls, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1502,7 +1536,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
-                    beeCount, nurture, snowballRolls, value, hellfireThreshold, ancientThreshold);
+                    beeCount, nurture, snowballRolls, value, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /**
@@ -1518,7 +1552,7 @@ public static final int FLAG_WATERPROOF = 1 << 18;
                     bounce, chargeLevels, rarity, sound, drops, sense, meltThreshold, moltenThreshold, magnetRadius,
                     morphBlock, entityScale, transmuteChance, magnetic, wisdom, kindness, conduction,
                     thunderThreshold, shock, glint, penetration, flags, breaker, transpose, tidalSurge, loyalty,
-                    beeCount, nurture, value, stickChance, hellfireThreshold, ancientThreshold);
+                    beeCount, nurture, value, stickChance, hellfireThreshold, ancientThreshold, flailRopeLength);
         }
 
         /** 是否携带【招蜂引蝶】 */

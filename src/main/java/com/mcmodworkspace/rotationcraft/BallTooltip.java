@@ -514,6 +514,13 @@ out.add(Entry.of(text, Kind.TRAIT));
                     Kind.TRAIT));
         }
 
+        if (profile.hasTrample()) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.trample"), Kind.TRAIT));
+        }
+        if (profile.hasHeavy()) {
+            out.add(Entry.of(line("tooltip.rotation_craft.entry.heavy"), Kind.TRAIT));
+        }
+
         return out;
     }
 

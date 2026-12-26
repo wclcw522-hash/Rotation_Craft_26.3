@@ -200,7 +200,8 @@ ModItems.HELLFIRE_BALL.get(),                  // 21 狱火
 ModItems.MAGIC_QUARTZ_BALL.get(),              // 22 魔法石英
 ModItems.NETHERITE_BALL.get(),                // 23 下界合金
 ModItems.BASALT_BALL.get(),                    // 24 玄武岩
-ModItems.GLOWSTONE_BALL.get());                // 25 荧石
+ModItems.GLOWSTONE_BALL.get(),                // 25 荧石
+ModItems.HEAVY_BALL.get());                    // 26 沉重
         }
         return sourcesCache;
     }
@@ -255,7 +256,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                     // 第十六批（下标 20）
                     "逆流",
 // 下界维度 2.0.0.0（下标 21..24）
-"狱火", "魔法石英", "下界合金", "玄武岩", "荧石");
+"狱火", "魔法石英", "下界合金", "玄武岩", "荧石", "沉重");
 
     /**
      * 组合球<b>内部 id</b> 里用的短名，与 {@link #sources()} <b>同序、同长度</b>。
@@ -275,7 +276,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                     // 第十六批（下标 20）
                     "invert",
 // 下界维度 2.0.0.0（下标 21..24）
-"hellfire", "magic_quartz", "netherite", "basalt", "glowstone");
+"hellfire", "magic_quartz", "netherite", "basalt", "glowstone", "heavy");
 
     /** 这颗球在 {@link #sources()} 里的下标；不属于其中就返回 -1（雪球会走到这里） */
     public static int indexOf(Item ball) {
@@ -509,7 +510,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                 // ⚠️ 【坚固】（永久）的**隐藏词条**（作者 2026-10-16）：永久坚固本身不继承，
                 //    但**由这颗球切出来的每一份**都带上 FLAG_TOUGH_MULTIPLY ——
                 //    它不提供耐久数值，只让组合球的最终耐久 ×2（每份一次，见 comboProfile）。
-                p.flags() | (p.toughness() == BallBehavior.TOUGH_FOREVER
+                (p.flags() & ~BallBehavior.BallProfile.FLAG_HEAVY) | (p.toughness() == BallBehavior.TOUGH_FOREVER
                         ? BallBehavior.BallProfile.FLAG_TOUGH_MULTIPLY : 0),
                 p.breaker(), p.transpose(), p.tidalSurge(), false /* 【忠诚】唯一特性：不继承 */,
                 // 第十三批：招蜂引蝶（数值类特性）/ 滋养（组合类）。
@@ -720,6 +721,23 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
      *
      * @param indexes 来源球在 {@link #sources()} 里的下标，<b>按位置顺序</b>（不要排序！）
      */
+    /** 组合球流星锤绳长均值 + 向上取整（供纯单测与 comboProfileRaw 共用语义）。 */
+    public static int combineFlailRopeLength(double[] lengths) {
+        if (lengths == null || lengths.length == 0) {
+            return 0;
+        }
+        double sum = 0.0D;
+        for (double v : lengths) {
+            sum += Math.max(0.0D, v) / lengths.length;
+        }
+        return (int) ceilValue(sum);
+    }
+
+    /** 组合球最终 flags：清掉仅切球使用的坚固乘倍位与唯一特性【沉重】。 */
+    public static int comboFlags(int mergedFlags) {
+        return mergedFlags & ~BallBehavior.BallProfile.FLAG_TOUGH_MULTIPLY
+                & ~BallBehavior.BallProfile.FLAG_HEAVY;
+    }
     public static BallProfile comboProfileRaw(List<Integer> indexes) {
         List<Item> balls = sources();
         List<BallProfile> parts = new ArrayList<>(indexes.size());
@@ -764,6 +782,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
         double bounce = 0.0D;
         double charge = 0.0D;
         double inaccuracy = 0.0D;
+double flailRopeLength = 0.0D;
         // ⚠️ 初值必须是 0，不能是 1.0 —— entityScale 是「相对基准球的倍率」，
         //    用 1.0 当种子之后，任何**小于 1** 的来源都会被它盖掉（Math.max 取不到）。
         float scale = 0.0F;
@@ -774,6 +793,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
             bounce += p.bounce() * fraction;
             charge += p.chargeLevels() * fraction;
             inaccuracy += p.inaccuracy() * fraction;
+flailRopeLength += p.effectiveFlailRopeLength() * fraction;
             scale = Math.max(scale, p.entityScale());
             if (morph == null) {
                 morph = p.morphBlock();
@@ -810,6 +830,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                 .withBounce((int) ceilValue(bounce))
                 .withChargeLevels((int) ceilValue(charge))
                 .withInaccuracy((float) ceilValue(inaccuracy))
+.withFlailRopeLength((int) ceilValue(flailRopeLength))
                 // ⚠️ 【坚固】要**还原「永久」标记**（2026-10-16 修）：
                 //    Fragment 里永久坚固用 TOUGH_FOREVER_MARK（100000）表示 —— 因为 double 不好拿 -1
                 //    去参与「均分 / 相加」，所以读入时（见 of(...) 那行）换成了这个标记值。
@@ -888,7 +909,7 @@ ModItems.GLOWSTONE_BALL.get());                // 25 荧石
                 // ⚠️ 按位与取反：把【坚固】（永久）的**隐藏词条位**清掉（见 FLAG_TOUGH_MULTIPLY）——
                 //    它只是切球这一趟的临时标记，已经在上面用于算倍数了，
                 //    绝不能跟着组合球存档、也不该出现在 tooltip 里。
-                .withFlags(merged.flags() & ~BallBehavior.BallProfile.FLAG_TOUGH_MULTIPLY)
+                .withFlags(comboFlags(merged.flags()))
                 .withBreaker((int) merged.breaker())
                 // 【移形换位】（「其它特殊」类）：切开原样透传、合成 ≥1 份即携带 ——
                 // 份数判定在 combineQuad（transposes >= 1）/ combinePair（plus 取或）里做完了，

@@ -84,6 +84,9 @@ public class FlailHeadEntity extends BallProjectile {
             SynchedEntityData.defineId(FlailHeadEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> ANCHOR_Z =
             SynchedEntityData.defineId(FlailHeadEntity.class, EntityDataSerializers.FLOAT);
+    /** 当前绳长上限（同步到客户端供 isRopeTaut 判断） */
+    private static final EntityDataAccessor<Float> MAX_ROPE_LENGTH =
+            SynchedEntityData.defineId(FlailHeadEntity.class, EntityDataSerializers.FLOAT);
 
     /** 线长上限（格），作者指定 30 */
     public static final double MAX_LINE = FlailItem.MAX_LINE_LENGTH;
@@ -302,6 +305,7 @@ public class FlailHeadEntity extends BallProjectile {
         builder.define(ANCHOR_X, 0.0F);
         builder.define(ANCHOR_Y, 0.0F);
         builder.define(ANCHOR_Z, 0.0F);
+        builder.define(MAX_ROPE_LENGTH, (float) FlailItem.MAX_LINE_LENGTH);
     }
 
     @Override
@@ -312,6 +316,7 @@ public class FlailHeadEntity extends BallProjectile {
         output.putBoolean("FlailTraitsOff", this.getEntityData().get(TRAITS_DISABLED));
         output.putInt("FlailOriginSlot", this.originSlot);
         output.putDouble("FlailLaunchSpeed", this.launchSpeed);
+        output.putDouble("FlailMaxRope", this.maxRopeLength);
     }
 
     @Override
@@ -322,6 +327,11 @@ public class FlailHeadEntity extends BallProjectile {
         this.getEntityData().set(TRAITS_DISABLED, input.getBooleanOr("FlailTraitsOff", false));
         this.originSlot = input.getIntOr("FlailOriginSlot", -1);
         this.launchSpeed = input.getDoubleOr("FlailLaunchSpeed", 0.0D);
+        double savedMaxRope = input.getDoubleOr("FlailMaxRope", FlailItem.MAX_LINE_LENGTH);
+        this.maxRopeLength = Math.max(1.0D, savedMaxRope);
+        this.getEntityData().set(MAX_ROPE_LENGTH, (float) this.maxRopeLength);
+        this.ropeLimit = this.maxRopeLength;
+        this.snapThreshold = -1.0D;
     }
 
     public Stage stage() {
@@ -968,6 +978,10 @@ public class FlailHeadEntity extends BallProjectile {
      */
     /** 当前绳子的最大长度上限（格）。 */
     public double maxRopeLength() {
+        if (this.level() != null && this.level().isClientSide()) {
+            float synced = this.getEntityData().get(MAX_ROPE_LENGTH);
+            if (synced > 0.0F) return synced;
+        }
         return this.maxRopeLength;
     }
 
@@ -982,7 +996,11 @@ public class FlailHeadEntity extends BallProjectile {
      */
     public void setMaxRopeLength(double value) {
         this.maxRopeLength = Math.max(1.0D, value);
-        if (this.ropeLimit > this.maxRopeLength) {
+        this.getEntityData().set(MAX_ROPE_LENGTH, (float) this.maxRopeLength);
+        this.snapThreshold = -1.0D;
+        if (this.stage() == Stage.SPIN) {
+            this.ropeLimit = this.maxRopeLength;
+        } else if (this.ropeLimit > this.maxRopeLength) {
             this.ropeLimit = this.maxRopeLength;
         }
     }
@@ -1071,7 +1089,7 @@ public class FlailHeadEntity extends BallProjectile {
         // ⚠️ 这里只放宽**判定**，实际约束仍由 ropeLimit / maxRopeLength 管，都是 30 格。
         if (this.snapThreshold < 0.0D) {
             this.snapThreshold = this.profile().hasFlag(BallBehavior.BallProfile.FLAG_SHRIEK)
-                    ? SHRIEK_SNAP_THRESHOLD
+                    ? Math.max(SHRIEK_SNAP_THRESHOLD, this.maxRopeLength + 10.0D)
                     : this.maxRopeLength;
         }
         if (this.lineLength() >= this.snapThreshold && !this.lineCapConsumed) {
@@ -1232,6 +1250,27 @@ public class FlailHeadEntity extends BallProjectile {
             return;
         }
 
+        double heavyPull = FlailItem.recoverSpeed(this.profile()) / TICKS_PER_SECOND;
+        if (this.manualRetrieving) {
+            heavyPull *= MANUAL_RECOVER_BOOST;
+        }
+        if (this.profile().hasHeavy()) {
+            this.noPhysics = false;
+            this.setNoGravity(false);
+            Vec3 toHead = this.position().subtract(living.position()
+                    .add(0.0D, living.getBbHeight() * 0.5D, 0.0D));
+            double len = toHead.length();
+            if (len > 1.0E-4D) {
+                double pull = Math.min(Config.heavyPullMaxSpeed(), Math.max(0.05D, heavyPull));
+                living.setDeltaMovement(toHead.scale(pull / len));
+                try { living.needsSync = true; } catch (Throwable ignored) {}
+                living.resetFallDistance();
+                if (living instanceof Player player) {
+                    com.mcmodworkspace.rotationcraft.BallTrampleHelper.markHeavyFallProtection(player);
+                }
+            }
+            return;
+        }
         // ① 计算本刻收线速率（基础回收速度 × 手动加速 + 玩家水平移速 50% 补偿）
         double pullSpeed = FlailItem.recoverSpeed(this.profile()) / TICKS_PER_SECOND;
         if (this.manualRetrieving) {

@@ -64,6 +64,7 @@ public final class BallIntegrationCheck {
             net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         onDatapackReload();
         ShockEffect.clearRuntimeCaches();
+        BallTrampleHelper.clearAll();
         BallSnowballRoller.clearRuntimeCaches();
         RedstonePulseFx.clearRuntimeCaches();
         MobBallDisplay.clearRuntimeCaches();

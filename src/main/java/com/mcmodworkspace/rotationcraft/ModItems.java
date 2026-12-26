@@ -520,6 +520,11 @@ props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
 public static final DeferredItem<Item> GLOWSTONE_BALL = ITEMS.registerItem(
 "glowstone_ball",
 props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
+
+// ===== 2.0.1.14 沉重球 =====
+public static final DeferredItem<Item> HEAVY_BALL = ITEMS.registerItem(
+"heavy_ball",
+props -> new BallItem(props.stacksTo(BALL_STACK_SIZE)));
 // ===== 2.0.0.24 球筒系列 =====
 public static final DeferredItem<Item> BALL_TUBE = registerTube("ball_tube", 1);
 public static final DeferredItem<Item> BALL_TUBE_3 = registerTube("ball_tube_3", 3);

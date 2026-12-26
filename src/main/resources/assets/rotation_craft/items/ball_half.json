@@ -185,6 +185,11 @@
           "model": {
             "type": "minecraft:model",
             "model": "rotation_craft:item/ball_half_25"
+          },
+        "when": 26,
+          "model": {
+            "type": "minecraft:model",
+            "model": "rotation_craft:item/ball_half_26"
           }
         }
     ],

@@ -326,5 +326,8 @@
   "tooltip.rotation_craft.active_defense.ammo": "Ammo: %1$s",
   "container.rotation_craft.active_defense_tube": "Active Defense Ball Tube",
   "item.rotation_craft.active_defense_ball_tube_5": "Penta Active Defense Ball Tube",
-  "container.rotation_craft.wolf_armor": "Wolf Armor Loadout"
+  "container.rotation_craft.wolf_armor": "Wolf Armor Loadout",
+  "item.rotation_craft.heavy_ball": "Heavy Ball",
+  "tooltip.rotation_craft.entry.trample": "[Trample] Charges faster while airborne, dealing AoE damage and knockback",
+  "tooltip.rotation_craft.entry.heavy": "[Heavy] Reverses recall direction"
 }

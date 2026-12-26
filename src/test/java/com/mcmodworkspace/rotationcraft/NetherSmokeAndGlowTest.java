@@ -227,7 +227,7 @@ class NetherSmokeAndGlowTest {
         return new BallBehavior.BallProfile(3.0F, 0, 10.0F, 1.0F, 4, 0, 6, 3, 100,
                 null, List.of(), 0, 0, 0, 0.0D, null, 1.0F, 0.0F, false, 0,
                 false, false, 0, 0, false, 0, flags, 0, false, false, false, 0,
-                0.0D, 0, 0.0D, 0, 0);
+                0.0D, 0, 0.0D, 0, 0, BallBehavior.DEFAULT_FLAIL_ROPE_LENGTH);
     }
 
     @Test

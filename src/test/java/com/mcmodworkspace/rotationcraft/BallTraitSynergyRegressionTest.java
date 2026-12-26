@@ -68,7 +68,7 @@ class BallTraitSynergyRegressionTest {
         return new BallBehavior.BallProfile(
                 0.0F, 0, 0.0F, 0.0F, 0, 0, 0, 0, 0, null, java.util.List.of(),
                 0, 0, molten, 0.0D, null, 1.0F, 0.0F, false, 0, false, false,
-                thunder, 0, false, 0, 0, 0, false, false, false, 0, 0.0D, 0, 0.0D, hellfire, ancient);
+                thunder, 0, false, 0, 0, 0, false, false, false, 0, 0.0D, 0, 0.0D, hellfire, ancient, BallBehavior.DEFAULT_FLAIL_ROPE_LENGTH);
     }
 
     @Test

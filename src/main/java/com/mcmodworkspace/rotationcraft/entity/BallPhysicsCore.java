@@ -1469,6 +1469,14 @@ boolean hellfireIgnited = false;
 
     /** 发射力度倍率（强弩附魔加成），在 shoot 时乘到初速度上 */
     private float launchMultiplier = 1.0F;
+    int launchChargeLevel = 0;
+    boolean trampleTriggered = false;
+
+    public int getLaunchChargeLevel() { return launchChargeLevel; }
+    public void setLaunchChargeLevel(int level) {
+        this.launchChargeLevel = Math.max(0, level);
+        this.trampleTriggered = false;
+    }
 
     /**
      * 【金光闪闪】的<b>吸引窗口</b>截止时刻（游戏刻）。
@@ -1564,6 +1572,8 @@ boolean hellfireIgnited = false;
         output.putFloat("rc_airburst_speed", this.airburstLaunchSpeed);
         output.putInt("rc_airburst_release_tick", this.airburstReleaseTick);
         output.putInt("rc_airburst_volley_id", this.airburstVolleyId);
+        output.putInt("rc_launch_charge_level", this.launchChargeLevel);
+        output.putBoolean("rc_trample_triggered", this.trampleTriggered);
         output.putBoolean("rc_active_defense_interceptor", this.activeDefenseInterceptor);
         output.putBoolean("rc_active_defense_intercepted", this.activeDefenseIntercepted);
         if (this.activeDefenseTargetId != null) {
@@ -1630,6 +1640,8 @@ boolean hellfireIgnited = false;
         this.airburstLaunchSpeed = input.getFloatOr("rc_airburst_speed", 0.0F);
         this.airburstReleaseTick = input.getIntOr("rc_airburst_release_tick", -1);
         this.airburstVolleyId = input.getIntOr("rc_airburst_volley_id", 0);
+        this.launchChargeLevel = input.getIntOr("rc_launch_charge_level", 0);
+        this.trampleTriggered = input.getBooleanOr("rc_trample_triggered", false);
         this.activeDefenseInterceptor = input.getBooleanOr("rc_active_defense_interceptor", false);
         this.activeDefenseIntercepted = input.getBooleanOr("rc_active_defense_intercepted", false);
         long targetMsb = input.getLongOr("rc_active_defense_target_msb", 0L);
@@ -2050,6 +2062,11 @@ boolean hellfireIgnited = false;
         if (settled && this.isNoGravity()) {
             this.entityData.set(SETTLED, false);
             return;
+        }
+        if (settled && !this.trampleTriggered && this.profile().hasTrample()
+                && this.level() instanceof ServerLevel trampleLevel) {
+            this.trampleTriggered = true;
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.triggerTrample(this, trampleLevel, this.position(), this.impactDamage());
         }
         // 【一杆清台】一旦进入静止态，「落地前」这一趟就结束了（作者 2026-12-05 指定）。
         if (settled) {

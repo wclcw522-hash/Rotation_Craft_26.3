@@ -412,7 +412,7 @@ public class FlailItem extends Item {
         }
         // ===== 流星锤自己的三行 =====
         tooltip.accept(Component.translatable("tooltip.rotation_craft.flail.line_length",
-                String.valueOf((int) Config.flailMaxLineLength())).withStyle(ChatFormatting.GRAY));
+                String.valueOf((int) Math.round(profileOf(stack).effectiveFlailRopeLength()))).withStyle(ChatFormatting.GRAY));
         tooltip.accept(Component.translatable("tooltip.rotation_craft.flail.recover",
                 String.valueOf((int) Math.round(recoverSpeed(profileOf(stack)))))
                 .withStyle(ChatFormatting.GRAY));
@@ -729,6 +729,7 @@ public class FlailItem extends Item {
         head.setWeight(startProfile.weight());
         head.setBounce(startProfile.bounce());
         head.setPierceLevel(startProfile.penetration());
+        head.setMaxRopeLength(startProfile.effectiveFlailRopeLength());
         head.setOriginSlot(player.getInventory().getSelectedSlot());
         head.setPos(player.getX(), player.getY() + Config.flailSpinHeight(), player.getZ());
         serverLevel.addFreshEntity(head);
@@ -768,9 +769,11 @@ public class FlailItem extends Item {
             return true;
         }
         // 蓄力等级：和球完全同一套算法
-        int usedTicks = BallCharge.usedTicks(player);
+        int usedTicks = BallTrampleHelper.effectiveUsedTicks(player);
         int chargeLevel = BallCharge.levelAt(usedTicks, profileOf(stack).chargeLevels());
+        head.setLaunchChargeLevel(chargeLevel);
         head.launch(player, BallCharge.velocityMultiplier(chargeLevel));
+        BallTrampleHelper.clearInitialCharge(player);
         if (player instanceof net.minecraft.server.level.ServerPlayer __rec) {
             TimeInvertManager.recordThrowAction(__rec, stack, head.getX(), head.getY(), head.getZ(),
                     head.getDeltaMovement().x, head.getDeltaMovement().y, head.getDeltaMovement().z,
@@ -790,9 +793,19 @@ public class FlailItem extends Item {
      * <p>用范围搜索而不是静态 Map：实体引用不该被静态持有（跨维度/卸载会留下悬空引用），
      * 而战场就那么大，一次 {@code getEntitiesOfClass} 的成本可以忽略。</p>
      */
+    private static double findHeadSearchRadius(Player player) {
+        double heldMax = 0.0D;
+        for (ItemStack hand : new ItemStack[]{player.getMainHandItem(), player.getOffhandItem()}) {
+            if (isFlail(hand)) {
+                heldMax = Math.max(heldMax, profileOf(hand).effectiveFlailRopeLength());
+            }
+        }
+        return Math.max(Math.max(Config.flailMaxLineLength(),
+                Math.max(Config.heavyBallFlailRopeLength(), heldMax)), 64.0D) + 8.0D;
+    }
     public static com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity findHead(Level level, Player player) {
         var heads = level.getEntitiesOfClass(com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity.class,
-                player.getBoundingBox().inflate(Config.flailMaxLineLength() + 4.0D),
+                player.getBoundingBox().inflate(FlailItem.findHeadSearchRadius(player)),
                 // ⚠️ `tickCount < MAX_HEAD_LIFE` 是**兜底**（作者 2026-10-19 存档里有个锤头
                 //    扔出去再也没回来，导致手里每把流星锤都被判成「已扔出」、只显示一根绳）。
                 //    超过寿命的锤头视为孤儿，不再认它 —— 这样即使实体还赖在世界上，

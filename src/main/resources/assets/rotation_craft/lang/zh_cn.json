@@ -326,5 +326,8 @@
   "tooltip.rotation_craft.active_defense.ammo": "弹药：%1$s",
   "container.rotation_craft.active_defense_tube": "主动防御球筒",
   "item.rotation_craft.active_defense_ball_tube_5": "五联装主动防御球筒",
-  "container.rotation_craft.wolf_armor": "狼铠挂载"
+  "container.rotation_craft.wolf_armor": "狼铠挂载",
+  "item.rotation_craft.heavy_ball": "沉重球",
+  "tooltip.rotation_craft.entry.trample": "【践踏】滞空时加速蓄力，造成范围伤害并击飞",
+  "tooltip.rotation_craft.entry.heavy": "【沉重】回收方向反转"
 }
