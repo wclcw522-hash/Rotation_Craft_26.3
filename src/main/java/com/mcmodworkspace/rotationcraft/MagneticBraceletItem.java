@@ -215,28 +215,43 @@ public class MagneticBraceletItem extends Item {
         double radiusSqr = radius * radius;
         AABB area = new AABB(player.position(), player.position()).inflate(radius);
 
-        BallProjectile nearestHeavy = null;
+        BallProjectile selected = null;
+        long bestOrder = Long.MAX_VALUE;
         double nearestHeavyDist = Double.MAX_VALUE;
         for (BallProjectile candidate : serverLevel.getEntitiesOfClass(BallProjectile.class, area)) {
             if (!candidate.isAlive() || candidate.isRemoved() || !candidate.profile().hasHeavy()
+                    || candidate instanceof FlailHeadEntity || candidate.isMultishotSide()
+                    || candidate.isStickActive()
                     || candidate.position().distanceToSqr(player.position()) > radiusSqr) {
                 continue;
             }
-            double dist = candidate.position().distanceToSqr(player.position());
-            if (dist < nearestHeavyDist) {
-                nearestHeavyDist = dist;
-                nearestHeavy = candidate;
+            long order = candidate.getHeavyLandOrder();
+            if (order > 0L) {
+                if (order < bestOrder) {
+                    bestOrder = order;
+                    selected = candidate;
+                }
+            } else if (bestOrder == Long.MAX_VALUE) {
+                double dist = candidate.position().distanceToSqr(player.position());
+                if (selected == null || selected.getHeavyLandOrder() <= 0L && dist < nearestHeavyDist) {
+                    nearestHeavyDist = dist;
+                    selected = candidate;
+                }
             }
         }
-        if (nearestHeavy != null) {
-            BallTrampleHelper.pullEntityTowardHeavyTarget(player, nearestHeavy.position(), activeSpeed);
-            double distSqr = nearestHeavy.position().distanceToSqr(player.position());
+        if (selected != null) {
+            double distSqr = selected.position().distanceToSqr(player.position());
             if (distSqr <= 2.25D
-                    || nearestHeavy.getBoundingBox().inflate(0.85D).intersects(player.getBoundingBox())) {
-                com.mcmodworkspace.rotationcraft.entity.BallReturnHelper.deliverHeavyBall(nearestHeavy, serverLevel, player);
+                    || selected.getBoundingBox().inflate(0.85D).intersects(player.getBoundingBox())) {
+                com.mcmodworkspace.rotationcraft.entity.BallReturnHelper.deliverHeavyBall(
+                        selected, serverLevel, player);
+                BallTrampleHelper.releaseHeavyPullWinner(player.getUUID(), selected.getUUID());
+            } else {
+                BallTrampleHelper.submitHeavyPullRequest(player, selected.getUUID(),
+                        selected.position(), activeSpeed, selected.getHeavyLandOrder(),
+                        BallTrampleHelper.PRIORITY_BALL);
             }
-        }
-        for (BallProjectile ball : serverLevel.getEntitiesOfClass(BallProjectile.class, area)) {
+        }        for (BallProjectile ball : serverLevel.getEntitiesOfClass(BallProjectile.class, area)) {
             if (ball.profile().hasHeavy()) {
                 continue;
             }

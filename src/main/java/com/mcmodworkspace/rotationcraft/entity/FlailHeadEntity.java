@@ -749,6 +749,7 @@ public class FlailHeadEntity extends BallProjectile {
      * @param velocityMultiplier 蓄力倍率（来自 {@code BallCharge.velocityMultiplier}）
      */
     public void launch(net.minecraft.world.entity.LivingEntity shooter, float velocityMultiplier) {
+        this.heavyLandOrder = 0L;
         this.setTramplePeakY(this.getY());
         this.wisdomHitTargets.clear();
         this.resetThrowTraitFlags();
@@ -1258,8 +1259,11 @@ public class FlailHeadEntity extends BallProjectile {
         if (this.profile().hasHeavy()) {
             this.noPhysics = false;
             this.setNoGravity(false);
-            com.mcmodworkspace.rotationcraft.BallTrampleHelper.pullEntityTowardHeavyTarget(
-                    living, this.position(), heavyPull);
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.submitHeavyPullRequest(
+                    living, this.getUUID(), this.position(), heavyPull, this.getHeavyLandOrder(),
+                    this.manualRetrieving
+                            ? com.mcmodworkspace.rotationcraft.BallTrampleHelper.PRIORITY_FLAIL_MANUAL
+                            : com.mcmodworkspace.rotationcraft.BallTrampleHelper.PRIORITY_BALL);
             this.setLineLength(distance);
             Vec3 headVel = this.getDeltaMovement();
             if (!this.onGround()) {
@@ -1354,6 +1358,8 @@ public class FlailHeadEntity extends BallProjectile {
             this.discard();
             return;
         }
+        com.mcmodworkspace.rotationcraft.BallTrampleHelper.releaseHeavyPullWinner(
+                owner.getUUID(), this.getUUID());
         returnFlailToOwner(owner);
 
         // ===== 收尾标记（作者 2026-10-19）=====

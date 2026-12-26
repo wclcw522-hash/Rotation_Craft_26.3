@@ -50,6 +50,51 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.20：沉重回收严格按落地顺序调度")
+    void heavyPullPriorityOrder() {
+        java.util.UUID a = java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
+        java.util.UUID b = java.util.UUID.fromString("00000000-0000-0000-0000-000000000002");
+        java.util.UUID c = java.util.UUID.fromString("00000000-0000-0000-0000-000000000003");
+        assertTrue(BallTrampleHelper.isHigherHeavyPullPriority(1, 1L, c, 1, 2L, b));
+        assertTrue(BallTrampleHelper.isHigherHeavyPullPriority(1, 1L, c, 1, 3L, a));
+        assertTrue(BallTrampleHelper.isHigherHeavyPullPriority(1, 2L, b, 1, 3L, a));
+        assertTrue(BallTrampleHelper.isHigherHeavyPullPriority(0, 9L, b, 1, 1L, a));
+        assertTrue(BallTrampleHelper.isHigherHeavyPullPriority(1, 5L, b, 1, 0L, a));
+        assertTrue(BallTrampleHelper.isHigherHeavyPullPriority(1, 0L, a, 1, 0L, b));
+        assertTrue(!BallTrampleHelper.isHigherHeavyPullPriority(1, 2L, b, 1, 1L, c));
+    }
+
+    @Test
+    @DisplayName("2.0.1.20：落地序号与每 tick 唯一胜出调度源码契约")
+    void heavyLandOrderSchedulerContracts() throws Exception {
+        String helper = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTrampleHelper.java");
+        assertTrue(helper.contains("HEAVY_LAND_SEQ"));
+        assertTrue(helper.contains("nextHeavyLandOrder"));
+        assertTrue(helper.contains("syncHeavyLandOrderFloor"));
+        assertTrue(helper.contains("PENDING_HEAVY_PULLS"));
+        assertTrue(helper.contains("ACTIVE_HEAVY_WINNER"));
+        assertTrue(helper.contains("submitHeavyPullRequest"));
+        assertTrue(helper.contains("isActiveOrUnclaimedHeavyWinner"));
+        assertTrue(helper.contains("releaseHeavyPullWinner"));
+        assertTrue(helper.contains("ServerTickEvent.Post"));
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("long heavyLandOrder"));
+        assertTrue(core.contains("rc_heavy_land_order"));
+        assertTrue(core.contains("markHeavyLandedIfNeeded"));
+        assertTrue(core.contains("getHeavyLandOrder"));
+        String head = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/FlailHeadEntity.java");
+        assertTrue(head.contains("this.heavyLandOrder = 0L;"));
+        assertTrue(head.contains("submitHeavyPullRequest"));
+        assertTrue(head.contains("releaseHeavyPullWinner"));
+        String ret = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallReturnHelper.java");
+        assertTrue(ret.contains("isActiveOrUnclaimedHeavyWinner"));
+        assertTrue(ret.contains("submitHeavyPullRequest"));
+        assertTrue(ret.contains("releaseHeavyPullWinner"));
+        String bracelet = read("src/main/java/com/mcmodworkspace/rotationcraft/MagneticBraceletItem.java");
+        assertTrue(bracelet.contains("getHeavyLandOrder()"));
+        assertTrue(bracelet.contains("PRIORITY_BALL"));
+    }
+    @Test
     @DisplayName("2.0.1.19：强制拖拽步进与正常伤害源码契约")
     void heavyDragStepContracts() throws Exception {
         net.minecraft.world.phys.Vec3 shortStep = BallTrampleHelper.computeHeavyDragStep(
@@ -204,17 +249,17 @@ class HeavyBallTrampleTest {
         assertTrue(helper.contains("living.needsSync = true;"));
         assertTrue(helper.contains("target.syncVelocity = true;"));
         String head = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/FlailHeadEntity.java");
-        assertTrue(head.contains("pullEntityTowardHeavyTarget"));
+        assertTrue(head.contains("submitHeavyPullRequest"));
         assertTrue(head.contains("this.move(net.minecraft.world.entity.MoverType.SELF, headVel)"));
         String bracelet = read("src/main/java/com/mcmodworkspace/rotationcraft/MagneticBraceletItem.java");
-        assertTrue(bracelet.contains("pullEntityTowardHeavyTarget"));
-        assertTrue(bracelet.contains("BallReturnHelper.deliverHeavyBall(nearestHeavy, serverLevel, player)"));
+        assertTrue(bracelet.contains("submitHeavyPullRequest"));
+        assertTrue(bracelet.contains("BallReturnHelper.deliverHeavyBall"));
         String ret = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallReturnHelper.java");
         assertTrue(ret.contains("if (!ball.homingBack && ball.homingTicks == 0)"));
         int heavy = ret.indexOf("if (ball.profile().hasHeavy()) {");
         int back = ret.indexOf("ball.homingBack = true;");
         assertTrue(heavy > 0 && back > heavy);
-        assertTrue(ret.contains("pullEntityTowardHeavyTarget("));
+        assertTrue(ret.contains("submitHeavyPullRequest"));
     }
     @Test
     @DisplayName("2.0.1.14：沉重球资源与流星锤绳长接口契约")

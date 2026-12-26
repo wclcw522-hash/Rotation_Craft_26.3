@@ -1472,6 +1472,14 @@ boolean hellfireIgnited = false;
     int launchChargeLevel = 0;
     boolean trampleTriggered = false;
     double tramplePeakY = Double.NEGATIVE_INFINITY;
+    long heavyLandOrder = 0L;
+
+    public long getHeavyLandOrder() { return heavyLandOrder; }
+    public void markHeavyLandedIfNeeded() {
+        if (this.heavyLandOrder <= 0L) {
+            this.heavyLandOrder = com.mcmodworkspace.rotationcraft.BallTrampleHelper.nextHeavyLandOrder();
+        }
+    }
 
     public void setTramplePeakY(double y) {
         this.tramplePeakY = y;
@@ -1587,6 +1595,7 @@ boolean hellfireIgnited = false;
         output.putInt("rc_launch_charge_level", this.launchChargeLevel);
         output.putBoolean("rc_trample_triggered", this.trampleTriggered);
         output.putDouble("rc_trample_peak_y", this.tramplePeakY);
+        output.putLong("rc_heavy_land_order", this.heavyLandOrder);
         output.putBoolean("rc_active_defense_interceptor", this.activeDefenseInterceptor);
         output.putBoolean("rc_active_defense_intercepted", this.activeDefenseIntercepted);
         if (this.activeDefenseTargetId != null) {
@@ -1656,6 +1665,8 @@ boolean hellfireIgnited = false;
         this.launchChargeLevel = input.getIntOr("rc_launch_charge_level", 0);
         this.trampleTriggered = input.getBooleanOr("rc_trample_triggered", false);
         this.tramplePeakY = input.getDoubleOr("rc_trample_peak_y", Double.NEGATIVE_INFINITY);
+        this.heavyLandOrder = input.getLongOr("rc_heavy_land_order", 0L);
+        com.mcmodworkspace.rotationcraft.BallTrampleHelper.syncHeavyLandOrderFloor(this.heavyLandOrder);
         this.activeDefenseInterceptor = input.getBooleanOr("rc_active_defense_interceptor", false);
         this.activeDefenseIntercepted = input.getBooleanOr("rc_active_defense_intercepted", false);
         long targetMsb = input.getLongOr("rc_active_defense_target_msb", 0L);
@@ -2076,6 +2087,9 @@ boolean hellfireIgnited = false;
         if (settled && this.isNoGravity()) {
             this.entityData.set(SETTLED, false);
             return;
+        }
+        if (settled) {
+            this.markHeavyLandedIfNeeded();
         }
         if (settled && !this.trampleTriggered && this.profile().hasTrample()
                 && this.level() instanceof ServerLevel trampleLevel) {
@@ -5079,6 +5093,9 @@ protected void onHit(HitResult hitResult) {
             }
         } else if (hitResult.getType() == HitResult.Type.BLOCK) {
         BlockHitResult netherBlock = (BlockHitResult) hitResult;
+            if (netherBlock.getDirection() == Direction.UP) {
+                this.markHeavyLandedIfNeeded();
+            }
             if (netherBlock.getDirection() == Direction.UP && !this.trampleTriggered
                     && this.profile().hasTrample() && !this.isSettled() && !this.isRolling()
                     && this.level() instanceof ServerLevel trampleLevel) {

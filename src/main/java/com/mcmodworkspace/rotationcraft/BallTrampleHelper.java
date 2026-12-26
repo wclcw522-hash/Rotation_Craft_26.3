@@ -13,13 +13,26 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** 【践踏】滞空初始蓄力、落地范围伤害/击飞，以及【沉重】牵引免摔伤保护。 */
 @net.neoforged.fml.common.EventBusSubscriber(modid = RotationCraft.MOD_ID)
 public final class BallTrampleHelper {
+
+    private static final AtomicLong HEAVY_LAND_SEQ = new AtomicLong(0L);
+    private static final Map<UUID, HeavyPullRequest> PENDING_HEAVY_PULLS = new ConcurrentHashMap<>();
+    private static final Map<UUID, UUID> ACTIVE_HEAVY_WINNER = new ConcurrentHashMap<>();
+
+    public static final int PRIORITY_FLAIL_MANUAL = 0;
+    public static final int PRIORITY_BALL = 1;
+
+    public record HeavyPullRequest(LivingEntity owner, UUID ballId, Vec3 targetPos,
+                                   double pullSpeed, long landOrder, int priority) {}
 
     private static final Map<UUID, Integer> CLIENT_INITIAL_CHARGE = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> SERVER_INITIAL_CHARGE = new ConcurrentHashMap<>();
@@ -29,6 +42,72 @@ public final class BallTrampleHelper {
 
     private static Map<UUID, Integer> initialChargeMap(Player player) {
         return player.level().isClientSide() ? CLIENT_INITIAL_CHARGE : SERVER_INITIAL_CHARGE;
+    }
+    public static long nextHeavyLandOrder() {
+        return HEAVY_LAND_SEQ.incrementAndGet();
+    }
+
+    public static void syncHeavyLandOrderFloor(long savedOrder) {
+        HEAVY_LAND_SEQ.accumulateAndGet(savedOrder, Math::max);
+    }
+
+    public static boolean isHigherHeavyPullPriority(int priorityA, long landOrderA, UUID ballIdA,
+                                                    int priorityB, long landOrderB, UUID ballIdB) {
+        if (priorityA != priorityB) {
+            return priorityA < priorityB;
+        }
+        long orderA = landOrderA > 0L ? landOrderA : Long.MAX_VALUE;
+        long orderB = landOrderB > 0L ? landOrderB : Long.MAX_VALUE;
+        if (orderA != orderB) {
+            return orderA < orderB;
+        }
+        String idA = ballIdA == null ? "" : ballIdA.toString();
+        String idB = ballIdB == null ? "" : ballIdB.toString();
+        return idA.compareTo(idB) < 0;
+    }
+
+    public static void submitHeavyPullRequest(LivingEntity owner, UUID ballId, Vec3 targetPos,
+                                              double pullSpeed, long landOrder, int priority) {
+        if (owner == null || ballId == null || targetPos == null || owner.level().isClientSide()) {
+            return;
+        }
+        HeavyPullRequest request = new HeavyPullRequest(owner, ballId, targetPos, pullSpeed, landOrder, priority);
+        PENDING_HEAVY_PULLS.merge(owner.getUUID(), request, (oldReq, newReq) ->
+                isHigherHeavyPullPriority(newReq.priority(), newReq.landOrder(), newReq.ballId(),
+                        oldReq.priority(), oldReq.landOrder(), oldReq.ballId()) ? newReq : oldReq);
+    }
+
+    public static boolean isActiveOrUnclaimedHeavyWinner(UUID ownerId, UUID ballId) {
+        UUID active = ACTIVE_HEAVY_WINNER.get(ownerId);
+        return active == null || active.equals(ballId);
+    }
+
+    public static void releaseHeavyPullWinner(UUID ownerId, UUID ballId) {
+        if (ownerId != null && ballId != null) {
+            ACTIVE_HEAVY_WINNER.remove(ownerId, ballId);
+        }
+    }
+
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        if (PENDING_HEAVY_PULLS.isEmpty()) {
+            ACTIVE_HEAVY_WINNER.clear();
+            return;
+        }
+        List<HeavyPullRequest> requests = new ArrayList<>(PENDING_HEAVY_PULLS.values());
+        PENDING_HEAVY_PULLS.clear();
+        java.util.Set<UUID> owners = new java.util.HashSet<>();
+        for (HeavyPullRequest req : requests) {
+            UUID ownerId = req.owner().getUUID();
+            owners.add(ownerId);
+            ACTIVE_HEAVY_WINNER.put(ownerId, req.ballId());
+            LivingEntity owner = req.owner();
+            if (owner != null && owner.isAlive() && !owner.level().isClientSide()
+                    && owner.level() instanceof ServerLevel) {
+                pullEntityTowardHeavyTarget(owner, req.targetPos(), req.pullSpeed());
+            }
+        }
+        ACTIVE_HEAVY_WINNER.entrySet().removeIf(entry -> !owners.contains(entry.getKey()));
     }
     public static int initialChargeFromAir(int airBlocks, int maxInitial, int chargeLevels, int blocksPerLevel) {
         int per = Math.max(1, blocksPerLevel);
@@ -92,6 +171,8 @@ public final class BallTrampleHelper {
         if (event.getEntity() instanceof Player player) {
             CLIENT_INITIAL_CHARGE.remove(player.getUUID());
             SERVER_INITIAL_CHARGE.remove(player.getUUID());
+            PENDING_HEAVY_PULLS.remove(player.getUUID());
+            ACTIVE_HEAVY_WINNER.remove(player.getUUID());
         }
     }
     public static Vec3 computeHeavyDragStep(Vec3 fromPos, Vec3 targetPos, double pullSpeed, double maxSpeed) {

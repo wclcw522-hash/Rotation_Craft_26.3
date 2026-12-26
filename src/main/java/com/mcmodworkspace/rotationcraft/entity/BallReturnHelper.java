@@ -160,50 +160,60 @@ public static void deliverHeavyBall(BallPhysicsCore ball, ServerLevel level, net
         }
 
         if (ball.profile().hasHeavy()) {
-            ball.homingTicks++;
-            if (ball.returnSpeedBonus > 0.0D && !(ball instanceof FlailHeadEntity)
-                    && ball.level() instanceof ServerLevel braceLevel) {
-                int drainTick = ++ball.braceletPassiveDrainTicks;
-                if (MagneticBraceletItem.shouldDrainDurabilityAtTick(drainTick)) {
-                    boolean worn = MagneticBraceletItem.damageWornBracelet(braceLevel, living, 1);
-                    if (!worn) {
-                        ball.returnSpeedBonus = 0.0D;
-                        ball.braceletPassiveDrainTicks = 0;
-                        if (ball.baseReturnSpeed <= 0.0D) {
-                            ball.returnToOwner = false;
-                            ball.homingBack = false;
-                            ball.noPhysics = false;
-                            ball.setNoGravity(false);
-                            if (ball.level() instanceof ServerLevel releaseLevel) {
-                                ball.releaseLoadTicket(releaseLevel);
+            ball.markHeavyLandedIfNeeded();
+            boolean isTurn = com.mcmodworkspace.rotationcraft.BallTrampleHelper
+                    .isActiveOrUnclaimedHeavyWinner(living.getUUID(), ball.getUUID());
+            if (isTurn) {
+                ball.homingTicks++;
+                if (ball.returnSpeedBonus > 0.0D && !(ball instanceof FlailHeadEntity)
+                        && ball.level() instanceof ServerLevel braceLevel) {
+                    int drainTick = ++ball.braceletPassiveDrainTicks;
+                    if (MagneticBraceletItem.shouldDrainDurabilityAtTick(drainTick)) {
+                        boolean worn = MagneticBraceletItem.damageWornBracelet(braceLevel, living, 1);
+                        if (!worn) {
+                            ball.returnSpeedBonus = 0.0D;
+                            ball.braceletPassiveDrainTicks = 0;
+                            if (ball.baseReturnSpeed <= 0.0D) {
+                                ball.returnToOwner = false;
+                                ball.homingBack = false;
+                                ball.noPhysics = false;
+                                ball.setNoGravity(false);
+                                if (ball.level() instanceof ServerLevel releaseLevel) {
+                                    ball.releaseLoadTicket(releaseLevel);
+                                }
+                                com.mcmodworkspace.rotationcraft.BallTrampleHelper
+                                        .releaseHeavyPullWinner(living.getUUID(), ball.getUUID());
+                                return false;
                             }
-                            return false;
                         }
                     }
+                }
+                int giveUpLimit = ball.returnGiveUpLimit();
+                if (ball.homingTicks > giveUpLimit) {
+                    ball.returnToOwner = false;
+                    ball.baseReturnSpeed = 0.0D;
+                    ball.returnSpeedBonus = 0.0D;
+                    if (ball.level() instanceof ServerLevel releaseLevel) {
+                        ball.releaseLoadTicket(releaseLevel);
+                    }
+                    ball.homingTicks = 0;
+                    com.mcmodworkspace.rotationcraft.BallTrampleHelper
+                            .releaseHeavyPullWinner(living.getUUID(), ball.getUUID());
+                    return false;
                 }
             }
             double returnScale = ball.effectiveReturnSpeed();
             if (returnScale <= 0.0D) {
                 return false;
             }
-            int giveUpLimit = ball.returnGiveUpLimit();
-            if (ball.homingTicks > giveUpLimit) {
-                ball.returnToOwner = false;
-                ball.baseReturnSpeed = 0.0D;
-                ball.returnSpeedBonus = 0.0D;
-                if (ball.level() instanceof ServerLevel releaseLevel) {
-                    ball.releaseLoadTicket(releaseLevel);
-                }
-                ball.homingTicks = 0;
-                return false;
-            }
             double nextSpeed = Math.min(BallPhysicsCore.RETURN_MAX_SPEED,
                     BallPhysicsCore.RETURN_BASE_SPEED + ball.homingTicks * BallPhysicsCore.RETURN_ACCEL) * returnScale;
-            com.mcmodworkspace.rotationcraft.BallTrampleHelper.pullEntityTowardHeavyTarget(
-                    living, ball.position(), nextSpeed);
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.submitHeavyPullRequest(
+                    living, ball.getUUID(), ball.position(), nextSpeed,
+                    ball.getHeavyLandOrder(),
+                    com.mcmodworkspace.rotationcraft.BallTrampleHelper.PRIORITY_BALL);
             return false;
         }
-
         ball.homingBack = true;
         ball.setSettled(false);
 
@@ -405,6 +415,9 @@ public static void deliverHeavyBall(BallPhysicsCore ball, ServerLevel level, net
     static void deliverToOwner(BallPhysicsCore ball, ServerLevel level, LivingEntity owner) {
         if (ball == null || com.mcmodworkspace.rotationcraft.TimeInvertManager.isActiveInvertBall(ball.getUUID())) {
             return;
+        }
+        if (owner != null) {
+            com.mcmodworkspace.rotationcraft.BallTrampleHelper.releaseHeavyPullWinner(owner.getUUID(), ball.getUUID());
         }
         // 【魔法】（青金石球）—— <b>回收成功</b>时对主人施加随机正面效果；
         // 另有 0.1% 概率改判成大奖（60 秒【不灭】+ 不死图腾的音效与粒子）。
