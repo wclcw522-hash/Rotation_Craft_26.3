@@ -70,6 +70,7 @@ private static final ModConfigSpec.DoubleValue HELLFIRE_IGNITE_RADIUS;
     private static final ModConfigSpec.DoubleValue TRAMPLE_BASE_RADIUS;
     private static final ModConfigSpec.DoubleValue TRAMPLE_RADIUS_PER_LEVEL;
     private static final ModConfigSpec.IntValue TRAMPLE_HEAVY_SOUND_CHARGE;
+    private static final ModConfigSpec.DoubleValue TRAMPLE_MACE_DAMAGE_RATIO;
     private static final ModConfigSpec.DoubleValue HEAVY_PULL_MAX_SPEED;
     private static final ModConfigSpec.DoubleValue HEAVY_PULL_SPEED_MULTIPLIER;
     private static final ModConfigSpec.IntValue HEAVY_BALL_FLAIL_ROPE_LENGTH;
@@ -592,6 +593,8 @@ TRAMPLE_RADIUS_PER_LEVEL = b.comment("【践踏】每蓄力等级增加的半径
 .defineInRange("trampleRadiusPerLevel", 0.2D, 0.0D, 16.0D);
 TRAMPLE_HEAVY_SOUND_CHARGE = b.comment("【践踏】重砸音效的蓄力等级阈值")
 .defineInRange("trampleHeavySoundCharge", 10, 0, 100);
+TRAMPLE_MACE_DAMAGE_RATIO = b.comment("【践踏】重锤坠落增伤倍率（0.5 = 原版重锤一半）")
+.defineInRange("trampleMaceDamageRatio", 0.5D, 0.0D, 2.0D);
 HEAVY_PULL_MAX_SPEED = b.comment("【沉重】牵引玩家速度上限（格/刻）")
 .defineInRange("heavyPullMaxSpeed", 3.6D, 0.1D, 10.0D);
 HEAVY_PULL_SPEED_MULTIPLIER = b.comment("【沉重】反向回收牵引速度倍率")
@@ -1255,6 +1258,7 @@ public static double wisdomOrbitSwitchRadius() { return WISDOM_ORBIT_SWITCH_RADI
     public static double trampleBaseRadius() { return TRAMPLE_BASE_RADIUS.get(); }
     public static double trampleRadiusPerLevel() { return TRAMPLE_RADIUS_PER_LEVEL.get(); }
     public static int trampleHeavySoundCharge() { return TRAMPLE_HEAVY_SOUND_CHARGE.get(); }
+    public static double trampleMaceDamageRatio() { return TRAMPLE_MACE_DAMAGE_RATIO.get(); }
     public static double heavyPullMaxSpeed() { return HEAVY_PULL_MAX_SPEED.get(); }
     public static double heavyPullSpeedMultiplier() { return HEAVY_PULL_SPEED_MULTIPLIER.get(); }
     public static int heavyBallFlailRopeLength() { return HEAVY_BALL_FLAIL_ROPE_LENGTH.get(); }

@@ -163,6 +163,52 @@ public final class BallTrampleHelper {
             markHeavyFallProtection(player);
         }
     }
+    public static double computeEffectiveTrampleFallDistance(double peakY, double hitY,
+                                                               double ownerFall, boolean fallFlying) {
+        double ballFall = Double.isFinite(peakY) ? Math.max(0.0D, peakY - hitY) : 0.0D;
+        double owner = fallFlying ? 0.0D : Math.max(0.0D, ownerFall);
+        return Math.max(ballFall, owner);
+    }
+    public static float maceHalfFallBonusDamage(double fallDistance, double ratio) {
+        if (!(fallDistance > 1.5D)) {
+            return 0.0F;
+        }
+        double d = fallDistance;
+        double base;
+        if (d <= 3.0D) {
+            base = 4.0D * d;
+        } else if (d <= 8.0D) {
+            base = 12.0D + 2.0D * (d - 3.0D);
+        } else {
+            base = 22.0D + (d - 8.0D);
+        }
+        return (float) (base * ratio);
+    }
+
+    public static float maceHalfFallBonusDamage(double fallDistance) {
+        return maceHalfFallBonusDamage(fallDistance, Config.trampleMaceDamageRatio());
+    }
+
+    /** 锤头砸地：按原版重锤的机制给主人一次摔落减伤。 */
+    public static void applyMaceLikeFallMitigation(LivingEntity owner) {
+        if (owner == null) {
+            return;
+        }
+        owner.setDeltaMovement(owner.getDeltaMovement().with(net.minecraft.core.Direction.Axis.Y, 0.01D));
+        Vec3 impactPos = (owner.isIgnoringFallDamageFromCurrentImpulse()
+                && owner.currentImpulseImpactPos != null
+                && owner.currentImpulseImpactPos.y <= owner.position().y)
+                ? owner.currentImpulseImpactPos
+                : owner.position();
+        owner.setIgnoreFallDamageFromCurrentImpulse(true, impactPos);
+        owner.syncVelocity = true;
+        owner.needsSync = true;
+        if (owner instanceof net.minecraft.server.level.ServerPlayer sp) {
+            sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(sp));
+            sp.setSpawnExtraParticlesOnFall(true);
+        }
+        owner.resetFallDistance();
+    }
     /** 落地触发一次【践踏】：范围伤害、击飞、地表粒子与重砸音效。 */
     public static void triggerTrample(BallPhysicsCore ball, ServerLevel level, Vec3 center, float impactDamage) {
         if (ball == null || level == null || ball.profile() == null || !ball.profile().hasTrample()) {
@@ -170,7 +216,8 @@ public final class BallTrampleHelper {
         }
         int charge = ball.getLaunchChargeLevel();
         double radius = trampleRadius(charge, Config.trampleBaseRadius(), Config.trampleRadiusPerLevel());
-        float damage = Math.max(0.0F, impactDamage);
+        double effectiveFall = ball.effectiveTrampleFallDistance(center.y);
+        float damage = Math.max(0.0F, impactDamage + maceHalfFallBonusDamage(effectiveFall));
         LivingEntity owner = ball.getOwner() instanceof LivingEntity living ? living : null;
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class,
                 new AABB(center, center).inflate(radius))) {
@@ -222,11 +269,12 @@ public final class BallTrampleHelper {
             }
         }
         level.playSound(null, center.x, center.y, center.z,
-                charge >= Config.trampleHeavySoundCharge()
+                charge >= Config.trampleHeavySoundCharge() || effectiveFall > 5.0D
                         ? SoundEvents.MACE_SMASH_GROUND_HEAVY : SoundEvents.MACE_SMASH_GROUND,
                 SoundSource.PLAYERS, 1.0F, 1.0F);
-        if (owner instanceof Player player) {
-            markHeavyFallProtection(player);
+        if (ball instanceof com.mcmodworkspace.rotationcraft.entity.FlailHeadEntity
+                && owner != null && owner.fallDistance > 1.5D && !owner.isFallFlying()) {
+            applyMaceLikeFallMitigation(owner);
         }
     }
 }

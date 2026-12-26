@@ -50,6 +50,43 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.17：半倍重锤坠落增伤分段与下落距离")
+    void maceHalfFallBonusSegments() {
+        assertEquals(0.0F, BallTrampleHelper.maceHalfFallBonusDamage(1.5D, 0.5D), 1.0E-6F);
+        assertEquals(4.0F, BallTrampleHelper.maceHalfFallBonusDamage(2.0D, 0.5D), 1.0E-6F);
+        assertEquals(6.0F, BallTrampleHelper.maceHalfFallBonusDamage(3.0D, 0.5D), 1.0E-6F);
+        assertEquals(8.0F, BallTrampleHelper.maceHalfFallBonusDamage(5.0D, 0.5D), 1.0E-6F);
+        assertEquals(11.0F, BallTrampleHelper.maceHalfFallBonusDamage(8.0D, 0.5D), 1.0E-6F);
+        assertEquals(16.0F, BallTrampleHelper.maceHalfFallBonusDamage(18.0D, 0.5D), 1.0E-6F);
+        assertEquals(8.0F, BallTrampleHelper.maceHalfFallBonusDamage(2.0D, 1.0D), 1.0E-6F);
+        assertEquals(15.0D, BallTrampleHelper.computeEffectiveTrampleFallDistance(20.0D, 5.0D, 0.0D, false), 1.0E-9D);
+        assertEquals(18.0D, BallTrampleHelper.computeEffectiveTrampleFallDistance(20.0D, 5.0D, 18.0D, false), 1.0E-9D);
+        assertEquals(15.0D, BallTrampleHelper.computeEffectiveTrampleFallDistance(20.0D, 5.0D, 18.0D, true), 1.0E-9D);
+        assertEquals(0.0D, BallTrampleHelper.computeEffectiveTrampleFallDistance(Double.NEGATIVE_INFINITY, 5.0D, 0.0D, false), 1.0E-9D);
+    }
+
+    @Test
+    @DisplayName("2.0.1.17：BLOCK触发、峰值高度、重锤减伤源码契约")
+    void maceMitigationContracts() throws Exception {
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("double tramplePeakY"));
+        assertTrue(core.contains("rc_trample_peak_y"));
+        assertTrue(core.contains("effectiveTrampleFallDistance"));
+        assertTrue(core.contains("setTramplePeakY(ball.getY())") || read("src/main/java/com/mcmodworkspace/rotationcraft/BallThrowHandler.java").contains("setTramplePeakY(ball.getY())"));
+        assertTrue(read("src/main/java/com/mcmodworkspace/rotationcraft/entity/FlailHeadEntity.java").contains("setTramplePeakY(this.getY())"));
+        assertTrue(core.contains("hitResult.getType() == HitResult.Type.BLOCK"));
+        assertTrue(core.contains("netherBlock.getLocation(), this.impactDamage()"));
+        assertTrue(!core.contains("protected void onHitBlock("));
+        assertTrue(core.contains("maceHalfFallBonusDamage("));
+        String helper = read("src/main/java/com/mcmodworkspace/rotationcraft/BallTrampleHelper.java");
+        assertTrue(helper.contains("maceHalfFallBonusDamage"));
+        assertTrue(helper.contains("applyMaceLikeFallMitigation"));
+        assertTrue(helper.contains("owner.setIgnoreFallDamageFromCurrentImpulse(true, impactPos)"));
+        assertTrue(helper.contains("effectiveFall > 5.0D"));
+        String config = read("src/main/java/com/mcmodworkspace/rotationcraft/Config.java");
+        assertTrue(config.contains(".defineInRange(\"trampleMaceDamageRatio\", 0.5D, 0.0D, 2.0D)"));
+    }
+    @Test
     @DisplayName("2.0.1.16：高空初始蓄力与蓄力等级衔接、2倍反向回收与3.6上限")
     void highAirChargeAndDoublePull() {
         assertEquals(10, BallTrampleHelper.initialChargeFromAir(40, 20, 20, 4));
@@ -84,7 +121,7 @@ class HeavyBallTrampleTest {
         String flail = read("src/main/java/com/mcmodworkspace/rotationcraft/FlailItem.java");
         assertTrue(flail.contains("captureInitialCharge(player, profileOf(stack));"));
         String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
-        assertTrue(core.contains("protected void onHitBlock("));
+        assertTrue(core.contains("netherBlock.getLocation(), this.impactDamage()"));
         String stick = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallStickHelper.java");
         assertTrue(stick.contains("triggerTrample(ball, level, ball.position(), ball.impactDamage())"));
         String config = read("src/main/java/com/mcmodworkspace/rotationcraft/Config.java");

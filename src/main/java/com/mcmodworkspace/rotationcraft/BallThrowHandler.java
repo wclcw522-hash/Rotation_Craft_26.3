@@ -244,6 +244,7 @@ public final class BallThrowHandler {
             // 手扔：重量基准看雪球（重量的定义正是从手扔射程标定出来的）
             ball.setFromCrossbow(false);
         ball.setLaunchChargeLevel(chargeLevel);
+        ball.setTramplePeakY(ball.getY());
             // ===== 磁引手环（作者 2026-12-07）=====
             //
             // 出手那一刻结算一次，把 +0.25 写进球实体 —— 绝不做每刻全服扫球。

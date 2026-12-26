@@ -1471,6 +1471,18 @@ boolean hellfireIgnited = false;
     private float launchMultiplier = 1.0F;
     int launchChargeLevel = 0;
     boolean trampleTriggered = false;
+    double tramplePeakY = Double.NEGATIVE_INFINITY;
+
+    public void setTramplePeakY(double y) {
+        this.tramplePeakY = y;
+    }
+
+    public double effectiveTrampleFallDistance(double hitY) {
+        boolean ownerFallFlying = this.getOwner() instanceof LivingEntity living && living.isFallFlying();
+        double ownerFall = (this.getOwner() instanceof LivingEntity living) ? living.fallDistance : 0.0D;
+        return com.mcmodworkspace.rotationcraft.BallTrampleHelper.computeEffectiveTrampleFallDistance(
+                this.tramplePeakY, hitY, ownerFall, ownerFallFlying);
+    }
 
     public int getLaunchChargeLevel() { return launchChargeLevel; }
     public void setLaunchChargeLevel(int level) {
@@ -1574,6 +1586,7 @@ boolean hellfireIgnited = false;
         output.putInt("rc_airburst_volley_id", this.airburstVolleyId);
         output.putInt("rc_launch_charge_level", this.launchChargeLevel);
         output.putBoolean("rc_trample_triggered", this.trampleTriggered);
+        output.putDouble("rc_trample_peak_y", this.tramplePeakY);
         output.putBoolean("rc_active_defense_interceptor", this.activeDefenseInterceptor);
         output.putBoolean("rc_active_defense_intercepted", this.activeDefenseIntercepted);
         if (this.activeDefenseTargetId != null) {
@@ -1642,6 +1655,7 @@ boolean hellfireIgnited = false;
         this.airburstVolleyId = input.getIntOr("rc_airburst_volley_id", 0);
         this.launchChargeLevel = input.getIntOr("rc_launch_charge_level", 0);
         this.trampleTriggered = input.getBooleanOr("rc_trample_triggered", false);
+        this.tramplePeakY = input.getDoubleOr("rc_trample_peak_y", Double.NEGATIVE_INFINITY);
         this.activeDefenseInterceptor = input.getBooleanOr("rc_active_defense_interceptor", false);
         this.activeDefenseIntercepted = input.getBooleanOr("rc_active_defense_intercepted", false);
         long targetMsb = input.getLongOr("rc_active_defense_target_msb", 0L);
@@ -2051,17 +2065,6 @@ boolean hellfireIgnited = false;
         return tickStartPos;
     }
 
-    @Override
-    protected void onHitBlock(net.minecraft.world.phys.BlockHitResult result) {
-        if (result.getDirection() == net.minecraft.core.Direction.UP
-                && !this.trampleTriggered && this.profile().hasTrample()
-                && this.level() instanceof ServerLevel trampleLevel) {
-            this.trampleTriggered = true;
-            com.mcmodworkspace.rotationcraft.BallTrampleHelper.triggerTrample(
-                    this, trampleLevel, this.position(), this.impactDamage());
-        }
-        super.onHitBlock(result);
-    }
     public void setSettled(boolean settled) {
         // 【智慧x】**正在无视重力飞行**时不进入静止态（作者 2026-10-09 指定）。
         // 静止态的球会被「按在地上」（贴地、可被捡、触发静止特效），
@@ -2844,6 +2847,15 @@ boolean hellfireIgnited = false;
 
     @Override
     public void tick() {
+        if (!this.isSettled() && !(this instanceof FlailHeadEntity fh
+                && fh.stage() == FlailHeadEntity.Stage.SPIN)) {
+            if (!Double.isFinite(this.tramplePeakY)) {
+                this.tramplePeakY = this.getY();
+            }
+            if (this.getY() > this.tramplePeakY) {
+                this.tramplePeakY = this.getY();
+            }
+        }
         if (this.isPhantomReplay()) {
             if (!this.level().isClientSide()) {
                 this.rollTraitsOnce();
@@ -4624,6 +4636,10 @@ for (BallProjectile other : others) {
                 this.wisdomRelockCooldown = Math.min(this.wisdomRelockCooldown, 1);
             }
         float dealt = this.impactDamage();
+        if (this.profile().hasTrample()) {
+            dealt += com.mcmodworkspace.rotationcraft.BallTrampleHelper.maceHalfFallBonusDamage(
+                    this.effectiveTrampleFallDistance(hitResult.getLocation().y));
+        }
             boolean hurt;
             if (this.isPhantomReplay() && entity instanceof net.minecraft.world.entity.LivingEntity phantomTarget) {
                 hurt = com.mcmodworkspace.rotationcraft.PhantomIFrameTracker.hurtWithIndependentIFrames(
@@ -5063,6 +5079,13 @@ protected void onHit(HitResult hitResult) {
             }
         } else if (hitResult.getType() == HitResult.Type.BLOCK) {
         BlockHitResult netherBlock = (BlockHitResult) hitResult;
+            if (netherBlock.getDirection() == Direction.UP && !this.trampleTriggered
+                    && this.profile().hasTrample() && !this.isSettled() && !this.isRolling()
+                    && this.level() instanceof ServerLevel trampleLevel) {
+                this.trampleTriggered = true;
+                com.mcmodworkspace.rotationcraft.BallTrampleHelper.triggerTrample(
+                        this, trampleLevel, netherBlock.getLocation(), this.impactDamage());
+            }
         if (this.level() instanceof ServerLevel netherLevel) {
             if (BallHeatHelper.shouldTriggerHellfireOnHit(this.profile().hellfireThreshold(), this.hellfireIgnited)) {
                 this.hellfireIgnited = true;
