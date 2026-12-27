@@ -563,7 +563,7 @@ TRANSMUTE_CHANCE = b.comment("【点金】默认触发概率")
         b.comment("【敛财】【滋养】【封印】").push("misc_traits");
         MONEY_TICKS = b.comment("【敛财】的持续时间（刻）")
                 .defineInRange("moneyTicks", 200, 1, 200000);
-        NURTURE_TICKS = b.comment("【滋养】的持续时间（刻）")
+        NURTURE_TICKS = b.comment("【滋养】历史兼容项：旧版生命恢复持续时间（刻）；当前使用瞬间治疗 I，不再读取")
                 .defineInRange("nurtureTicks", 60, 1, 200000);
         SEAL_PLAYER_TICKS = b.comment("【封印】对玩家的持续时间（刻）")
                 .defineInRange("sealPlayerTicks", 60, 0, 200000);

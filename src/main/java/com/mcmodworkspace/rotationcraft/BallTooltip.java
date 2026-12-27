@@ -507,8 +507,7 @@ out.add(Entry.of(text, Kind.TRAIT));
         // 所以不会出现「划掉了却在生效」或反过来。
         if (profile.hasNurture()) {
             Component nurtureLine = line("tooltip.rotation_craft.entry.nurture",
-                    effectWithDuration(net.minecraft.world.effect.MobEffects.REGENERATION,
-                            Config.nurtureTicks(), 0));
+                    effectNameWithLevel(net.minecraft.world.effect.MobEffects.INSTANT_HEALTH.value(), 0));
             out.add(Entry.of(
                     isCombo ? nurtureLine : strikethroughTraitName(nurtureLine),
                     Kind.TRAIT));

@@ -1708,7 +1708,10 @@ private static DamageSource shriekDamage(BallPhysicsCore ball, ServerLevel level
         if (!BallTraitPity.roll(owner, owner.getRandom(), BallChanceTrait.NURTURE.id(), chance)) {
             return false;
         }
-        owner.addEffect(new MobEffectInstance(MobEffects.REGENERATION, Config.nurtureTicks(), 0, false, true, true));
+        if (owner.level() instanceof ServerLevel serverLevel) {
+            MobEffects.INSTANT_HEALTH.value().applyInstantaneousEffect(
+                    serverLevel, null, owner, owner, 0, 1.0D);
+        }
         return true;
     }
     /** 射线终点截断在第一个未加载区块之前（避免 clip 触发同步区块加载卡服） */
