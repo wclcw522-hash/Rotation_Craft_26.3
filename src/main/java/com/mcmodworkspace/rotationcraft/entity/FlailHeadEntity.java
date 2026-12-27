@@ -659,6 +659,9 @@ public class FlailHeadEntity extends BallProjectile {
         this.friendlyBounced = false;
         this.interceptedByDog = false;
         this.onHitEntity(new net.minecraft.world.phys.EntityHitResult(target));
+        if (this.isRemoved()) {
+            return;
+        }
 
         if (!this.isRemoved()
                 && this.profile().hasFlag(BallBehavior.BallProfile.FLAG_PULSE)
@@ -1519,14 +1522,26 @@ public class FlailHeadEntity extends BallProjectile {
     }
 
     public void consumeOneToughness(String cause) {
-        this.consumeOneToughness(cause, true);
+        this.consumeToughness(cause, 1, true);
+    }
+
+    public void consumeOneToughness(String cause, boolean throttle) {
+        this.consumeToughness(cause, 1, throttle);
+    }
+
+    @Override
+    protected void consumeDurability(String cause, int amount) {
+        this.consumeToughness(cause, amount, false);
     }
 
     /**
      * @param throttle true = 走 4 tick 的全局节流（方块碰撞防卡墙烧耐久）；false = 跳过
      *                 （实体侧由 spinEntityCooldowns 按实体独立限流，见 handleSpinEntityHit）
      */
-    public void consumeOneToughness(String cause, boolean throttle) {
+    public void consumeToughness(String cause, int amount, boolean throttle) {
+        if (amount <= 0) {
+            return;
+        }
         if (this.level().isClientSide()) {
             return;
         }
@@ -1564,7 +1579,7 @@ public class FlailHeadEntity extends BallProjectile {
         final boolean[] broken = { false };
         net.minecraft.server.level.ServerPlayer serverPlayer =
                 (this.getOwner() instanceof net.minecraft.server.level.ServerPlayer sp) ? sp : null;
-        live.hurtAndBreak(1, serverLevel, serverPlayer, brokenItem -> broken[0] = true);
+        live.hurtAndBreak(amount, serverLevel, serverPlayer, brokenItem -> broken[0] = true);
         if (broken[0] || live.isEmpty()) {
             this.shatter();
             return;

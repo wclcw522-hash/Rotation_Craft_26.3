@@ -35,6 +35,10 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class BallWisdomHelper {
 
+    public static int extraGlowDurabilityCost(int consumedGlowUses) {
+        return Math.max(0, consumedGlowUses - 1);
+    }
+
     private BallWisdomHelper() {
     }
 

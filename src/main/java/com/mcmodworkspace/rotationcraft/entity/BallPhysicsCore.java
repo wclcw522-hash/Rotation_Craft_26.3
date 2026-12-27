@@ -4630,12 +4630,13 @@ for (BallProjectile other : others) {
             boolean targetWasInIFrame = entity instanceof LivingEntity iFrameCheck
                     && BallWisdomHelper.isInInvulnerableFrame(iFrameCheck);
             this.ensureWisdomUsesInitialized();
-            boolean glowingPending = false;
+            int pendingGlowUses = 0;
+        boolean glowingPending = false;
             if (this.profile().wisdom() > 0
                     && entity instanceof LivingEntity glowingVictim
                     && isWisdomGlowing(glowingVictim)
                     && this.wisdomUsesLeft > 0) {
-                int pendingGlowUses = this.wisdomUsesLeft;
+                pendingGlowUses = this.wisdomUsesLeft;
                 this.wisdomHitMultiplier = Math.max(1, pendingGlowUses);
                 glowingPending = true;
                 RotationCraft.LOGGER.debug("[ball][智慧] 命中发光目标：待结算 {} 次追踪倍率 ×{}",
@@ -4663,7 +4664,21 @@ for (BallProjectile other : others) {
             }
                 if (entity instanceof LivingEntity wisdomHit) {                     this.wisdomHitTargets.add(wisdomHit.getUUID());                 }
                 if (hurt && entity instanceof LivingEntity victim) {                     BallWisdomHelper.clearOrbitStrikeReservation(serverLevel, victim.getUUID());                 }
-                if (glowingPending) {                     if (hurt) {                         this.wisdomUsesLeft = 0;                         this.wisdomTargetGlowing = false;                     } else {                         this.wisdomHitMultiplier = 1.0F;                     }                 }                 this.pendingWisdomOrbitTarget = null;                 this.pendingWisdomOrbitFreeReattack = false;                 if (entity instanceof LivingEntity orbitCandidate                         && BallWisdomHelper.shouldEnterOrbitAfterHit(                                 this.profile().wisdom() > 0,                                 this.isPhantomReplay(),                                 orbitCandidate.isAlive(),                                 BallWisdomHelper.isTarget(this, orbitCandidate),                                 hurt,                                 targetWasInIFrame,                                 this.wisdomUsesLeft,                                 this.wisdomTargetGlowing)) {                     this.pendingWisdomOrbitTarget = orbitCandidate;                     this.pendingWisdomOrbitFreeReattack = !hurt && targetWasInIFrame;                 }
+                if (glowingPending) {
+            if (hurt) {
+                this.wisdomUsesLeft = 0;
+                this.wisdomTargetGlowing = false;
+                if (!this.isPhantomReplay()) {
+                    int extraCost = BallWisdomHelper.extraGlowDurabilityCost(pendingGlowUses);
+                    if (extraCost > 0) {
+                        this.consumeDurability("智慧发光特攻", extraCost);
+                    }
+                }
+            } else {
+                this.wisdomHitMultiplier = 1.0F;
+            }
+        }
+        this.pendingWisdomOrbitTarget = null;                 this.pendingWisdomOrbitFreeReattack = false;                 if (entity instanceof LivingEntity orbitCandidate                         && BallWisdomHelper.shouldEnterOrbitAfterHit(                                 this.profile().wisdom() > 0,                                 this.isPhantomReplay(),                                 orbitCandidate.isAlive(),                                 BallWisdomHelper.isTarget(this, orbitCandidate),                                 hurt,                                 targetWasInIFrame,                                 this.wisdomUsesLeft,                                 this.wisdomTargetGlowing)) {                     this.pendingWisdomOrbitTarget = orbitCandidate;                     this.pendingWisdomOrbitFreeReattack = !hurt && targetWasInIFrame;                 }
         // 【狱火】命中任意实体：每趟一次热量爆发
         if (BallHeatHelper.shouldTriggerHellfireOnHit(this.profile().hellfireThreshold(), this.hellfireIgnited)) {
             this.hellfireIgnited = true;
@@ -5048,6 +5063,7 @@ protected void onHit(HitResult hitResult) {
                 if (this.piercingIgnoreEntityIds.size() >= this.getPierceLevel() + 1) {
                     if (ProjectileDamageLogic.pierceExhaustedRebounds(this.isTough())) {
                         super.onHit(hitResult);
+                if (this.isRemoved()) return;
                         this.markEntityHitCooldown(entityHit.getEntity());
                         // 同上：善良已经反射过就不要覆盖
                         if (this.friendlyBounced) {
@@ -5070,6 +5086,7 @@ protected void onHit(HitResult hitResult) {
                 this.pendingWisdomOrbitTarget = null;
                 this.pendingWisdomOrbitFreeReattack = false;
                 super.onHit(hitResult);
+                if (this.isRemoved()) return;
                 this.consumeDurability("穿透");
                 return;
             }
@@ -5077,6 +5094,7 @@ protected void onHit(HitResult hitResult) {
             // 【反弹】触发概率（当前 100% 必触发；以后调这个常量即可）
             if (this.isTough()) {
                 super.onHit(hitResult);
+                if (this.isRemoved()) return;
                 this.markEntityHitCooldown(entityHit.getEntity());
                 // ⚠️ 【善良】命中友好生物时 super.onHit 已经走过 bounceOffEntity
                 //    做过标准向量反射；这里再无条件 bounceBack()（水平整体取反）
@@ -5154,6 +5172,7 @@ protected void onHit(HitResult hitResult) {
             if (!this.isTough()) {
                 // 不坚固的球落下去走统一的碎裂流程
                 super.onHit(hitResult);
+                if (this.isRemoved()) return;
                 this.burst();
                 return;
             }
@@ -5172,6 +5191,7 @@ protected void onHit(HitResult hitResult) {
         }
 
         super.onHit(hitResult);
+                if (this.isRemoved()) return;
         this.burst();
     }
 

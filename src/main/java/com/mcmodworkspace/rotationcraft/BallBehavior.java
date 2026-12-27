@@ -401,7 +401,7 @@ public static final int NOT_ANCIENT = 0;
         // 【善良】碰到友好与中立生物改为反弹
         // 破碎 60% 掉 1–2 紫水晶
         override(ModItems.AMETHYST_BALL.get(), DEFAULT
-                .withDamage(5.0F)
+                .withDamage(3.0F)
                 .withToughness(10)
                 .withWeight(5)
                 .withChargeLevels(4)

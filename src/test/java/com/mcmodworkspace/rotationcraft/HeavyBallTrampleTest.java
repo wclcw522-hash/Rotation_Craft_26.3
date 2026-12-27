@@ -50,6 +50,28 @@ class HeavyBallTrampleTest {
     }
 
     @Test
+    @DisplayName("2.0.1.21：智慧发光特攻额外耐久与紫水晶伤害3")
+    void wisdomGlowDurabilityCost() throws Exception {
+        assertEquals(0, com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.extraGlowDurabilityCost(0));
+        assertEquals(0, com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.extraGlowDurabilityCost(1));
+        assertEquals(2, com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.extraGlowDurabilityCost(3));
+        assertEquals(4, com.mcmodworkspace.rotationcraft.entity.BallWisdomHelper.extraGlowDurabilityCost(5));
+        String behavior = read("src/main/java/com/mcmodworkspace/rotationcraft/BallBehavior.java");
+        int s = behavior.indexOf("override(ModItems.AMETHYST_BALL.get(), DEFAULT");
+        int e = behavior.indexOf(".withToughness(10)", s);
+        assertTrue(s > 0 && e > s);
+        String amethyst = behavior.substring(s, e);
+        assertTrue(amethyst.contains(".withDamage(3.0F)"));
+        assertTrue(!amethyst.contains(".withDamage(5.0F)"));
+        String core = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/BallPhysicsCore.java");
+        assertTrue(core.contains("extraGlowDurabilityCost(pendingGlowUses)"));
+        assertTrue(core.contains("consumeDurability(\"智慧发光特攻\", extraCost)"));
+        String head = read("src/main/java/com/mcmodworkspace/rotationcraft/entity/FlailHeadEntity.java");
+        assertTrue(head.contains("consumeToughness(String cause, int amount, boolean throttle)"));
+        assertTrue(head.contains("consumeDurability(String cause, int amount)"));
+        assertTrue(head.contains("live.hurtAndBreak(amount, serverLevel, serverPlayer"));
+    }
+    @Test
     @DisplayName("2.0.1.20：沉重回收严格按落地顺序调度")
     void heavyPullPriorityOrder() {
         java.util.UUID a = java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
