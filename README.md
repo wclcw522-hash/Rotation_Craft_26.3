@@ -13,6 +13,7 @@
 本仓库内的一切内容 —— **代码、文档、配置、素材加工脚本** —— 均由 **AI（包括但不限于deepseek、gemini等）** 生成。
 作者在 Minecraft 模组开发方面是彻彻底底的**门外汉**，
 能力仅限于做检查与测试，无法保证正确性与专业性。若有疏漏、不合规范或显得外行之处，还请见谅。
+**本mod开发过程中从未使用claude，将他人劳动果实据为己有的强盗行径理应被唾弃。**
 >由于ai迭代本mod的速度非常快，故本mod的release页面只会上传作者认为可玩并且内容更新较多的版本，并附带“更新日志（作者自整理版）”
 
 
@@ -74,7 +75,7 @@
 
 ## 许可与声明
 
-* 许可见 [LICENSE.md](LICENSE.md)
+* 许可见 [LICENSE.md](LICENSE.md)（MITNC-1.0）
 * 贴图均**取自 Minecraft 原版素材**（裁切与调色），不含第三方美术资源，详见 [ASSET_NOTICES.md](ASSET_NOTICES.md)
 * 第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
